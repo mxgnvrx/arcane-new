@@ -12,8 +12,8 @@ public sealed class ArcaneSurgeryBui(EntityUid owner, Enum uiKey) : BoundUserInt
         base.Open();
 
         var window = this.CreateWindow<SurgeryChartWindow>();
-        window.OnPlanChanged += (part, surgery) =>
-            SendMessage(new ArcaneSurgeryPlanBuiMsg(part is { } selected ? EntMan.GetNetEntity(selected) : NetEntity.Invalid, surgery));
+        window.OnPlanChanged += (part, surgery, step) =>
+            SendMessage(new ArcaneSurgeryPlanBuiMsg(part is { } selected ? EntMan.GetNetEntity(selected) : NetEntity.Invalid, surgery, step));
         window.SetPatient(Owner);
     }
 }

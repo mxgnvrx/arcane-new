@@ -1,6 +1,7 @@
 arcane-surgery-chart-title = Surgery chart
 arcane-surgery-chart-tools-hint = Select a body part and an operation, then use the tool on the patient.
 arcane-surgery-chart-select-part = Select a body part to show its operations.
+arcane-surgery-chart-target-unavailable = This patient does not have the selected body part.
 arcane-surgery-chart-no-operations = No operations available for this part.
 arcane-surgery-chart-no-part = No body part selected
 arcane-surgery-chart-cannot-operate = You cannot operate on this patient right now.
@@ -9,6 +10,7 @@ arcane-surgery-chart-section-incision = Through an incision
 arcane-surgery-chart-section-cavity = In the opened cavity
 arcane-surgery-chart-section-closing = Closing
 arcane-surgery-chart-next = Next: { $step } ({ $tool })
+arcane-surgery-chart-choose-step = Select a step, then use the tool on the patient.
 arcane-surgery-chart-step-hint =
     { $step }
     Procedure: { $stage }

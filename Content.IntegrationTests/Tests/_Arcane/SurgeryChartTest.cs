@@ -179,6 +179,114 @@ public sealed class SurgeryChartTest : InteractionTest
     }
 
     [Test]
+    public async Task UnsupportedHudTargetClearsThePlanUntilAValidPartIsSelected()
+    {
+        var patient = await OpenChart("MobHuman");
+        var head = EntityUid.Invalid;
+        await Server.WaitAssertion(() =>
+        {
+            head = SEntMan.System<BodySystem>().GetOrgan(patient, Head)!.Value;
+            Assert.That(SEntMan.System<BodySystem>().GetOrgan(patient, Wings), Is.Null);
+        });
+
+        await PlaceInHands("Scalpel");
+        await Client.WaitAssertion(() =>
+        {
+            var chart = GetWindow<SurgeryChartWindow>();
+            chart.SelectDollPart(TargetBodyPart.Head);
+            chart.SelectOperation(RemoveBrain);
+        });
+        await RunTicks(20);
+        await Server.WaitAssertion(() =>
+        {
+            var plan = SEntMan.GetComponent<ArcaneSurgeryPlanComponent>(SPlayer);
+            Assert.That(plan.Patient, Is.EqualTo(patient));
+            Assert.That(plan.Part, Is.EqualTo(head));
+            Assert.That(plan.Surgery, Is.EqualTo(RemoveBrain));
+        });
+
+        await SelectHudTarget(TargetBodyPart.Wings);
+        await Client.WaitAssertion(AssertTargetUnavailable);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.GetComponent<TargetingComponent>(SPlayer).Target, Is.EqualTo(TargetBodyPart.Wings),
+                "The chart must not send a native fallback target.");
+            Assert.That(SEntMan.HasComponent<ArcaneSurgeryPlanComponent>(SPlayer), Is.False);
+        });
+        await Interact();
+        await Server.WaitAssertion(() => Assert.That(SEntMan.HasComponent<IncisionOpenComponent>(head), Is.False));
+
+        await SelectHudTarget(TargetBodyPart.Head);
+        await Client.WaitAssertion(() =>
+        {
+            var chart = GetWindow<SurgeryChartWindow>();
+            Assert.That(chart.Doll.Selected, Is.EqualTo(TargetBodyPart.Head));
+            Assert.That(chart.Operations.Visible, Is.True);
+        });
+        await Server.WaitAssertion(() => Assert.That(SEntMan.HasComponent<ArcaneSurgeryPlanComponent>(SPlayer), Is.False,
+            "Native selection must not resurrect the previous operation."));
+
+        await SelectHudTarget(TargetBodyPart.Wings);
+        await Client.WaitAssertion(AssertTargetUnavailable);
+        await Client.WaitAssertion(() =>
+        {
+            var chart = GetWindow<SurgeryChartWindow>();
+            chart.SelectDollPart(TargetBodyPart.Head);
+            chart.SelectOperation(RemoveBrain);
+        });
+        await RunTicks(20);
+        await Server.WaitAssertion(() =>
+        {
+            var plan = SEntMan.GetComponent<ArcaneSurgeryPlanComponent>(SPlayer);
+            Assert.That(plan.Part, Is.EqualTo(head));
+            Assert.That(plan.Surgery, Is.EqualTo(RemoveBrain));
+            Assert.That(SEntMan.GetComponent<TargetingComponent>(SPlayer).Target, Is.EqualTo(TargetBodyPart.Head));
+        });
+        await Interact();
+        await Server.WaitAssertion(() => Assert.That(SEntMan.HasComponent<IncisionOpenComponent>(head), Is.True));
+
+        async Task SelectHudTarget(TargetBodyPart target)
+        {
+            await Client.WaitPost(() => CEntMan.EntityNetManager.SendSystemNetworkMessage(new ChangeTargetMessage(target)));
+            await RunTicks(20);
+        }
+
+        void AssertTargetUnavailable()
+        {
+            var chart = GetWindow<SurgeryChartWindow>();
+            var empty = chart.FindControl<Label>("Empty");
+            Assert.That(chart.Doll.Selected, Is.Null);
+            Assert.That(chart.Operations.Visible, Is.False);
+            Assert.That(empty.Visible, Is.True);
+            Assert.That(empty.Text, Is.EqualTo(Loc.GetString("arcane-surgery-chart-target-unavailable")));
+        }
+    }
+
+    [Test]
+    public async Task EngineeringStepShowsItsToolAndActivationRequirement()
+    {
+        var closeShell = new EntProtoId("ArcaneSurgeryCloseRoboticShell");
+        var patient = await OpenChart("MobIPC");
+        await Server.WaitAssertion(() =>
+        {
+            var torso = SEntMan.System<BodySystem>().GetOrgan(patient, Torso)!.Value;
+            SEntMan.AddComponent<ArcaneRoboticShellUnscrewedComponent>(torso);
+        });
+        await RunTicks(20);
+        await PlaceInHands("Welder", enableToggleable: false);
+        await RunTicks(12);
+        await Client.WaitAssertion(() =>
+        {
+            var chart = GetWindow<SurgeryChartWindow>();
+            chart.SelectDollPart(TargetBodyPart.Chest);
+            chart.SelectOperation(closeShell);
+            var row = Row(chart, closeShell);
+            Assert.That(row.NextLabel.Text, Does.Contain(Loc.GetString("tool-quality-welding-tool-name")));
+            Assert.That(row.BlockReason.Text, Is.EqualTo(Loc.GetString("surgery-tool-turn-on")));
+        });
+    }
+
+    [Test]
     public async Task PassiveChartRefreshDoesNotRepeatOnEachFrame()
     {
         await OpenChart("MobHuman");
