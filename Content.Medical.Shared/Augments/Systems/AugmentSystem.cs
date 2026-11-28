@@ -7,6 +7,8 @@ namespace Content.Medical.Shared.Augments;
 
 public sealed class AugmentSystem : EntitySystem
 {
+    [Dependency] private INetManager _net = default!; // Arcane
+
     private EntityQuery<InstalledAugmentsComponent> _installedQuery;
     private EntityQuery<OrganComponent> _organQuery;
 
@@ -24,16 +26,28 @@ public sealed class AugmentSystem : EntitySystem
 
     private void OnAdded(Entity<AugmentComponent> augment, ref OrganGotInsertedEvent args)
     {
+        // Arcane-Start
+        // Clients consume the replicated set rather than change networked component topology during rollback.
+        if (_net.IsClient)
+            return;
+
+        // Arcane-End
         var installed = EnsureComp<InstalledAugmentsComponent>(args.Target);
-        installed.InstalledAugments.Add(augment);
+        if (installed.InstalledAugments.Add(augment)) // Arcane-Edit: unconditionally add > dirty only on change
+            Dirty(args.Target, installed); // Arcane
     }
 
     private void OnRemoved(Entity<AugmentComponent> augment, ref OrganGotRemovedEvent args)
     {
-        if (!TryComp<InstalledAugmentsComponent>(args.Target, out var installed))
+        if (_net.IsClient || !TryComp<InstalledAugmentsComponent>(args.Target, out var installed)) // Arcane-Edit: no server guard > server-only cache mutation
             return;
 
-        installed.InstalledAugments.Remove(augment);
+        // Arcane-Edit-Start
+        if (!installed.InstalledAugments.Remove(augment))
+            return;
+
+        Dirty(args.Target, installed);
+        // Arcane-Edit-End
         if (installed.InstalledAugments.Count == 0)
             RemCompDeferred(args.Target, installed);
     }
@@ -80,7 +94,7 @@ public sealed class AugmentSystem : EntitySystem
     /// Gets the installed augments for a mob, or an empty one if it has no augments.
     /// </summary>
     public HashSet<EntityUid> GetAugments(Entity<InstalledAugmentsComponent?> ent)
-        => _installedQuery.Resolve(ent, ref ent.Comp)
+        => _installedQuery.Resolve(ent, ref ent.Comp, logMissing: false) // Arcane-Edit: log missing > expected empty cache
             ? ent.Comp.InstalledAugments
             : new();
 
