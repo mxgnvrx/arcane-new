@@ -4,6 +4,24 @@ anti-drop-relaxed = Your hands relax.
 
 anti-drop-empty = You are not holding anything. Your hands relax.
 
+laser-arm-extend = {CAPITALIZE(THE($user))} extends {THE($gun)} from {POSS-ADJ($user)} arm.
+
+laser-arm-extend-self = You extend {THE($gun)} from your arm.
+
+laser-arm-retract = {CAPITALIZE(THE($user))} retracts {THE($gun)} back into {POSS-ADJ($user)} arm.
+
+laser-arm-retract-self = {CAPITALIZE(THE($gun))} snaps back into your arm.
+
+laser-arm-drop = You drop {THE($item)} to activate {THE($implant)}.
+
+laser-arm-hand-blocked = {CAPITALIZE(THE($item))} prevents you from using {THE($implant)}!
+
+laser-arm-broken = {CAPITALIZE(THE($implant))} doesn't respond. It seems to be broken...
+
+laser-arm-emp = A loud bang comes from {THE($user)}'s arm!
+
+laser-arm-emp-self = You feel an explosion erupt inside your arm as your implant breaks!
+
 ent-UpgradedHerculeanSpineAugment = upgraded Herculean spinal implant
     .desc = An upgraded spinal implant that gives a greater boost to athletics, throws, unarmed blows and grabs. A gravity anomaly core can upgrade it to Atlas.
 ent-AtlasSpineAugment = Atlas gravitronic spinal implant
