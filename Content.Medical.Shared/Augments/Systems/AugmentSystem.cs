@@ -5,7 +5,7 @@ using Content.Shared.Interaction;
 
 namespace Content.Medical.Shared.Augments;
 
-public sealed class AugmentSystem : EntitySystem
+public sealed partial class AugmentSystem : EntitySystem // Arcane-Edit: class > partial class
 {
     [Dependency] private INetManager _net = default!; // Arcane
 
