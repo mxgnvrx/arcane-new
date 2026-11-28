@@ -69,7 +69,10 @@
     amount: 7500
   technologyPrerequisites:
   - AdvancedSurgery
-  # There should be surgery operations
+  genericUnlocks:
+  - unlockDescription: ent-SurgeryVeinThreading
+  - unlockDescription: ent-SurgeryNerveSplicing
+  - unlockDescription: ent-SurgeryNerveGrounding
   position: 4,13
 
 - type: technology

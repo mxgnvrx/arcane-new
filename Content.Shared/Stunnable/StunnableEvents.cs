@@ -100,3 +100,14 @@ public sealed partial class TryStandDoAfterEvent : SimpleDoAfterEvent;
 /// </summary>
 [Serializable, NetSerializable]
 public sealed class ForceStandUpEvent : EntityEventArgs;
+
+// Arcane-Start
+/// <summary>
+/// Raised on a character to scale new stun or paralysis durations independently of clothing.
+/// </summary>
+[ByRefEvent]
+public record struct StunDurationModifierEvent()
+{
+    public float Modifier = 1f;
+}
+// Arcane-End

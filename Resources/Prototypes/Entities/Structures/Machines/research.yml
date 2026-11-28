@@ -23,6 +23,11 @@
     color: "#b211b2"
   - type: LitOnPowered
   - type: ResearchServer
+  # Arcane-Start
+  - type: ArcaneBiowareResearchServer
+    faction: NanoTrasen
+    stationCrew: true
+  # Arcane-End
   - type: ResearchServerControlStatus # Arcane
   - type: TechnologyDatabase
     supportedDisciplines:

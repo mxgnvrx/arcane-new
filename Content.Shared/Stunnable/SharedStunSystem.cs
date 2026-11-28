@@ -142,7 +142,7 @@ public abstract partial class SharedStunSystem : EntitySystem
         // <Goob>
         var modifierEv = new GetClothingStunModifierEvent(uid);
         RaiseLocalEvent(uid, modifierEv, true);
-        duration *= modifierEv.Modifier;
+        duration *= modifierEv.Modifier * GetStunDurationModifier(uid); // Arcane-Edit: also apply character modifiers
 
         if (duration <= TimeSpan.Zero)
             return false;
@@ -160,7 +160,7 @@ public abstract partial class SharedStunSystem : EntitySystem
         // <Goob>
         var modifierEv = new GetClothingStunModifierEvent(uid);
         RaiseLocalEvent(uid, modifierEv, true);
-        duration *= modifierEv.Modifier;
+        duration *= modifierEv.Modifier * GetStunDurationModifier(uid); // Arcane-Edit: also apply character modifiers
         // </Goob>
 
         if (!_status.TryUpdateStatusEffectDuration(uid, StunId, duration))
@@ -349,19 +349,21 @@ public abstract partial class SharedStunSystem : EntitySystem
         if (duration == null)
             return TryUpdateParalyzeDuration(uid, duration);
 
-        if (!_status.TryAddStatusEffectDuration(uid, StunId, duration.Value))
+        var adjustedDuration = duration.Value * GetStunDurationModifier(uid); // Arcane
+        if (!_status.TryAddStatusEffectDuration(uid, StunId, adjustedDuration)) // Arcane-Edit: use the scaled duration
         // </Goob>
             return false;
 
         // We can't exit knockdown when we're stunned, so this prevents knockdown lasting longer than the stun.
         Knockdown(uid, null, false, true, true);
-        OnStunnedSuccessfully(uid, duration, visualized);
+        OnStunnedSuccessfully(uid, adjustedDuration, visualized); // Arcane-Edit: use the scaled duration
 
         return true;
     }
 
     public bool TryUpdateParalyzeDuration(EntityUid uid, TimeSpan? duration, bool visualized = false)
     {
+        duration *= GetStunDurationModifier(uid); // Arcane
         if (!_status.TryUpdateStatusEffectDuration(uid, StunId, duration))
             return false;
 
@@ -371,6 +373,15 @@ public abstract partial class SharedStunSystem : EntitySystem
 
         return true;
     }
+
+    // Arcane-Start
+    internal float GetStunDurationModifier(EntityUid uid)
+    {
+        var ev = new StunDurationModifierEvent();
+        RaiseLocalEvent(uid, ref ev);
+        return ev.Modifier;
+    }
+    // Arcane-End
 
     public bool TryUnstun(Entity<StunnedComponent?> entity)
     {

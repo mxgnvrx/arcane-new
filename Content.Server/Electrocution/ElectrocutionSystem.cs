@@ -227,7 +227,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
     /// <param name="electrified">The electrified component of uid entity.</param>
     /// <param name="nodeContainer">The node container of uid entity.</param>
     /// <param name="transform">The transform of the uid entity.</param>
-    /// <returns>If the attempt caused an electrocution.</returns>
+    /// <returns>If the attempt caused an electrocution that interrupts the interaction.</returns> // Arcane-Edit: grounded shocks still deal damage
     public bool TryDoElectrifiedAct(EntityUid uid,
         EntityUid targetUid,
         float siemens = 1,
@@ -251,7 +251,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
         _appearance.SetData(uid, ElectrifiedVisuals.ShowSparks, true);
 
         siemens *= electrified.SiemensCoefficient;
-        if (!DoCommonElectrocutionAttempt(targetUid, uid, ref siemens, electrified.IgnoreInsulation) || siemens <= 0) // Goob edit
+        if (!DoCommonElectrocutionAttempt(targetUid, uid, ref siemens, out var attempt, electrified.IgnoreInsulation) || siemens <= 0) // Arcane-Edit: read grounding result
             return false; // If electrocution would fail, do nothing.
 
         var targets = new List<(EntityUid entity, int depth)>();
@@ -278,7 +278,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
             }
             if (lastRet)
                 electrified.NextShock = _timing.CurTime + electrified.ShockDelay;
-            return lastRet;
+            return lastRet && !attempt.Grounded; // Arcane-Edit: grounded shocks allow the interaction
         }
 
         var node = PoweredNode(uid, electrified, nodeContainer);
@@ -311,7 +311,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
                     electrified.SiemensCoefficient,
                     electrified.IgnoreInsulation); // Goob edit
             }
-            return lastRet;
+            return lastRet && !attempt.Grounded; // Arcane-Edit: grounded shocks allow the interaction
         }
     }
 
@@ -339,8 +339,10 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
         EntityUid uid, EntityUid? sourceUid, int shockDamage, TimeSpan time, bool refresh, float siemensCoefficient = 1f,
         StatusEffectsComponent? statusEffects = null, bool ignoreInsulation = false)
     {
-        if (!DoCommonElectrocutionAttempt(uid, sourceUid, ref siemensCoefficient, ignoreInsulation)
-            || !DoCommonElectrocution(uid, sourceUid, shockDamage, time, refresh, siemensCoefficient, statusEffects))
+        // Arcane-Edit-Start: carry grounding through the direct shock path
+        if (!DoCommonElectrocutionAttempt(uid, sourceUid, ref siemensCoefficient, out var attempt, ignoreInsulation)
+            || !DoCommonElectrocution(uid, sourceUid, shockDamage, time, refresh, siemensCoefficient, statusEffects, attempt.Grounded))
+        // Arcane-Edit-End
             return false;
 
         RaiseLocalEvent(uid, new ElectrocutedEvent(uid, sourceUid, siemensCoefficient, shockDamage), true); // Goobstation
@@ -359,14 +361,14 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
         StatusEffectsComponent? statusEffects = null,
         TransformComponent? sourceTransform = null)
     {
-        if (!DoCommonElectrocutionAttempt(uid, sourceUid, ref siemensCoefficient, ignoreInsulation)) // Goob edit
+        if (!DoCommonElectrocutionAttempt(uid, sourceUid, ref siemensCoefficient, out var attempt, ignoreInsulation)) // Arcane-Edit: read grounding result
             return false;
 
-        if (!DoCommonElectrocution(uid, sourceUid, shockDamage, time, refresh, siemensCoefficient, statusEffects))
+        if (!DoCommonElectrocution(uid, sourceUid, shockDamage, time, refresh, siemensCoefficient, statusEffects, attempt.Grounded)) // Arcane-Edit: apply grounding
             return false;
 
         // Coefficient needs to be higher than this to do a powered electrocution!
-        if (siemensCoefficient <= 0.5f)
+        if (siemensCoefficient <= 0.5f || attempt.Grounded) // Arcane-Edit: a grounded victim is not held to the cable
             return true;
 
         if (!Resolve(sourceUid, ref sourceTransform)) // This shouldn't really happen, but just in case...
@@ -399,10 +401,10 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
         return true;
     }
 
-    private bool DoCommonElectrocutionAttempt(EntityUid uid, EntityUid? sourceUid, ref float siemensCoefficient, bool ignoreInsulation = false)
+    private bool DoCommonElectrocutionAttempt(EntityUid uid, EntityUid? sourceUid, ref float siemensCoefficient, out ElectrocutionAttemptEvent attemptEvent, bool ignoreInsulation = false) // Arcane-Edit: pass the grounding result to callers
     {
 
-        var attemptEvent = new ElectrocutionAttemptEvent(uid, sourceUid, siemensCoefficient,
+        attemptEvent = new ElectrocutionAttemptEvent(uid, sourceUid, siemensCoefficient, // Arcane-Edit: out result
             ignoreInsulation ? SlotFlags.NONE : ~SlotFlags.POCKET & ~SlotFlags.HEAD); // Goobstation - insulated mouse can't be worn
         RaiseLocalEvent(uid, attemptEvent, true);
 
@@ -416,7 +418,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
 
     private bool DoCommonElectrocution(EntityUid uid, EntityUid? sourceUid,
         int? shockDamage, TimeSpan time, bool refresh, float siemensCoefficient = 1f,
-        StatusEffectsComponent? statusEffects = null)
+        StatusEffectsComponent? statusEffects = null, bool grounded = false) // Arcane-Edit: distinguish shock damage from interruption
     {
         if (siemensCoefficient <= 0)
             return false;
@@ -438,7 +440,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
         if (!_statusEffects.TryAddStatusEffect<ElectrocutedComponent>(uid, StatusKeyIn, time, refresh, statusEffects))
             return false;
 
-        var shouldStun = siemensCoefficient > 0.5f;
+        var shouldStun = !grounded && siemensCoefficient > 0.5f; // Arcane-Edit: never stun a grounded victim
 
         if (shouldStun)
         {
@@ -453,7 +455,7 @@ public sealed partial class ElectrocutionSystem : SharedElectrocutionSystem
 
         if (shockDamage is { } dmg)
         {
-            if (_damageable.TryChangeDamage(uid, new DamageSpecifier(ProtoMan.Index(DamageType), dmg), out var damage, origin: sourceUid))
+            if (_damageable.TryChangeDamage(uid, new DamageSpecifier(ProtoMan.Index(DamageType), dmg), out var damage, interruptsDoAfters: !grounded, origin: sourceUid)) // Arcane-Edit: grounded shocks do not cancel ongoing actions
             {
                 _adminLogger.Add(LogType.Electrocution,
                     $"{ToPrettyString(uid):entity} received {damage:damage} powered electrocution damage{(sourceUid != null ? " from " + ToPrettyString(sourceUid.Value) : ""):source}");

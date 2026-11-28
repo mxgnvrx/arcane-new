@@ -1,0 +1,10 @@
+arcane-surgery-engineering-tool-required = You need a tool with { $tool } quality to perform this step.
+surgery-popup-step-ArcaneSurgeryStepUnscrewShell = { $user } is unscrewing the shell on { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepOpenHatch = { $user } is opening the hatch on { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepPrepareElectronics = { $user } is preparing the electronics in { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepUnwrenchEndoskeleton = { $user } is unfastening the endoskeleton in { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepWrenchEndoskeleton = { $user } is fastening the endoskeleton in { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepScrewShell = { $user } is screwing the shell shut on { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepWeldShell = { $user } is welding the shell on { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepRemoveElectronics = { $user } is removing electronics from { $target }'s { $part }.
+surgery-popup-step-ArcaneSurgeryStepAffixElectronics = { $user } is welding the electronics in { $target }'s { $part }.

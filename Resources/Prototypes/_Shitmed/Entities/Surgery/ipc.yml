@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# TODO: these should use welding etc rather than fucking hemostat on METAL
+# These torso organ surgeries use shell and endoskeleton access. # Arcane-Edit: organic placeholder > engineering procedures
 
 # Insert
 
@@ -9,6 +9,14 @@
   id: SurgeryInsertBorgBrain
   name: Insert Positronic Brain
   components:
+  # Arcane-Start
+  - type: Surgery
+    requirement: ArcaneSurgeryOpenRoboticShell
+    steps:
+    - SurgeryStepInsertOrgan
+    - ArcaneSurgeryStepAffixElectronics
+  - type: ArcaneRoboticSurgeryCondition
+  # Arcane-End
   - type: SurgeryOrganSlotCondition
     organSlot: IPCBrain
   - type: SurgeryOrganCondition
@@ -20,7 +28,13 @@
   name: Insert Pump
   components:
   - type: Surgery
-    requirement: SurgeryOpenRibcage
+    requirement: ArcaneSurgeryOpenEndoskeleton # Arcane-Edit: SurgeryOpenRibcage > ArcaneSurgeryOpenEndoskeleton
+    # Arcane-Start
+    steps:
+    - SurgeryStepInsertOrgan
+    - ArcaneSurgeryStepAffixElectronics
+  - type: ArcaneRoboticSurgeryCondition
+  # Arcane-End
   - type: SurgeryOrganSlotCondition
     organSlot: IPCPump
   - type: SurgeryOrganCondition
@@ -33,7 +47,14 @@
   id: SurgeryRemoveBorgBrain
   name: Remove Positronic Brain
   components:
-  # TODO: ipc surgery steps
+  # Positronic brain extraction uses the shell opening. # Arcane-Edit: IPC surgery TODO > implemented
+  # Arcane-Start
+  - type: Surgery
+    requirement: ArcaneSurgeryOpenRoboticShell
+    steps:
+    - ArcaneSurgeryStepRemoveElectronics
+  - type: ArcaneRoboticSurgeryCondition
+  # Arcane-End
   - type: SurgeryOrganSlotCondition
     organSlot: IPCBrain
   - type: SurgeryOrganCondition
@@ -45,7 +66,12 @@
   name: Remove Pump
   components:
   - type: Surgery
-    requirement: SurgeryOpenRibcage
+    requirement: ArcaneSurgeryOpenEndoskeleton # Arcane-Edit: SurgeryOpenRibcage > ArcaneSurgeryOpenEndoskeleton
+    # Arcane-Start
+    steps:
+    - ArcaneSurgeryStepRemoveElectronics
+  - type: ArcaneRoboticSurgeryCondition
+  # Arcane-End
   - type: SurgeryOrganSlotCondition
     organSlot: IPCPump
   - type: SurgeryOrganCondition

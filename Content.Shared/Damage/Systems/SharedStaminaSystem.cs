@@ -506,7 +506,7 @@ public abstract partial class SharedStaminaSystem : EntitySystem
         // </Trauma>
 
         // Give them buffer before being able to be re-stunned
-        component.NextUpdate = Timing.CurTime + component.StunTime * modifierEv.Modifier + StamCritBufferTime; // Trauma - use modifierEv
+        component.NextUpdate = Timing.CurTime + component.StunTime * modifierEv.Modifier * StunSystem.GetStunDurationModifier(uid) + StamCritBufferTime; // Arcane-Edit: account for character stun modifiers
         EnsureComp<ActiveStaminaComponent>(uid);
         Dirty(uid, component);
 

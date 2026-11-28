@@ -18,9 +18,9 @@ public sealed partial class SurgeryTargetComponent : Component
 
     // Arcane-Start
     /// <summary>
-    /// Speed multiplier when operating on yourself. 1/3 means three times slower.
+    /// Speed multiplier when operating on yourself. 1/1.5 means 50% longer.
     /// </summary>
     [DataField]
-    public float SelfSurgerySpeedModifier = 1f / 3f;
+    public float SelfSurgerySpeedModifier = 1f / 1.5f;
     // Arcane-End
 }

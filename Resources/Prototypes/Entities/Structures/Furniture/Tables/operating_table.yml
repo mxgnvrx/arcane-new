@@ -6,7 +6,7 @@
   components:
   # <Trauma>
   - type: OperatingTable
-    speedModifier: 1.5
+    speedModifier: 1 # Arcane-Edit: 1.5 > 1
   - type: Construction
     graph: Machine
     node: machine
@@ -27,6 +27,10 @@
     ports:
     - OperatingTable
   # </Trauma>
+  # Arcane-Start
+  - type: ArcaneSurgerySurface
+    useOperatingTableSpeed: true
+  # Arcane-End
   - type: Sprite
     sprite: Structures/Furniture/Tables/optable.rsi
     state: operating_table

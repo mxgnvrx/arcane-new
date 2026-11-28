@@ -1,0 +1,143 @@
+- type: entity
+  abstract: true
+  parent: BasePartSurgery
+  id: ArcaneSurgeryBiowareBase
+  components:
+  - type: SurgeryPartCondition
+    parts: [ Torso ]
+  - type: ArcaneBiowareSurgery
+  - type: Surgery
+    requirement: SurgeryOpenRibcage
+
+- type: entity
+  parent: ArcaneSurgeryBiowareBase
+  id: SurgeryVeinThreading
+  name: Reinforce Blood Vessels
+  components:
+  - type: Surgery
+    steps:
+    - SurgeryStepInciseOrgans
+    - SurgeryStepThreadVeins
+  - type: SurgeryBodyComponentCondition
+    whitelist:
+      components:
+      - Bloodstream
+    blacklist:
+      components:
+      - ArcaneReinforcedVessels
+
+- type: entity
+  abstract: true
+  parent: ArcaneSurgeryBiowareBase
+  id: ArcaneSurgeryNerveBiowareBase
+  components:
+  - type: SurgeryBodyComponentCondition
+    blacklist:
+      components:
+      - ArcaneSplicedNerves
+      - ArcaneGroundedNerves
+
+- type: entity
+  parent: ArcaneSurgeryNerveBiowareBase
+  id: SurgeryNerveSplicing
+  name: Nerve Splicing
+  components:
+  - type: Surgery
+    steps:
+    - SurgeryStepInciseOrgans
+    - SurgeryStepSpliceNerves
+
+- type: entity
+  parent: ArcaneSurgeryNerveBiowareBase
+  id: SurgeryNerveGrounding
+  name: Nerve Grounding
+  components:
+  - type: Surgery
+    steps:
+    - SurgeryStepInciseOrgans
+    - SurgeryStepGroundNerves
+
+- type: entity
+  abstract: true
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepBiowareBase
+  components:
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/manipulation.rsi
+    state: insertion
+
+- type: entity
+  parent: SurgeryStepBase
+  id: SurgeryStepInciseOrgans
+  name: Incise the organs
+  components:
+  - type: SurgeryStep
+    tool:
+    - type: Scalpel
+    add:
+    - type: ArcaneBiowareOrgansIncised
+    duration: 2.4
+  - type: Sprite
+    sprite: _Shitmed/Objects/Specific/Medical/Surgery/scalpel.rsi
+    state: scalpel
+  - type: SurgeryDamageChangeEffect
+    damage:
+      types:
+        Slash: 10
+    sleepModifier: 0.5
+
+- type: entity
+  parent: ArcaneSurgeryStepBiowareBase
+  id: SurgeryStepThreadVeins
+  name: Reinforce the blood vessels
+  components:
+  - type: SurgeryStep
+    duration: 12.5
+    bodyAdd:
+    - type: ArcaneReinforcedVessels
+
+- type: entity
+  parent: ArcaneSurgeryStepBiowareBase
+  id: SurgeryStepSpliceNerves
+  name: Splice the nerves
+  components:
+  - type: SurgeryStep
+    duration: 15.5
+    bodyAdd:
+    - type: ArcaneSplicedNerves
+
+- type: entity
+  parent: ArcaneSurgeryStepBiowareBase
+  id: SurgeryStepGroundNerves
+  name: Ground the nerves
+  components:
+  - type: SurgeryStep
+    duration: 15.5
+    bodyAdd:
+    - type: ArcaneGroundedNerves
+
+- type: entity
+  parent: ArcaneSurgeryNerveBiowareBase
+  id: SurgeryNerveSplicingIpc
+  name: Control Circuit Splicing
+  components:
+  - type: Surgery
+    requirement: ArcaneSurgeryOpenEndoskeleton
+    steps:
+    - SurgeryStepSpliceNerves
+  - type: ArcaneBiowareSurgery
+    ipcOnly: true
+  - type: ArcaneRoboticSurgeryCondition
+
+- type: entity
+  parent: ArcaneSurgeryNerveBiowareBase
+  id: SurgeryNerveGroundingIpc
+  name: Control Circuit Grounding
+  components:
+  - type: Surgery
+    requirement: ArcaneSurgeryOpenEndoskeleton
+    steps:
+    - SurgeryStepGroundNerves
+  - type: ArcaneBiowareSurgery
+    ipcOnly: true
+  - type: ArcaneRoboticSurgeryCondition

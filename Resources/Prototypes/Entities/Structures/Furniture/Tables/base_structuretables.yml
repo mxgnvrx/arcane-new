@@ -11,6 +11,10 @@
   - type: Injurable
     damageContainer: StructuralInorganic
   - type: PlaceableSurface
+  # Arcane-Start
+  - type: ArcaneSurgerySurface
+    speedModifier: 0.8
+  # Arcane-End
   - type: Fixtures
     fixtures:
       fix1:

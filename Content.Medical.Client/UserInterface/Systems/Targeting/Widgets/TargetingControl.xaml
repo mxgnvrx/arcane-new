@@ -216,5 +216,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 </PanelContainer>
             </PanelContainer>
         </TextureRect>
+        <!-- Arcane-Start: displays extended anatomy selected from the surgery chart. -->
+        <TextureRect Name="TailMarker" TexturePath="/Textures/_Shitmed/Interface/Targeting/Doll/tail.png"
+                     Stretch="KeepAspectCentered" SetSize="24 18" Margin="0 0 0 8"
+                     HorizontalAlignment="Left" VerticalAlignment="Bottom" Visible="False" />
+        <TextureRect Name="WingsMarker" TexturePath="/Textures/_Shitmed/Interface/Targeting/Doll/wings.png"
+                     Stretch="KeepAspectCentered" SetSize="27 22" Margin="0 3 0 0"
+                     HorizontalAlignment="Left" VerticalAlignment="Top" Visible="False" />
+        <!-- Arcane-End -->
     </Control>
 </widgets:TargetingControl>

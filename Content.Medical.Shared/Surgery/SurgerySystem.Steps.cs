@@ -717,7 +717,7 @@ public sealed partial class SurgerySystem
         var speed = data?.Speed ?? 1f;
         var toolUsed = data?.Used ?? false; // if no tool is being used you can't consume it
         var ev = new SurgeryDoAfterEvent(surgeryId, stepId, toolUsed);
-        var duration = GetSurgeryDuration(step, user, body, speed);
+        var duration = GetSurgeryDuration(step, user, body, part, speed); // Arcane-Edit: include the body part in timing
 
         // Arcane-Edit-Start: already applied in GetSurgeryDuration
         // if (TryComp(user, out SurgerySpeedModifierComponent? surgerySpeedMod))
@@ -752,20 +752,28 @@ public sealed partial class SurgerySystem
         return true;
     }
 
-    private float GetSurgeryDuration(EntityUid surgeryStep, EntityUid user, EntityUid target, float toolSpeed)
+    private float GetSurgeryDuration(EntityUid surgeryStep, EntityUid user, EntityUid target, EntityUid part, float toolSpeed) // Arcane-Edit: receive the operated part
     {
         if (!_stepQuery.TryComp(surgeryStep, out var stepComp))
             return 2f; // Shouldnt really happen but just a failsafe.
 
-        var speed = toolSpeed;
-        if(TryComp<BuckleComponent>(target, out var buckleComp)) // Get buckle component from target.
-            if(TryComp<OperatingTableComponent>(buckleComp.BuckledTo, out var operatingTableComponent))  // If they are buckled to entity with operating table component
-                speed *= operatingTableComponent.SpeedModifier; // apply surgery speed modifier
+        // Arcane-Edit-Start: resolve one surface multiplier for the step
+        float? surfaceSpeed = null;
+        if (TryComp<BuckleComponent>(target, out var buckle) &&
+            TryComp<OperatingTableComponent>(buckle.BuckledTo, out var operatingTable))
+        {
+            surfaceSpeed = operatingTable.SpeedModifier;
+        }
+
+        var timing = new SurgeryTimingModifiersEvent(user, target, part, surfaceSpeed);
+        RaiseLocalEvent(surgeryStep, ref timing);
+        var speed = toolSpeed * (timing.SurfaceSpeedModifier ?? 1f);
+        // Arcane-Edit-End
         if (TryComp(user, out SurgerySpeedModifierComponent? surgerySpeedMod))
             speed *= surgerySpeedMod.SpeedModifier;
 
         // Arcane-Start: self-surgery penalty
-        if (user == target && TryComp<SurgeryTargetComponent>(target, out var surgeryTarget))
+        if (user == target && !timing.IgnoreSelfSpeedPenalty && TryComp<SurgeryTargetComponent>(target, out var surgeryTarget))
             speed *= surgeryTarget.SelfSurgerySpeedModifier;
         // Arcane-End
 
@@ -903,7 +911,10 @@ public sealed partial class SurgerySystem
         return CanPerformStep(user, body, part, step, tool, doPopup, out popup, out _, out _);
     }
 
-    private bool IsStepComplete(EntityUid body, EntityUid part, EntProtoId step, EntityUid surgery)
+    // Arcane-Start
+    /// <summary>Checks the current completion condition of one step without starting a surgery action.</summary>
+    // Arcane-End
+    public bool IsStepComplete(EntityUid body, EntityUid part, EntProtoId step, EntityUid surgery) // Arcane-Edit: private > public
     {
         if (GetSingleton(step) is not { } stepEnt)
             return false;

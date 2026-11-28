@@ -1,0 +1,31 @@
+<controls:FancyWindow
+    xmlns="https://spacestation14.io"
+    xmlns:controls="using:Content.Client.UserInterface.Controls"
+    xmlns:surgery="using:Content.Arcane.Client.Surgery"
+    Title="{Loc 'arcane-surgery-chart-title'}"
+    MinSize="680 420"
+    SetSize="840 520">
+    <BoxContainer Orientation="Horizontal" HorizontalExpand="True" VerticalExpand="True" SeparationOverride="8">
+        <ScrollContainer HScrollEnabled="False" MinWidth="224" VerticalExpand="True" Margin="6">
+            <BoxContainer Orientation="Vertical" SeparationOverride="6" Margin="4">
+                <surgery:SurgeryChartDoll Name="Doll" Access="Public" HorizontalAlignment="Center" />
+                <BoxContainer Name="OtherParts" Orientation="Vertical" SeparationOverride="2" />
+                <PanelContainer StyleClasses="LowDivider" />
+                <Label Name="PartName" StyleClasses="LabelKeyText" ClipText="True" />
+                <Label Name="PartSeverity" />
+                <Label Name="PartBleeding" />
+                <BoxContainer Name="PartStates" Orientation="Vertical" SeparationOverride="2" />
+            </BoxContainer>
+        </ScrollContainer>
+        <controls:Separator Orientation="Vertical" />
+        <BoxContainer Orientation="Vertical" HorizontalExpand="True" VerticalExpand="True" Margin="6" SeparationOverride="6">
+            <Label Name="PatientName" StyleClasses="LabelKeyText" ClipText="True" />
+            <Label Text="{Loc 'arcane-surgery-chart-tools-hint'}" StyleClasses="LabelSubText" ClipText="True" />
+            <Label Name="Warning" Access="Public" StyleClasses="status-bad" Visible="False" />
+            <Label Name="Empty" StyleClasses="LabelWeak" />
+            <ScrollContainer HScrollEnabled="False" VerticalExpand="True">
+                <BoxContainer Name="Operations" Access="Public" Orientation="Vertical" SeparationOverride="4" />
+            </ScrollContainer>
+        </BoxContainer>
+    </BoxContainer>
+</controls:FancyWindow>

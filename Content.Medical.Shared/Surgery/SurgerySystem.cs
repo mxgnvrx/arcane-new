@@ -117,7 +117,7 @@ public sealed partial class SurgerySystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnMapInit(Entity<SurgeryTargetComponent> ent, ref MapInitEvent args)
     {
-        var data = new InterfaceData("SurgeryBui");
+        var data = new InterfaceData("ArcaneSurgeryBui"); // Arcane-Edit: SurgeryBui > ArcaneSurgeryBui
         _ui.SetUi(ent.Owner, SurgeryUIKey.Key, data);
     }
 
@@ -418,7 +418,7 @@ public sealed partial class SurgerySystem : EntitySystem
     /// Checks if someone is lying down (and is able to)
     /// Shows a popup if this is run on the user's client.
     /// </summary>
-    public bool IsLyingDown(EntityUid entity, EntityUid user)
+    public bool IsLyingDown(EntityUid entity, EntityUid user, bool showPopup = true) // Arcane-Edit: optional popup for passive status queries
     {
         if (_standing.IsDown(entity))
             return true;
@@ -435,7 +435,10 @@ public sealed partial class SurgerySystem : EntitySystem
                 return true;
         }
 
-        _popup.PopupEntity(Loc.GetString("surgery-error-laying"), user, user);
+        // Arcane-Edit-Start
+        if (showPopup)
+            _popup.PopupEntity(Loc.GetString("surgery-error-laying"), user, user);
+        // Arcane-Edit-End
         return false;
     }
 

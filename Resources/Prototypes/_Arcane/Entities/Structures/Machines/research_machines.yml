@@ -111,3 +111,14 @@
   - type: GuideHelp
     guides:
     - ArcaneRnDMachines
+
+- type: entity
+  parent: ResearchAndDevelopmentServer
+  id: ArcaneInteQResearchAndDevelopmentServer
+  name: InteQ R&D server
+  components:
+  - type: ResearchServer
+    networkId: InteQResearchNet
+  - type: ArcaneBiowareResearchServer
+    faction: InteQ
+    stationCrew: false

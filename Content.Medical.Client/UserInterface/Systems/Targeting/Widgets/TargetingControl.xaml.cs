@@ -45,6 +45,11 @@ public sealed partial class TargetingControl : UIWidget
     {
         foreach (var bodyPartButton in _bodyPartControls)
             bodyPartButton.Value.Children.First().Visible = bodyPartButton.Key == bodyPart;
+
+        // Arcane-Start
+        TailMarker.Visible = bodyPart == TargetBodyPart.Tail;
+        WingsMarker.Visible = bodyPart == TargetBodyPart.Wings;
+        // Arcane-End
     }
 
     protected override void OnThemeUpdated() => TargetDoll.Texture = Theme.ResolveTexture("target_doll");

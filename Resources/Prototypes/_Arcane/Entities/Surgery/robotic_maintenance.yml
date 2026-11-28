@@ -1,0 +1,183 @@
+- type: entity
+  parent: BasePartSurgery
+  id: ArcaneSurgeryOpenRoboticShell
+  name: Open shell
+  components:
+  - type: Surgery
+    steps:
+    - ArcaneSurgeryStepUnscrewShell
+    - ArcaneSurgeryStepOpenHatch
+    - ArcaneSurgeryStepPrepareElectronics
+  - type: ArcaneRoboticSurgeryCondition
+
+- type: entity
+  parent: BasePartSurgery
+  id: ArcaneSurgeryOpenEndoskeleton
+  name: Open endoskeleton
+  components:
+  - type: Surgery
+    requirement: ArcaneSurgeryOpenRoboticShell
+    steps:
+    - ArcaneSurgeryStepUnwrenchEndoskeleton
+  - type: SurgeryPartCondition
+    parts: [ Torso ]
+  - type: ArcaneRoboticSurgeryCondition
+
+- type: entity
+  parent: BasePartSurgery
+  id: ArcaneSurgeryCloseRoboticShell
+  name: Close shell
+  components:
+  - type: Surgery
+    priority: 1
+    steps:
+    - ArcaneSurgeryStepWrenchEndoskeleton
+    - ArcaneSurgeryStepScrewShell
+    - ArcaneSurgeryStepWeldShell
+  - type: ArcaneRoboticSurgeryCondition
+    requiresUnscrewedShell: true
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepUnscrewShell
+  name: Unscrew the shell
+  components:
+  - type: SurgeryStep
+    add:
+    - type: ArcaneRoboticShellUnscrewed
+    duration: 2.4
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Screwing
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/screwdriver.rsi
+    state: screwdriver-map
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepOpenHatch
+  name: Open the hatch
+  components:
+  - type: SurgeryStep
+    add:
+    - type: ArcaneRoboticHatchOpen
+    duration: 1
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Prying
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/crowbar.rsi
+    state: icon
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepPrepareElectronics
+  name: Prepare the electronics
+  components:
+  - type: SurgeryStep
+    add:
+    - type: ArcaneRoboticElectronicsPrepared
+    duration: 2.4
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Pulsing
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/multitool.rsi
+    state: icon
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepUnwrenchEndoskeleton
+  name: Unwrench the endoskeleton
+  components:
+  - type: SurgeryStep
+    add:
+    - type: ArcaneRoboticEndoskeletonOpen
+    duration: 2.4
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Anchoring
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/wrench.rsi
+    state: icon
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepWrenchEndoskeleton
+  name: Wrench the endoskeleton
+  components:
+  - type: SurgeryStep
+    remove:
+    - type: ArcaneRoboticEndoskeletonOpen
+    duration: 2.4
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Anchoring
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/wrench.rsi
+    state: icon
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepScrewShell
+  name: Screw the shell shut
+  components:
+  - type: SurgeryStep
+    remove:
+    - type: ArcaneRoboticHatchOpen
+    - type: ArcaneRoboticElectronicsPrepared
+    duration: 2.4
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Screwing
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/screwdriver.rsi
+    state: screwdriver-map
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepWeldShell
+  name: Weld the shell seams
+  components:
+  - type: SurgeryStep
+    remove:
+    - type: ArcaneRoboticShellUnscrewed
+    duration: 2.4
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Welding
+    requireActiveTool: true
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/welder.rsi
+    state: icon
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepRemoveElectronics
+  name: Disconnect and remove the electronics
+  components:
+  - type: SurgeryStep
+    duration: 8
+  - type: SurgeryRemoveOrganStep
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Prying
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/crowbar.rsi
+    state: icon
+
+- type: entity
+  parent: SurgeryStepBase
+  id: ArcaneSurgeryStepAffixElectronics
+  name: Weld the electronics in place
+  components:
+  - type: SurgeryStep
+    duration: 2
+  - type: SurgeryAffixOrganStep
+  - type: ArcaneEngineeringSurgeryStep
+    quality: Welding
+    requireActiveTool: true
+  - type: ArcaneRoboticSelfOperableStep
+  - type: Sprite
+    sprite: Objects/Tools/welder.rsi
+    state: icon

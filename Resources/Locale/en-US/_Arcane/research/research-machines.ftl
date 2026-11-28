@@ -91,3 +91,6 @@ research-netlog-experi-scanner-scan = { $user } scanned { $target } with { $scan
 research-experi-scanner-window-title = Experi-Scanner
 research-experi-scanner-available-experiments = Available experiments
 research-experi-scanner-no-experiments = No handheld-compatible experiments available.
+
+ent-ArcaneInteQResearchAndDevelopmentServer = InteQ R&D server
+    .desc = Stores technologies and research points for the InteQ network.

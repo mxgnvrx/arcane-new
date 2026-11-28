@@ -7,6 +7,8 @@ using Content.Shared.Emag.Systems;
 using Content.Shared.Examine;
 using Content.Shared.Research;
 using Robust.Shared.Timing;
+using Content.Shared.Research.Prototypes;
+using Robust.Shared.Prototypes;
 // Arcane-End
 
 namespace Content.Server.Research.Systems;
@@ -453,6 +455,14 @@ public sealed partial class ResearchSystem
         return GetNetworkServers(uid, component)
             .OrderBy(ent => TryComp<ResearchServerComponent>(ent, out var comp) ? comp.Id : int.MaxValue)
             .FirstOrDefault(uid);
+    }
+
+    /// <summary>
+    /// Whether the selected server's current tech-web authority has completed the technology.
+    /// </summary>
+    public bool IsNetworkTechnologyUnlocked(Entity<ResearchServerComponent> server, ProtoId<TechnologyPrototype> technology)
+    {
+        return IsTechnologyUnlocked(GetNetworkAuthority(server, server.Comp), technology);
     }
 
     public string GetResearchLogUserName(EntityUid? user)

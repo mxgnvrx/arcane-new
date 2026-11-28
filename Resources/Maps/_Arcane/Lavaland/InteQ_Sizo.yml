@@ -17816,7 +17816,7 @@ entities:
     - type: Transform
       pos: 5.5,-13.5
       parent: 1
-- proto: ResearchAndDevelopmentServer
+- proto: ArcaneInteQResearchAndDevelopmentServer
   entities:
   - uid: 2736
     components:

@@ -16,3 +16,7 @@
       map: ["unlit"]
   - type: Machine
     board: StasisOperatingTableCircuitboard
+  # Arcane-Start
+  - type: ArcaneSurgerySurface
+    useOperatingTableSpeed: true
+  # Arcane-End

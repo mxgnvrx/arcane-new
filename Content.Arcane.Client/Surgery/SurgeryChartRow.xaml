@@ -1,0 +1,22 @@
+<surgery:SurgeryChartRow
+    xmlns="https://spacestation14.io"
+    xmlns:surgery="using:Content.Arcane.Client.Surgery"
+    Orientation="Vertical"
+    HorizontalExpand="True">
+    <Button Name="Header" Access="Public" StyleClasses="OpenBoth" ToggleMode="True" HorizontalExpand="True">
+        <BoxContainer Orientation="Vertical" Margin="4" SeparationOverride="2">
+            <BoxContainer Orientation="Horizontal" SeparationOverride="8">
+                <PanelContainer Name="Stripe" MinWidth="3" VerticalExpand="True" />
+                <Label Name="Arrow" />
+                <Label Name="OperationName" Access="Public" HorizontalExpand="True" ClipText="True" />
+                <Label Name="Status" />
+            </BoxContainer>
+            <BoxContainer Orientation="Horizontal" Margin="14 0 0 0" SeparationOverride="6">
+                <TextureRect Name="NextIcon" SetSize="16 16" Stretch="KeepAspectCentered" />
+                <Label Name="NextLabel" Access="Public" StyleClasses="LabelWeak" ClipText="True" HorizontalExpand="True" />
+            </BoxContainer>
+        </BoxContainer>
+    </Button>
+    <WrapContainer Name="Chain" Access="Public" Margin="14 2 0 4" SeparationOverride="4" CrossSeparationOverride="4" Visible="False" />
+    <Label Name="BlockReason" Access="Public" Margin="14 0 0 4" StyleClasses="status-bad" ClipText="True" Visible="False" />
+</surgery:SurgeryChartRow>
