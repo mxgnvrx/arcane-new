@@ -73,7 +73,8 @@ public sealed partial class CnsRebooterSystem : EntitySystem
     private void ScheduleReboot(Entity<CnsRebooterUserComponent> ent)
     {
         if (_timing.ApplyingState
-            || !TryComp<CnsRebooterComponent>(ent.Comp.Implant, out var implant))
+            || !TryComp<CnsRebooterComponent>(ent.Comp.Implant, out var implant)
+            || implant.RebootAt != null)
             return;
 
         implant.RebootAt = _timing.CurTime + implant.RebootDelay;

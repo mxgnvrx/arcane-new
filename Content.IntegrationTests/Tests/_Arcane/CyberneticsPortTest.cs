@@ -8,6 +8,7 @@ using Content.Medical.Shared.Surgery;
 using Content.Medical.Shared.Surgery.Conditions;
 using Content.Shared.Body;
 using Content.Shared.Implants;
+using Content.Shared.Stunnable;
 using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._Arcane;
@@ -18,6 +19,65 @@ public sealed class CyberneticsPortTest : InteractionTest
     private static readonly EntProtoId Human = "MobHuman";
     private static readonly EntProtoId Grounding = "BluespaceGroundingImplant";
     private static readonly ProtoId<OrganCategoryPrototype> Head = "Head";
+
+    [Test]
+    public async Task CnsRebooterKeepsItsFirstDeadlineWhenStunIsExtended()
+    {
+        EntityUid patient = default;
+        EntityUid implant = default;
+        TimeSpan deadline = default;
+        var duration = TimeSpan.FromSeconds(4);
+
+        await Server.WaitAssertion(() =>
+        {
+            var coordinates = SEntMan.GetCoordinates(PlayerCoords);
+            patient = SEntMan.SpawnAttachedTo(Human, coordinates);
+            implant = SEntMan.SpawnAttachedTo(new EntProtoId("CnsRebooterAugment"), coordinates);
+            var head = SEntMan.System<BodySystem>().GetOrgan(patient, Head)!.Value;
+            var parts = SEntMan.System<BodyPartSystem>();
+            Assert.That(parts.TryAddSlot(head, new ProtoId<OrganCategoryPrototype>("ArcaneCnsRebooter")), Is.True);
+            Assert.That(parts.InsertOrgan(head, implant), Is.True);
+        });
+
+        await RunTicks(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.System<SharedStunSystem>().TryAddStunDuration(patient, duration), Is.True);
+            var component = SEntMan.GetComponent<CnsRebooterComponent>(implant);
+            Assert.That(component.RebootAt, Is.Not.Null);
+            deadline = component.RebootAt!.Value;
+        });
+
+        for (var extension = 0; extension < 2; extension++)
+        {
+            await RunTicks(4);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(STiming.CurTime, Is.LessThan(deadline));
+                Assert.That(SEntMan.System<SharedStunSystem>().TryAddStunDuration(patient, duration), Is.True);
+                Assert.That(SEntMan.GetComponent<CnsRebooterComponent>(implant).RebootAt, Is.EqualTo(deadline));
+            });
+        }
+
+        await RunSeconds((float)(deadline - STiming.CurTime).TotalSeconds);
+        await RunTicks(1);
+
+        TimeSpan? cooldown = null;
+        await Server.WaitAssertion(() =>
+        {
+            var component = SEntMan.GetComponent<CnsRebooterComponent>(implant);
+            Assert.That(component.RebootAt, Is.Null);
+            Assert.That(SEntMan.HasComponent<StunnedComponent>(patient), Is.False);
+            Assert.That(component.CooldownUntil, Is.Not.Null);
+            Assert.That(component.CooldownUntil!.Value, Is.InRange(deadline + component.Cooldown,
+                deadline + STiming.TickPeriod + component.Cooldown));
+            cooldown = component.CooldownUntil;
+        });
+
+        await RunTicks(12);
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.GetComponent<CnsRebooterComponent>(implant).CooldownUntil, Is.EqualTo(cooldown)));
+    }
 
     [TestCase("BreathingTubeAugment", "ArcaneBreathingTube", "SurgeryOpenBreathingTubeCavity", "SurgeryInsertBreathingTube", "SurgeryRemoveBreathingTube")]
     [TestCase("AntiDropAugment", "ArcaneAntiDrop", "SurgeryOpenAntiDropCavity", "SurgeryInsertAntiDrop", "SurgeryRemoveAntiDrop")]
