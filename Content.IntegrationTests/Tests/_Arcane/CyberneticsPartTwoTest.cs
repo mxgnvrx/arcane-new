@@ -29,6 +29,7 @@ using Content.Shared.Trigger.Components.Effects;
 using Content.Shared.Trigger.Systems;
 using Content.Trauma.Common.Wizard;
 using Robust.Shared.Prototypes;
+using Content.Shared.DoAfter; // Arcane
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -40,6 +41,7 @@ public sealed class CyberneticsPartTwoTest : InteractionTest
     private static readonly ProtoId<OrganCategoryPrototype> ArmRight = "ArmRight";
     private static readonly ProtoId<OrganCategoryPrototype> ArmAugment = "ArmAugment";
     private static readonly EntProtoId Human = "MobHuman";
+    private static readonly EntProtoId LeftLaserAutosurgeon = "AutosurgeonLeftLaserArm";
     private static readonly EntProtoId TacticalDeniability = "TacticalDeniabilityImplant";
     private static readonly EntProtoId MacroBomb = "MacroBombImplant";
     private static readonly EntProtoId Reinforcement = "ReinforcementRadioSyndicateNukeops";
@@ -112,16 +114,74 @@ public sealed class CyberneticsPartTwoTest : InteractionTest
         });
     }
 
+    [TestCase(true, TestName = "ArmAutosurgeonRejectsMissingArmBeforeStarting")]
+    [TestCase(false, TestName = "ArmAutosurgeonDoesNotSpendWhenArmIsRemovedDuringProcedure")]
+    public async Task ArmAutosurgeonRemainsUsableWhenTheSelectedArmIsMissing(bool missingAtStart)
+    {
+        EntityUid patient = default;
+        EntityUid autosurgeon = default;
+        EntityUid left = default;
+        await Server.WaitAssertion(() =>
+        {
+            var area = SEntMan.GetCoordinates(PlayerCoords);
+            patient = SEntMan.SpawnAttachedTo(Human, area);
+            autosurgeon = SEntMan.SpawnAttachedTo(LeftLaserAutosurgeon, area);
+            SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).DoAfterTime = TimeSpan.FromMilliseconds(100);
+            var bodies = SEntMan.System<BodySystem>();
+            left = bodies.GetOrgan(patient, ArmLeft)!.Value;
+
+            if (missingAtStart)
+                Assert.That(bodies.RemoveOrgan(patient, left), Is.True);
+
+            Assert.That(SEntMan.System<SharedBuckleSystem>().TryBuckle(patient, null, autosurgeon), Is.True);
+            Assert.That(SEntMan.System<SharedDoAfterSystem>().GetStatus(autosurgeon, 0),
+                Is.EqualTo(missingAtStart ? DoAfterStatus.Invalid : DoAfterStatus.Running));
+
+            if (!missingAtStart)
+                Assert.That(bodies.RemoveOrgan(patient, left), Is.True);
+        });
+
+        await RunTicks(10);
+
+        await Server.WaitAssertion(() =>
+        {
+            if (!missingAtStart)
+                Assert.That(SEntMan.System<SharedDoAfterSystem>().GetStatus(autosurgeon, 0), Is.EqualTo(DoAfterStatus.Finished));
+
+            var bodies = SEntMan.System<BodySystem>();
+            var parts = SEntMan.System<BodyPartSystem>();
+            var right = bodies.GetOrgan(patient, ArmRight)!.Value;
+            Assert.That(bodies.GetOrgan(patient, ArmLeft), Is.Null);
+            Assert.That(parts.GetOrgan(right, ArmAugment), Is.Null);
+            Assert.That(parts.GetOrgan(left, ArmAugment), Is.Null);
+            Assert.That(SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).Used, Is.False);
+
+            var buckle = SEntMan.System<SharedBuckleSystem>();
+            buckle.Unbuckle(patient, null);
+            Assert.That(bodies.InsertOrgan(patient, left), Is.True);
+            Assert.That(buckle.TryBuckle(patient, null, autosurgeon), Is.True);
+        });
+
+        await RunTicks(20);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.System<BodyPartSystem>().GetOrgan(left, ArmAugment), Is.Not.Null);
+            Assert.That(SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).Used, Is.True);
+        });
+    }
+
     [Test]
     public async Task ArmAutosurgeonMakesSpaceOnlyInTheSelectedArm()
     {
         EntityUid patient = default;
         EntityUid autosurgeon = default;
+        EntityUid? implanted = null;
         await Server.WaitAssertion(() =>
         {
             var area = SEntMan.GetCoordinates(PlayerCoords);
             patient = SEntMan.SpawnAttachedTo(Human, area);
-            autosurgeon = SEntMan.SpawnAttachedTo(new EntProtoId("AutosurgeonLeftLaserArm"), area);
+            autosurgeon = SEntMan.SpawnAttachedTo(LeftLaserAutosurgeon, area);
             var comp = SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon);
             comp.DoAfterTime = TimeSpan.FromMilliseconds(100);
             var systems = SEntMan.System<BodySystem>();
@@ -139,11 +199,25 @@ public sealed class CyberneticsPartTwoTest : InteractionTest
             var parts = SEntMan.System<BodyPartSystem>();
             var left = bodies.GetOrgan(patient, ArmLeft)!.Value;
             var right = bodies.GetOrgan(patient, ArmRight)!.Value;
-            var implanted = parts.GetOrgan(left, ArmAugment);
+            implanted = parts.GetOrgan(left, ArmAugment);
             Assert.That(implanted, Is.Not.Null);
             Assert.That(SEntMan.GetComponent<MetaDataComponent>(implanted!.Value).EntityPrototype?.ID,
                 Is.EqualTo("LaserArmAugment"));
             Assert.That(parts.GetOrgan(right, ArmAugment), Is.Null);
+            Assert.That(SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).Used, Is.True);
+
+            var buckle = SEntMan.System<SharedBuckleSystem>();
+            buckle.Unbuckle(patient, null);
+            Assert.That(buckle.TryBuckle(patient, null, autosurgeon), Is.True);
+            Assert.That(SEntMan.System<SharedDoAfterSystem>().GetStatus(autosurgeon, 1), Is.EqualTo(DoAfterStatus.Invalid));
+        });
+
+        await RunTicks(20);
+
+        await Server.WaitAssertion(() =>
+        {
+            var left = SEntMan.System<BodySystem>().GetOrgan(patient, ArmLeft)!.Value;
+            Assert.That(SEntMan.System<BodyPartSystem>().GetOrgan(left, ArmAugment), Is.EqualTo(implanted));
             Assert.That(SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).Used, Is.True);
         });
     }

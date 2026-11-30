@@ -46,6 +46,12 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
             return;
         }
 
+        // Arcane-Start
+        if (GetSingleUseImplantEntry(ent.Comp) is {} implant &&
+            !HasComp<BodyPartComponent>(_body.GetOrgan(target, implant.TargetCategory)))
+            return;
+        // Arcane-End
+
         if (!_doAfter.TryStartDoAfter(new DoAfterArgs(
                 EntityManager,
                 ent.Owner,
@@ -89,6 +95,7 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
         if (args.Cancelled || ent.Comp.Used || args.Target is not {} target)
             return;
 
+        var installed = false; // Arcane
         var coords = Transform(target).Coordinates;
         foreach (var entry in ent.Comp.Entries)
         {
@@ -134,7 +141,9 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
                         _part.TryRemoveSlot(parent, category);
                     PredictedDel(newPart);
                     Log.Error($"{ToPrettyString(ent)} failed to install {proto} into {ToPrettyString(target)}!");
+                    continue;
                 }
+                installed = true;
                 // Arcane-Edit-End
                 continue;
             }
@@ -161,10 +170,22 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
             }
         }
 
+        // Arcane-Start
+        if (!installed && GetSingleUseImplantEntry(ent.Comp) != null)
+            return;
+        // Arcane-End
+
         if (ent.Comp.OneTimeUse)
             ent.Comp.Used = true;
         Dirty(ent);
     }
+
+    // Arcane-Start
+    private static AutoSurgeonEntry? GetSingleUseImplantEntry(AutoSurgeonComponent comp)
+        => comp.OneTimeUse && comp.Entries is [{ CreateMissingSlot: true, NewOrganProto: not null } entry]
+            ? entry
+            : null;
+    // Arcane-End
 
     [SubscribeLocalEvent]
     private void OnExamined(Entity<AutoSurgeonComponent> ent, ref ExaminedEvent args)
