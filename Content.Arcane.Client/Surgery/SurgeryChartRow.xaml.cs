@@ -12,6 +12,8 @@ public sealed partial class SurgeryChartRow : BoxContainer
     private readonly StyleBoxFlat _stripe = new();
     private SurgeryChartOperation? _entry;
 
+    internal event Action<SurgeryChartStep>? OnStepSelected;
+
     public SurgeryChartRow()
     {
         RobustXamlLoader.Load(this);
@@ -32,14 +34,15 @@ public sealed partial class SurgeryChartRow : BoxContainer
                 SurgeryChartSection.Closing => Color.DeepSkyBlue,
                 _ => Color.LimeGreen,
             };
-            Status.Text = entry.Next == null ? "✓" : $"{entry.Done}/{entry.Total}";
-            Status.SetOnlyStyleClass(entry.Next == null ? StyleClass.StatusGood : StyleClass.LabelWeak);
+            var complete = entry.Next == null && !entry.ChooseStep;
+            Status.Text = complete ? "✓" : $"{entry.Done}/{entry.Total}";
+            Status.SetOnlyStyleClass(complete ? StyleClass.StatusGood : StyleClass.LabelWeak);
             NextIcon.Visible = entry.Next?.Icon != null;
             NextIcon.Texture = entry.Next?.Icon;
-            NextLabel.Visible = entry.Next != null;
+            NextLabel.Visible = !complete;
             NextLabel.Text = entry.Next is { } next
                 ? Loc.GetString("arcane-surgery-chart-next", ("step", next.Name), ("tool", next.Tool))
-                : string.Empty;
+                : entry.ChooseStep ? Loc.GetString("arcane-surgery-chart-choose-step") : string.Empty;
             NextLabel.ToolTip = NextLabel.Text;
         }
 
@@ -65,6 +68,13 @@ public sealed partial class SurgeryChartRow : BoxContainer
                     Chain.AddChild(new Label { Text = "→", VerticalAlignment = VAlignment.Center });
 
                 var button = new Button { MinSize = new Vector2(40, 40) };
+                var index = i;
+                button.OnPressed += _ =>
+                {
+                    var step = _shownSteps[index];
+                    if (step.Selectable)
+                        OnStepSelected?.Invoke(step);
+                };
                 var row = new BoxContainer { Orientation = LayoutOrientation.Horizontal, SeparationOverride = 3 };
                 var icon = new TextureRect { SetSize = new Vector2(24, 24), Stretch = TextureRect.StretchMode.KeepAspectCentered };
                 var check = new Label { VerticalAlignment = VAlignment.Center };
@@ -90,12 +100,13 @@ public sealed partial class SurgeryChartRow : BoxContainer
             _shownSteps[i] = step;
 
             var button = _steps[i];
-            // Surgical actions are performed by using the indicated tool on the patient.
-            button.Disabled = true;
+            // The button selects only an unordered step; the tool click still performs it.
+            button.Disabled = !step.Selectable;
             button.Modulate = step.Status switch
             {
                 SurgeryChartStepStatus.Complete => Color.LightGreen,
                 SurgeryChartStepStatus.Next when step.Reason != null => Color.Gold,
+                SurgeryChartStepStatus.Next when step.Selected => Color.DeepSkyBlue,
                 SurgeryChartStepStatus.Next or SurgeryChartStepStatus.Active => Color.LightSkyBlue,
                 _ => Color.White,
             };
@@ -105,6 +116,7 @@ public sealed partial class SurgeryChartRow : BoxContainer
                 SurgeryChartStepStatus.Complete => "✓",
                 SurgeryChartStepStatus.Satisfied => "○",
                 SurgeryChartStepStatus.Active => "…",
+                SurgeryChartStepStatus.Next when step.Selected => "◆",
                 _ => (i + 1).ToString(),
             };
             var hint = Loc.GetString("arcane-surgery-chart-step-hint",
@@ -131,9 +143,11 @@ internal enum SurgeryChartSection : byte { Started, Incision, Cavity, Closing }
 internal enum SurgeryChartStepStatus : byte { Locked, Next, Active, Complete, Satisfied }
 
 internal readonly record struct SurgeryChartOperation(
-    EntProtoId Id, string Name, int Priority, SurgeryChartSection Section, int Done, int Total, SurgeryChartStepInfo? Next);
+    EntProtoId Id, string Name, int Priority, SurgeryChartSection Section, int Done, int Total, SurgeryChartStepInfo? Next,
+    bool ChooseStep);
 
 internal readonly record struct SurgeryChartStepInfo(EntProtoId Id, string Name, string Tool, Texture? Icon);
 
 internal readonly record struct SurgeryChartStep(
-    EntProtoId Surgery, SurgeryChartStepInfo Info, string Stage, SurgeryChartStepStatus Status, string? Reason);
+    EntProtoId Surgery, SurgeryChartStepInfo Info, string Stage, SurgeryChartStepStatus Status, string? Reason,
+    bool Selectable, bool Selected);

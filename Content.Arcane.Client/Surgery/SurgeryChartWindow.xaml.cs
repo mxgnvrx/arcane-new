@@ -2,6 +2,7 @@ using Content.Arcane.Shared.Surgery;
 using Content.Client.Stylesheets;
 using Content.Client.UserInterface.Controls;
 using Content.Medical.Common.Body;
+using Content.Medical.Common.Surgery;
 using Content.Medical.Common.Surgery.Tools;
 using Content.Medical.Common.Targeting;
 using Content.Medical.Common.Wounds;
@@ -35,6 +36,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
 
     [Dependency] private IEntityManager _entities = default!;
     [Dependency] private IPlayerManager _player = default!;
+    [Dependency] private IPrototypeManager _prototypes = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private ProfManager _prof = default!;
 
@@ -48,6 +50,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
     private EntProtoId? _expanded;
     private TargetBodyPart? _lastTarget;
     private (TargetBodyPart Target, TimeSpan Until)? _pendingTarget;
+    private bool _nativeTargetUnavailable;
     private float _refreshElapsed;
 
     private readonly Dictionary<TargetBodyPart, ChartPart> _dollParts = new();
@@ -67,7 +70,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
     private readonly List<(EntProtoId, SurgeryChartSection)> _layout = new();
     private (ChartPart, PartStatus)? _shownPart;
 
-    public event Action<EntityUid?, EntProtoId?>? OnPlanChanged;
+    public event Action<EntityUid?, EntProtoId?, EntProtoId?>? OnPlanChanged;
 
     public SurgeryChartWindow()
     {
@@ -128,7 +131,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
 
         CollectParts();
         FollowTarget(user);
-        if (!IsPresent(_part))
+        if (!_nativeTargetUnavailable && !IsPresent(_part))
         {
             _expanded = null;
             _part = _dollParts.TryGetValue(TargetBodyPart.Chest, out var torso)
@@ -168,26 +171,40 @@ public sealed partial class SurgeryChartWindow : FancyWindow
         if (target == _lastTarget && IsPresent(_part))
             return;
 
+        var hadTarget = _lastTarget != null;
         _lastTarget = target;
         if (target == TargetBodyPart.Groin)
             target = TargetBodyPart.Chest; // New has one actual torso entity.
-        if (_dollParts.TryGetValue(target, out var part))
+        if (!_dollParts.TryGetValue(target, out var part))
         {
-            // Any new server-replicated target from the HUD or hotkeys replaces the chart selection.
-            if (_part != part)
+            // A chart may suggest a fallback on first open, but never replace a later HUD
+            // choice with a different anatomical target. Vacant real slots are in _dollParts.
+            if (!hadTarget || _nativeTargetUnavailable)
+                return;
+
+            _nativeTargetUnavailable = true;
+            _part = null;
+            _expanded = null;
+            // The BUI only clears the requesting surgeon's plan for this chart's patient.
+            OnPlanChanged?.Invoke(null, null, null);
+            return;
+        }
+
+        _nativeTargetUnavailable = false;
+        // Any new server-replicated target from the HUD or hotkeys replaces the chart selection.
+        if (_part != part)
+        {
+            _part = part;
+            if (TryGetConfirmedPlan(user, part, out var operation))
+                _expanded = operation;
+            else
             {
-                _part = part;
-                if (TryGetConfirmedPlan(user, part, out var operation))
-                    _expanded = operation;
-                else
-                {
-                    _expanded = null;
-                    // Another open chart should not steal the surgeon's active plan when
-                    // its passive display follows changes from the common HUD.
-                    if (_entities.TryGetComponent<ArcaneSurgeryPlanComponent>(user, out var current) &&
-                        current.Patient == _patient)
-                        SendPlan(part, null);
-                }
+                _expanded = null;
+                // Another open chart should not steal the surgeon's active plan when
+                // its passive display follows changes from the common HUD.
+                if (_entities.TryGetComponent<ArcaneSurgeryPlanComponent>(user, out var current) &&
+                    current.Patient == _patient)
+                    SendPlan(part, null);
             }
         }
     }
@@ -223,6 +240,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
 
     private void SelectPart(ChartPart part)
     {
+        _nativeTargetUnavailable = false;
         if (_part == part)
         {
             // A visual fallback does not silently claim a plan. Clicking it explicitly does.
@@ -237,10 +255,10 @@ public sealed partial class SurgeryChartWindow : FancyWindow
         Refresh();
     }
 
-    private void SendPlan(ChartPart part, EntProtoId? surgery)
+    private void SendPlan(ChartPart part, EntProtoId? surgery, EntProtoId? step = null)
     {
         // A vacant slot uses its parent only for a specifically chosen reattachment.
-        OnPlanChanged?.Invoke(part.MissingSlot == null || surgery != null ? part.Entity : null, surgery);
+        OnPlanChanged?.Invoke(part.MissingSlot == null || surgery != null ? part.Entity : null, surgery, step);
     }
 
     private void CollectParts()
@@ -416,7 +434,9 @@ public sealed partial class SurgeryChartWindow : FancyWindow
 
         if (_part is not { } selection)
         {
-            Empty.Text = Loc.GetString("arcane-surgery-chart-select-part");
+            Empty.Text = Loc.GetString(_nativeTargetUnavailable
+                ? "arcane-surgery-chart-target-unavailable"
+                : "arcane-surgery-chart-select-part");
             Empty.Visible = true;
             Operations.Visible = false;
             return;
@@ -443,12 +463,17 @@ public sealed partial class SurgeryChartWindow : FancyWindow
 
         _prof.WriteValue("Surgery chart eligibility predicates", predicates);
 
-        foreach (var (_, surgery) in _eligible)
+        var ignoreOrder = new SurgeryIgnorePreviousStepsEvent();
+        _entities.EventBus.RaiseLocalEvent(user, ref ignoreOrder);
+        if (!ignoreOrder.Handled)
         {
-            var requirement = surgery.Comp.Requirement;
-            while (requirement is { } dependency && _requirements.Add(dependency) &&
-                   TryGetSurgery(dependency, out var required))
-                requirement = required.Comp.Requirement;
+            foreach (var (_, surgery) in _eligible)
+            {
+                var requirement = surgery.Comp.Requirement;
+                while (requirement is { } dependency && _requirements.Add(dependency) &&
+                       TryGetSurgery(dependency, out var required))
+                    requirement = required.Comp.Requirement;
+            }
         }
 
         var active = GetActiveStep(user, part);
@@ -463,20 +488,28 @@ public sealed partial class SurgeryChartWindow : FancyWindow
             if (surgery.Comp.Priority > 0 && next == null)
                 continue; // Nothing to close.
 
-            var (done, total, ownDone) = CountProgress(part, next is { Step: < 0 });
+            var anyOrder = next is { Step: < 0 };
+            var (done, total, ownDone) = CountProgress(part, anyOrder);
             var section = surgery.Comp.Priority > 0 ? SurgeryChartSection.Closing :
                 ownDone > 0 && next != null ? SurgeryChartSection.Started :
                 _chain.Count > 2 ? SurgeryChartSection.Cavity : SurgeryChartSection.Incision;
-            var step = next is { } found
-                ? GetStepInfo(found.Surgery.Comp.Steps[found.Step < 0 ? -found.Step - 1 : found.Step])
-                : null;
-            _entries.Add(new SurgeryChartOperation(id, Name(surgery), surgery.Comp.Priority, section, done, total, step));
+            EntProtoId? chosenStep = null;
+            if (anyOrder && _expanded == id &&
+                TryGetConfirmedPlan(user, selection, out var operation) && operation == id &&
+                _entities.TryGetComponent<ArcaneSurgeryPlanComponent>(user, out var plan) && plan.Step is { } selectedStep &&
+                surgery.Comp.Steps.Contains(selectedStep) && !StepComplete(part, surgery, selectedStep))
+                chosenStep = selectedStep;
+
+            var step = chosenStep is { } chosen ? GetStepInfo(chosen) :
+                next is { Step: >= 0 } found ? GetStepInfo(found.Surgery.Comp.Steps[found.Step]) : null;
+            _entries.Add(new SurgeryChartOperation(id, Name(surgery), surgery.Comp.Priority, section,
+                done, total, step, anyOrder && step == null));
 
             if (_expanded != id)
                 continue;
 
             expandedValid = true;
-            CollectSteps(user, part, next, warning, active);
+            CollectSteps(user, part, next, warning, active, chosenStep);
         }
 
         if (!expandedValid && _expanded != null)
@@ -537,6 +570,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
             var row = new SurgeryChartRow();
             var id = entry.Id;
             row.Header.OnPressed += _ => SelectOperation(id);
+            row.OnStepSelected += SelectStep;
             _rows.Add(row);
             _layout.Add((entry.Id, entry.Section));
             Operations.AddChild(row);
@@ -551,6 +585,14 @@ public sealed partial class SurgeryChartWindow : FancyWindow
         _expanded = _expanded == id ? (EntProtoId?) null : id;
         SendPlan(part, _expanded);
         Refresh();
+    }
+
+    private void SelectStep(SurgeryChartStep step)
+    {
+        if (_part is not { } part || _expanded != step.Surgery || !step.Selectable || !_steps.Contains(step))
+            return;
+
+        SendPlan(part, step.Surgery, step.Info.Id);
     }
 
     private (int Done, int Total, int OwnDone) CountProgress(EntityUid part, bool anyOrder)
@@ -582,7 +624,7 @@ public sealed partial class SurgeryChartWindow : FancyWindow
     }
 
     private void CollectSteps(EntityUid user, EntityUid part, (Entity<SurgeryComponent> Surgery, int Step)? next,
-        string? warning, SurgeryDoAfterEvent? active)
+        string? warning, SurgeryDoAfterEvent? active, EntProtoId? chosenStep)
     {
         var waiting = false;
         foreach (var (id, surgery) in _chain)
@@ -613,7 +655,9 @@ public sealed partial class SurgeryChartWindow : FancyWindow
                         reason ??= Loc.GetString("surgery-ui-window-steps-error-tools");
                 }
 
-                _steps.Add(new SurgeryChartStep(id, info, Name(surgery), status, reason));
+                var anyOrder = next is { Step: < 0 } unordered && unordered.Surgery.Owner == surgery.Owner;
+                _steps.Add(new SurgeryChartStep(id, info, Name(surgery), status, reason,
+                    anyOrder && status == SurgeryChartStepStatus.Next && reason == null, anyOrder && chosenStep == step));
             }
         }
     }
@@ -693,6 +737,13 @@ public sealed partial class SurgeryChartWindow : FancyWindow
                     ? name
                     : Loc.GetString("arcane-surgery-chart-tool-list", ("first", toolName), ("second", name));
             }
+        }
+
+        if (toolName == null &&
+            _entities.TryGetComponent<ArcaneEngineeringSurgeryStepComponent>(step, out var engineering) &&
+            _prototypes.TryIndex(engineering.Quality, out var quality))
+        {
+            toolName = Loc.GetString(quality.ToolName);
         }
 
         _entities.TryGetComponent<SpriteComponent>(step, out var sprite);

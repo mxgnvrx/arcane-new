@@ -17,12 +17,16 @@ public sealed partial class ArcaneSurgeryPlanComponent : Component
     [AutoNetworkedField]
     public EntProtoId? Surgery;
 
+    [AutoNetworkedField]
+    public EntProtoId? Step;
+
     public override bool SendOnlyToOwner => true;
 }
 
 [Serializable, NetSerializable]
-public sealed class ArcaneSurgeryPlanBuiMsg(NetEntity part, EntProtoId? surgery) : BoundUserInterfaceMessage
+public sealed class ArcaneSurgeryPlanBuiMsg(NetEntity part, EntProtoId? surgery, EntProtoId? step = null) : BoundUserInterfaceMessage
 {
     public readonly NetEntity Part = part;
     public readonly EntProtoId? Surgery = surgery;
+    public readonly EntProtoId? Step = step;
 }

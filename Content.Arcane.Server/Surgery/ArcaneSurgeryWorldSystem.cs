@@ -9,6 +9,7 @@ using Content.Medical.Shared.Targeting;
 using Content.Shared.ActionBlocker;
 using Content.Shared.Body;
 using Content.Shared.Buckle;
+using Content.Shared.DoAfter;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Popups;
@@ -51,14 +52,14 @@ public sealed partial class ArcaneSurgeryWorldSystem : EntitySystem
     private void OnPlan(Entity<SurgeryTargetComponent> patient, ref ArcaneSurgeryPlanBuiMsg message)
     {
         var surgeon = message.Actor;
-        if (!CanUseChart(patient, surgeon))
-            return;
-
-        if (message.Part == NetEntity.Invalid && message.Surgery == null)
+        if (message.Part == NetEntity.Invalid && message.Surgery == null && message.Step == null)
         {
             ClearPlan(patient, surgeon);
             return;
         }
+
+        if (!CanUseChart(patient, surgeon))
+            return;
 
         if (!TryGetEntity(message.Part, out var part) || part is not { } selected ||
             !TryComp(selected, out BodyPartComponent? bodyPart) || _body.GetBody(selected) != patient.Owner)
@@ -68,12 +69,15 @@ public sealed partial class ArcaneSurgeryWorldSystem : EntitySystem
         TargetBodyPart? target;
         if (operation is { } id)
         {
-            if (!IsAvailable(patient, selected, surgeon, id, out var procedure))
+            if (!IsAvailable(patient, selected, surgeon, id, out var procedure) ||
+                (message.Step != null && GetStep(patient, selected, surgeon, procedure, message.Step, requireUnordered: true) == null))
                 return;
             target = GetTarget(bodyPart, procedure);
         }
         else
         {
+            if (message.Step != null)
+                return;
             target = ToTarget(bodyPart.PartType, bodyPart.Symmetry);
         }
 
@@ -81,12 +85,13 @@ public sealed partial class ArcaneSurgeryWorldSystem : EntitySystem
             _targeting.SetTarget(surgeon, hudPart);
 
         var plan = EnsureComp<ArcaneSurgeryPlanComponent>(surgeon);
-        if (plan.Patient == patient.Owner && plan.Part == selected && plan.Surgery == operation)
+        if (plan.Patient == patient.Owner && plan.Part == selected && plan.Surgery == operation && plan.Step == message.Step)
             return;
 
         plan.Patient = patient.Owner;
         plan.Part = selected;
         plan.Surgery = operation;
+        plan.Step = message.Step;
         Dirty(surgeon, plan);
     }
 
@@ -140,8 +145,8 @@ public sealed partial class ArcaneSurgeryWorldSystem : EntitySystem
             return false;
 
         if (procedure is { } chosen)
-            return GetStep(patient, part, surgeon, chosen) is { } planned &&
-                _surgery.TryDoSurgeryStep(patient, part, surgeon, planned.Procedure, planned.Step, out _);
+            return GetStep(patient, part, surgeon, chosen, plan.Step) is { } planned &&
+                TryUseStep(patient, part, surgeon, planned);
 
         // A part-only selection can share an unambiguous prerequisite. Never pick
         // between distinct effects (or take the empty-hand interaction without a plan).
@@ -168,18 +173,51 @@ public sealed partial class ArcaneSurgeryWorldSystem : EntitySystem
         }
 
         return unique is { } only &&
-            _surgery.TryDoSurgeryStep(patient, part, surgeon, only.Procedure, only.Step, out _);
+            TryUseStep(patient, part, surgeon, only);
     }
 
-    private (EntProtoId Procedure, EntProtoId Step)? GetStep(EntityUid patient, EntityUid part, EntityUid surgeon, EntityUid operation)
+    private bool TryUseStep(EntityUid patient, EntityUid part, EntityUid surgeon,
+        (EntProtoId Procedure, EntProtoId Step) planned)
+    {
+        DoAfter? previous = null;
+        if (TryComp(surgeon, out DoAfterComponent? actions))
+        {
+            foreach (var action in actions.DoAfters.Values)
+            {
+                if (action.Cancelled || action.Completed || action.Args.EventTarget != patient || action.Args.Target != part ||
+                    action.Args.Event is not SurgeryDoAfterEvent step ||
+                    step.Surgery != planned.Procedure || step.Step != planned.Step)
+                    continue;
+
+                previous = action;
+                break;
+            }
+        }
+
+        if (_surgery.TryDoSurgeryStep(patient, part, surgeon, planned.Procedure, planned.Step, out var error))
+            return true;
+
+        // Medical cancels a duplicate DoAfter without starting another one. This click
+        // still did something and must not also reach the base repair handler.
+        return error == StepInvalidReason.DoAfterFailed && previous is { Cancelled: true };
+    }
+
+    private (EntProtoId Procedure, EntProtoId Step)? GetStep(EntityUid patient, EntityUid part, EntityUid surgeon,
+        EntityUid operation, EntProtoId? selectedStep = null, bool requireUnordered = false)
     {
         if (_surgery.GetNextStep(patient, part, operation, surgeon) is not { } next ||
             Prototype(next.Surgery.Owner) is not { } owner)
             return null;
 
         // Negative indices encode "ignore prerequisites" in Medical's existing step query.
-        var index = next.Step < 0 ? -next.Step - 1 : next.Step;
-        return (new EntProtoId(owner.ID), next.Surgery.Comp.Steps[index]);
+        if (next.Step >= 0)
+            return requireUnordered ? null : (new EntProtoId(owner.ID), next.Surgery.Comp.Steps[next.Step]);
+
+        if (next.Surgery.Owner != operation || selectedStep is not { } chosen ||
+            !next.Surgery.Comp.Steps.Contains(chosen) || _surgery.IsStepComplete(patient, part, chosen, next.Surgery))
+            return null;
+
+        return (new EntProtoId(owner.ID), chosen);
     }
 
     private bool CanUseChart(EntityUid patient, EntityUid surgeon)
