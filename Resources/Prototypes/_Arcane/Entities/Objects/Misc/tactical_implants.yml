@@ -67,7 +67,10 @@
   components:
   - type: Action
     itemIconStyle: BigAction
-    icon: { sprite: Interface/Actions/pai-map.rsi, state: icon }
+  - type: Sprite
+    sprite: Interface/Actions/pai-map.rsi
+    layers:
+    - state: icon
   - type: InstantAction
     event: !type:OpenUiActionEvent
       key: enum.StationMapUiKey.Key

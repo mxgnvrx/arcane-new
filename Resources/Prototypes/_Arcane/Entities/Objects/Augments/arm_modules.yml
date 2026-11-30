@@ -24,10 +24,10 @@
   name: Toggle arm laser
   description: Extend or retract the laser cannon in your arm.
   components:
-  - type: Action
-    icon:
-      sprite: _Arcane/Mobs/Species/Cybernetics/arm_modules.rsi
-      state: arm_laser
+  - type: Sprite
+    sprite: _Arcane/Mobs/Species/Cybernetics/arm_modules.rsi
+    layers:
+    - state: arm_laser
   - type: InstantAction
     event: !type:ToggleActionEvent
 
@@ -51,8 +51,10 @@
   name: Toggle photon projector
   description: Extend or retract the photon projector in your arm.
   components:
-  - type: Action
-    icon: { sprite: _Arcane/Objects/Weapons/Melee/arm_photon_projector.rsi, state: flash }
+  - type: Sprite
+    sprite: _Arcane/Objects/Weapons/Melee/arm_photon_projector.rsi
+    layers:
+    - state: flash
   - type: InstantAction
     event: !type:ToggleActionEvent
 
@@ -76,8 +78,10 @@
   name: Toggle electrode
   description: Extend or retract the electrode in your arm.
   components:
-  - type: Action
-    icon: { sprite: _Arcane/Objects/Weapons/Melee/arm_electrode.rsi, state: elecarm }
+  - type: Sprite
+    sprite: _Arcane/Objects/Weapons/Melee/arm_electrode.rsi
+    layers:
+    - state: elecarm
   - type: InstantAction
     event: !type:ToggleActionEvent
 
