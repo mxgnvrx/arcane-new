@@ -42,10 +42,11 @@
   description: Contract or relax your hand muscles to retain or release the items you are holding.
   components:
   - type: Action
-    icon:
-      sprite: _Arcane/Mobs/Species/Cybernetics/organs.rsi
-      state: brain_implant_antidrop
     useDelay: 0.5
+  - type: Sprite
+    sprite: _Arcane/Mobs/Species/Cybernetics/organs.rsi
+    layers:
+    - state: brain_implant_antidrop
   - type: InstantAction
     event: !type:ToggleActionEvent
 
