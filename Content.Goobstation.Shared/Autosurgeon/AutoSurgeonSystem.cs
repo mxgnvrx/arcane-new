@@ -190,8 +190,10 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnExamined(Entity<AutoSurgeonComponent> ent, ref ExaminedEvent args)
     {
-        var key = ent.Comp.Used ? "un" : "";
-        args.PushMarkup(Loc.GetString($"gun-cartridge-{key}spent"));
+        // Arcane-Edit-Start
+        var key = ent.Comp.Used ? "gun-cartridge-spent" : "gun-cartridge-unspent";
+        args.PushMarkup(Loc.GetString(key));
+        // Arcane-Edit-End
     }
 }
 

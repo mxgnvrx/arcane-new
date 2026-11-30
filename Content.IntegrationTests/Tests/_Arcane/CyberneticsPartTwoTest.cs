@@ -30,6 +30,7 @@ using Content.Shared.Trigger.Systems;
 using Content.Trauma.Common.Wizard;
 using Robust.Shared.Prototypes;
 using Content.Shared.DoAfter; // Arcane
+using Content.Shared.Examine; // Arcane
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -188,6 +189,8 @@ public sealed class CyberneticsPartTwoTest : InteractionTest
             var left = systems.GetOrgan(patient, ArmLeft)!.Value;
             var parts = SEntMan.System<BodyPartSystem>();
             Assert.That(parts.HasOrganSlot(left, ArmAugment), Is.False);
+            Assert.That(SEntMan.System<ExamineSystemShared>().GetExamineText(autosurgeon, patient).ToString(),
+                Does.Contain("It is not spent."));
             Assert.That(SEntMan.System<SharedBuckleSystem>().TryBuckle(patient, null, autosurgeon), Is.True);
         });
 
@@ -205,6 +208,8 @@ public sealed class CyberneticsPartTwoTest : InteractionTest
                 Is.EqualTo("LaserArmAugment"));
             Assert.That(parts.GetOrgan(right, ArmAugment), Is.Null);
             Assert.That(SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).Used, Is.True);
+            Assert.That(SEntMan.System<ExamineSystemShared>().GetExamineText(autosurgeon, patient).ToString(),
+                Does.Contain("It is spent."));
 
             var buckle = SEntMan.System<SharedBuckleSystem>();
             buckle.Unbuckle(patient, null);
