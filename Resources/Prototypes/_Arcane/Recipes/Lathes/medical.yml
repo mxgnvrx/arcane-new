@@ -63,3 +63,23 @@
   materials:
     Plastic: 25
     Diamond: 10
+
+- type: latheRecipe
+  id: BreathingTubeAugment
+  result: BreathingTubeAugment
+  categories: [ Robotics ]
+  completetime: 5
+  materials:
+    Steel: 2400
+    Glass: 1000
+
+- type: latheRecipe
+  id: AntiDropAugment
+  result: AntiDropAugment
+  categories: [ Robotics ]
+  completetime: 5
+  materials:
+    Steel: 2400
+    Glass: 2400
+    Silver: 1600
+    Gold: 1600

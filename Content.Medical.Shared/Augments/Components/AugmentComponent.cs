@@ -13,12 +13,12 @@ public sealed partial class AugmentComponent : Component;
 /// <summary>
 /// Component that tracks which augments are installed on this body
 /// </summary>
-[RegisterComponent, NetworkedComponent]
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState] // Arcane-Edit: NetworkedComponent > NetworkedComponent, AutoGenerateComponentState
 public sealed partial class InstalledAugmentsComponent : Component
 {
     /// <summary>
     /// The augments that are installed.
     /// </summary>
-    [DataField]
+    [DataField, AutoNetworkedField] // Arcane-Edit: DataField > DataField, AutoNetworkedField
     public HashSet<EntityUid> InstalledAugments = new();
 }
