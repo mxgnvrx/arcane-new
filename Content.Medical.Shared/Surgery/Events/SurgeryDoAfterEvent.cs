@@ -10,11 +10,13 @@ public sealed partial class SurgeryDoAfterEvent : SimpleDoAfterEvent
     public readonly EntProtoId Surgery;
     public readonly EntProtoId Step;
     public readonly bool ToolUsed;
+    public readonly bool RequireAttachedPart; // Arcane
 
-    public SurgeryDoAfterEvent(EntProtoId surgery, EntProtoId step, bool toolUsed)
+    public SurgeryDoAfterEvent(EntProtoId surgery, EntProtoId step, bool toolUsed, bool requireAttachedPart) // Arcane-Edit: carry the initial attachment requirement
     {
         Surgery = surgery;
         Step = step;
         ToolUsed = toolUsed;
+        RequireAttachedPart = requireAttachedPart; // Arcane
     }
 }

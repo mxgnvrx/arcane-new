@@ -15,7 +15,7 @@ arcane-surgery-chart-step-hint =
     Tool: { $tool }
 arcane-surgery-chart-step-active = A surgical step is in progress.
 arcane-surgery-chart-step-satisfied = This condition is already met but may change after earlier steps.
-arcane-surgery-chart-no-tool = empty hand
+arcane-surgery-chart-no-tool = No tool required
 arcane-surgery-chart-tool-list = { $first }, { $second }
 arcane-surgery-chart-tool-scalpel = scalpel
 arcane-surgery-chart-tool-bonesaw = bone saw

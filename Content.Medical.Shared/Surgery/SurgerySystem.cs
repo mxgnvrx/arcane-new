@@ -157,6 +157,15 @@ public sealed partial class SurgerySystem : EntitySystem
         }
 
         var complete = IsStepComplete(ent, part, args.Step, surgery);
+        // Arcane-Start
+        if (args.RequireAttachedPart && _body.GetBody(part) != ent.Owner)
+        {
+            var failEv = new SurgeryStepFailedEvent(args.User, ent, args.Surgery, args.Step);
+            RaiseLocalEvent(args.User, ref failEv);
+            return;
+        }
+        // Arcane-End
+
         args.Repeat = HasComp<SurgeryRepeatableStepComponent>(step) && !complete;
         var ev = new SurgeryStepEvent(args.User, ent, part, tool, surgery, step, complete);
         RaiseLocalEvent(step, ref ev);

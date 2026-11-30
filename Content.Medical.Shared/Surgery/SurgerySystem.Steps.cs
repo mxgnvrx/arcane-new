@@ -675,6 +675,7 @@ public sealed partial class SurgerySystem
     /// </summary>
     public bool TryDoSurgeryStep(EntityUid body, EntityUid targetPart, EntityUid user, EntProtoId surgeryId, EntProtoId stepId, out StepInvalidReason error)
     {
+        var requireAttachedPart = _body.GetBody(targetPart) == body; // Arcane
         error = StepInvalidReason.None;
         if (!IsSurgeryValid(body, targetPart, surgeryId, stepId, user, out var surgery, out var part, out var step))
         {
@@ -716,7 +717,7 @@ public sealed partial class SurgerySystem
         // We need to check for nullability because of surgeries that dont require a tool, like Cavity Implants
         var speed = data?.Speed ?? 1f;
         var toolUsed = data?.Used ?? false; // if no tool is being used you can't consume it
-        var ev = new SurgeryDoAfterEvent(surgeryId, stepId, toolUsed);
+        var ev = new SurgeryDoAfterEvent(surgeryId, stepId, toolUsed, requireAttachedPart); // Arcane-Edit: remember whether the step started on the patient
         var duration = GetSurgeryDuration(step, user, body, part, speed); // Arcane-Edit: include the body part in timing
 
         // Arcane-Edit-Start: already applied in GetSurgeryDuration

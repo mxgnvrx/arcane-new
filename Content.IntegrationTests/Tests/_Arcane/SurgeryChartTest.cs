@@ -28,6 +28,7 @@ public sealed class SurgeryChartTest : InteractionTest
     private static readonly ProtoId<OrganCategoryPrototype> Torso = "Torso";
     private static readonly ProtoId<OrganCategoryPrototype> Tail = "Tail";
     private static readonly ProtoId<OrganCategoryPrototype> Wings = "Wings";
+    private static readonly EntProtoId CavityImplant = "SurgeryInsertItem"; // Arcane
 
     protected override string PlayerPrototype => "MobHuman";
 
@@ -164,7 +165,19 @@ public sealed class SurgeryChartTest : InteractionTest
             Assert.That(plan.Part, Is.EqualTo(torso));
             Assert.That(plan.Surgery, Is.EqualTo(AttachTail));
             Assert.That(SEntMan.GetComponent<TargetingComponent>(SPlayer).Target, Is.EqualTo(TargetBodyPart.Tail));
+            // Arcane-Start
+            Assert.That(SEntMan.System<BodySystem>().GetBody(tail), Is.Null);
+            SEntMan.EnsureComponent<IncisionOpenComponent>(torso);
+            SEntMan.EnsureComponent<SkinRetractedComponent>(torso);
+            Assert.That(HandSys.TryPickupAnyHand(SPlayer, tail), Is.True);
+            // Arcane-End
         });
+        // Arcane-Start
+        await Interact();
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.System<BodySystem>().GetBody(tail), Is.EqualTo(patient)));
+        // Arcane-End
+
         await Client.WaitAssertion(() =>
         {
             var window = GetWindow<SurgeryChartWindow>();
@@ -224,6 +237,38 @@ public sealed class SurgeryChartTest : InteractionTest
             await Client.WaitPost(() => cfg.SetCVar(Robust.Shared.CVars.ProfEnabled, original));
         }
     }
+
+    // Arcane-Start
+    [Test]
+    public async Task ToollessStepDoesNotAdvertiseAnEmptyHand()
+    {
+        var patient = await OpenChart("MobHuman");
+        await Server.WaitPost(() =>
+        {
+            var torso = SEntMan.System<BodySystem>().GetOrgan(patient, Torso)!.Value;
+            SEntMan.EnsureComponent<IncisionOpenComponent>(torso);
+            SEntMan.EnsureComponent<SkinRetractedComponent>(torso);
+            SEntMan.EnsureComponent<BonesSawedComponent>(torso);
+            SEntMan.EnsureComponent<BonesOpenComponent>(torso);
+        });
+        await RunTicks(20);
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow<SurgeryChartWindow>();
+            window.SelectOperation(CavityImplant);
+            Assert.That(Row(window, CavityImplant).NextLabel.Text, Does.Contain("No tool required"));
+        });
+
+        await PlaceInHands("Crowbar");
+        await RunTicks(12);
+        await Client.WaitAssertion(() =>
+        {
+            var row = Row(GetWindow<SurgeryChartWindow>(), CavityImplant);
+            Assert.That(row.NextLabel.Text, Does.Contain("No tool required"));
+            Assert.That(row.BlockReason.Visible, Is.False);
+        });
+    }
+    // Arcane-End
 
     private async Task<EntityUid> OpenChart(string prototype)
     {

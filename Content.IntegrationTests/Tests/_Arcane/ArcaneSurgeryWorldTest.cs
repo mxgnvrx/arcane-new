@@ -5,6 +5,7 @@ using Content.Medical.Shared.Surgery;
 using Content.Medical.Shared.Surgery.Steps.Parts;
 using Content.Shared.Body;
 using Content.Shared.Standing;
+using Content.Medical.Shared.Body; // Arcane
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -16,7 +17,8 @@ public sealed class ArcaneSurgeryWorldTest : InteractionTest
     [TestCase("MobHuman", "Head", TargetBodyPart.Head)]
     [TestCase("MobDemon", "Tail", TargetBodyPart.Tail)]
     [TestCase("MobDemon", "Wings", TargetBodyPart.Wings)]
-    public async Task ChartSelectionDirectsOneStepPerToolClick(string patientId, string category, TargetBodyPart expected)
+    [TestCase("MobDemon", "Tail", TargetBodyPart.Tail, true)] // Arcane
+    public async Task ChartSelectionDirectsOneStepPerToolClick(string patientId, string category, TargetBodyPart expected, bool detachDuringStep = false) // Arcane-Edit: exercise detachment during DoAfter
     {
         var patientNet = await SpawnTarget(patientId);
         var part = EntityUid.Invalid;
@@ -55,6 +57,24 @@ public sealed class ArcaneSurgeryWorldTest : InteractionTest
         await Server.WaitAssertion(() => Assert.That(SEntMan.HasComponent<IncisionOpenComponent>(part), Is.False));
 
         await PlaceInHands("Scalpel");
+        // Arcane-Start
+        if (detachDuringStep)
+        {
+            await Interact(awaitDoAfters: false);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(ActiveDoAfters, Is.Not.Empty);
+                var body = SEntMan.System<BodySystem>();
+                Assert.That(body.GetBody(part), Is.EqualTo(SEntMan.GetEntity(patientNet)));
+                Assert.That(SEntMan.System<BodyPartSystem>().RemoveOrgan(torso, part), Is.True);
+                Assert.That(body.GetBody(part), Is.Null);
+            });
+            await AwaitDoAfters();
+            await Server.WaitAssertion(() => Assert.That(SEntMan.HasComponent<IncisionOpenComponent>(part), Is.False));
+            return;
+        }
+        // Arcane-End
+
         await Interact();
         await Server.WaitAssertion(() =>
         {
