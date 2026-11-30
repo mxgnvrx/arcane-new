@@ -46,6 +46,12 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
             return;
         }
 
+        // Arcane-Start
+        if (GetSingleUseImplantEntry(ent.Comp) is {} implant &&
+            !HasComp<BodyPartComponent>(_body.GetOrgan(target, implant.TargetCategory)))
+            return;
+        // Arcane-End
+
         if (!_doAfter.TryStartDoAfter(new DoAfterArgs(
                 EntityManager,
                 ent.Owner,
@@ -89,6 +95,7 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
         if (args.Cancelled || ent.Comp.Used || args.Target is not {} target)
             return;
 
+        var installed = false; // Arcane
         var coords = Transform(target).Coordinates;
         foreach (var entry in ent.Comp.Entries)
         {
@@ -105,18 +112,39 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
 
                 var parent = (organ, part);
                 var newPart = PredictedSpawnAtPosition(proto, coords);
-                if (_body.GetCategory(newPart) is not {} category || !_part.HasOrganSlot(parent, category))
+                // Arcane-Edit-Start: optionally open the required augment slot before implanting.
+                if (_body.GetCategory(newPart) is not {} category)
                 {
-                    // you are missing its slot sorry chud
                     PredictedDel(newPart);
                     continue;
                 }
 
+                var addedSlot = false;
+                if (!_part.HasOrganSlot(parent, category))
+                {
+                    if (!entry.CreateMissingSlot || !_part.TryAddSlot(parent, category))
+                    {
+                        PredictedDel(newPart);
+                        continue;
+                    }
+                    addedSlot = true;
+                }
+                // Arcane-Edit-End
+
                 if (_part.GetOrgan(parent, category) is {} oldPart)
                     _part.RemoveOrgan(parent, oldPart);
 
+                // Arcane-Edit-Start: don't leave a failed augmentation or an empty new slot behind.
                 if (!_part.InsertOrgan(parent, newPart))
-                    Log.Error($"{ToPrettyString(ent)} failed to install {ToPrettyString(newPart)} into {ToPrettyString(target)}!");
+                {
+                    if (addedSlot)
+                        _part.TryRemoveSlot(parent, category);
+                    PredictedDel(newPart);
+                    Log.Error($"{ToPrettyString(ent)} failed to install {proto} into {ToPrettyString(target)}!");
+                    continue;
+                }
+                installed = true;
+                // Arcane-Edit-End
                 continue;
             }
 
@@ -142,16 +170,30 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
             }
         }
 
+        // Arcane-Start
+        if (!installed && GetSingleUseImplantEntry(ent.Comp) != null)
+            return;
+        // Arcane-End
+
         if (ent.Comp.OneTimeUse)
             ent.Comp.Used = true;
         Dirty(ent);
     }
 
+    // Arcane-Start
+    private static AutoSurgeonEntry? GetSingleUseImplantEntry(AutoSurgeonComponent comp)
+        => comp.OneTimeUse && comp.Entries is [{ CreateMissingSlot: true, NewOrganProto: not null } entry]
+            ? entry
+            : null;
+    // Arcane-End
+
     [SubscribeLocalEvent]
     private void OnExamined(Entity<AutoSurgeonComponent> ent, ref ExaminedEvent args)
     {
-        var key = ent.Comp.Used ? "un" : "";
-        args.PushMarkup(Loc.GetString($"gun-cartridge-{key}spent"));
+        // Arcane-Edit-Start
+        var key = ent.Comp.Used ? "gun-cartridge-spent" : "gun-cartridge-unspent";
+        args.PushMarkup(Loc.GetString(key));
+        // Arcane-Edit-End
     }
 }
 

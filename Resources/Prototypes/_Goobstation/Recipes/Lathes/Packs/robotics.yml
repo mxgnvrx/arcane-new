@@ -73,6 +73,7 @@
   # Arcane-Start
   - SpeedLeftLeg
   - SpeedRightLeg
+  - PhotonProjectorAugment
   # Arcane-End
   - DexLeftHand
   - DexRightHand
