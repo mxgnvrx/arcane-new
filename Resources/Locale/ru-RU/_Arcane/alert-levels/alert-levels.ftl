@@ -5,7 +5,7 @@ alert-level-amber-instructions = Выполняйте свою работу, е�
 
 alert-level-announcement-full =
     ────────────────────
-    { "[" }bold]УРОВЕНЬ УГРОЗЫ: { $name }[/bold]
+    УРОВЕНЬ УГРОЗЫ: { $name }
     ────────────────────
     { $announcement }
 

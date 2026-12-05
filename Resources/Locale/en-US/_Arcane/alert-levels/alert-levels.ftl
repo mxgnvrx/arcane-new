@@ -1,5 +1,5 @@
 alert-level-announcement-full = ────────────────────
-    {"["}bold]ALERT LEVEL: { $name }[/bold]
+    ALERT LEVEL: { $name }
     ────────────────────
     { $announcement }
 
