@@ -25,7 +25,6 @@
     # Arcane-Start
     - Chitinid
     - Oni
-    - Milira
     - Resomi
     - Rodentia
     - Shadowkin
@@ -34,6 +33,7 @@
     - Synth
     - Demon
     - HumanoidXeno
+    - Milira
     # Arcane-End
 
 - type: loadoutEffectGroup

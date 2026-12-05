@@ -52,10 +52,8 @@ public abstract partial class SharedFlightSystem : EntitySystem
     [Dependency] private DamageableSystem _damageable = default!;
     [Dependency] private SharedDoAfterSystem _doAfter = default!;
     [Dependency] private INetManager _net = default!;
-    // Arcane-Start
     [Dependency] private StatusEffectsSystem _statusEffects = default!;
     [Dependency] private SharedStaminaSystem _stamina = default!;
-    // Arcane-End
 
     public override void Update(float frameTime)
     {
@@ -67,7 +65,6 @@ public abstract partial class SharedFlightSystem : EntitySystem
             if (!component.On)
                 continue;
 
-            // Arcane-Start
             if (component.StaminaDrainRate > 0f)
             {
                 var rate = component.StaminaDrainRate;
@@ -87,7 +84,6 @@ public abstract partial class SharedFlightSystem : EntitySystem
 
                 _stamina.ModifyStaminaDrain(uid, component.StaminaDrainKey, rate);
             }
-            // Arcane-End
 
             component.TimeUntilFlap -= frameTime;
 
@@ -123,7 +119,6 @@ public abstract partial class SharedFlightSystem : EntitySystem
         component.On = active;
         component.TimeUntilFlap = 0f;
         _actionsSystem.SetToggled(component.ToggleActionEntity, component.On);
-        // Arcane-Start
         // Predict movement, but let the replicated markings drive the one-shot wing transition.
         if (_net.IsServer && component.OpenWingsEffect is { } effect)
         {
@@ -135,14 +130,13 @@ public abstract partial class SharedFlightSystem : EntitySystem
 
         if (component.StaminaDrainRate > 0f)
             _stamina.ToggleStaminaDrain(uid, component.StaminaDrainRate, active, false, component.StaminaDrainKey, uid);
-        // Arcane-End
 
         RaiseLocalEvent(uid, new FlightEvent(uid, component.On, component.IsAnimated));
         _gravity.RefreshWeightless(uid);
         _movementSpeed.RefreshWeightlessModifiers(uid);
         ToggleCollisionMasks(uid, component);
-        if (component.BlockHands) // Arcane
-            UpdateHands(uid, active); // Arcane-Edit
+        if (component.BlockHands)
+            UpdateHands(uid, active);
 
         if (component.CanFail && !gracefulStop)
             _damageable.TryChangeDamage(uid, component.FailDamageSpecifier);
@@ -297,14 +291,12 @@ public abstract partial class SharedFlightSystem : EntitySystem
 
     #region Conditionals
 
-    // Arcane-Start
     [SubscribeLocalEvent]
     private void OnBeforeStaminaDamage(Entity<FlightComponent> ent, ref BeforeStaminaDamageEvent args)
     {
         if (ent.Comp.On && ent.Comp.StaminaDrainRate > 0f && args.Value < 0f)
             args.Value *= ent.Comp.StaminaRegenMultiplier;
     }
-    // Arcane-End
 
     private bool CanFly(EntityUid uid)
     {

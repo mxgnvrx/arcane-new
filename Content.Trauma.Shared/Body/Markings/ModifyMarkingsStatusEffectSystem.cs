@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Shared.Body;
-using Content.Shared.Humanoid;
 using Content.Shared.Humanoid.Markings;
 using Content.Shared.StatusEffectNew;
 using Content.Shared.StatusEffectNew.Components;
+using Content.Shared.Humanoid; // Arcane
 
 namespace Content.Trauma.Shared.Body.Markings;
 
@@ -51,12 +51,7 @@ public sealed partial class ModifyMarkingsStatusEffectSystem : EntitySystem
         if (!apply && status.Comp.CachedMarkings.Count == 0)
             return;
 
-        // Arcane-Edit-Start
-//        if (!_visualBody.TryGatherMarkingsData(uid, [status.Comp.Layer], out _, out _, out var applied))
-//            return;
-//
-//        if (!applied.TryGetValue(status.Comp.Organ, out var markingsSet))
-//            return;
+        // Arcane-Edit-Start: handle organs already removed from the body container
         Dictionary<HumanoidVisualLayers, List<Marking>> markingsSet;
         if (removedOrgan is { } organ)
         {

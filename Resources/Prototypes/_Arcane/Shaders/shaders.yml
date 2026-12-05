@@ -4,11 +4,6 @@
   path: "/Textures/_Arcane/Shaders/flap.swsl"
 
 - type: shader
-  id: MiliraFlap
-  kind: source
-  path: "/Textures/_Arcane/Shaders/milira_flap.swsl"
-
-- type: shader
   id: LightingOverlay
   kind: source
   path: "/Textures/_Arcane/Shaders/light.swsl"

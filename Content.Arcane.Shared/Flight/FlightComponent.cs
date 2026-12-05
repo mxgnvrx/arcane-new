@@ -20,9 +20,9 @@ namespace Content.Arcane.Shared.Flight;
 
 /// <summary>
 ///     Adds an action that allows the user to become temporarily
-///     weightless, optionally occupying the user's hands. <!-- Arcane-Edit -->
+///     weightless, optionally occupying the user's hands.
 /// </summary>
-[RegisterComponent, NetworkedComponent, AutoGenerateComponentState(true)] // Arcane-Edit
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
 public sealed partial class FlightComponent : Component
 {
     [DataField]
@@ -37,7 +37,6 @@ public sealed partial class FlightComponent : Component
     [DataField, AutoNetworkedField]
     public bool On;
 
-    // Arcane-Start
     [DataField, AutoNetworkedField]
     public EntProtoId? OpenWingsEffect;
 
@@ -55,7 +54,6 @@ public sealed partial class FlightComponent : Component
 
     [DataField, AutoNetworkedField]
     public string StaminaDrainKey = "flight";
-    // Arcane-End
 
     /// <summary>
     ///     DoAfter delay until the user becomes weightless.

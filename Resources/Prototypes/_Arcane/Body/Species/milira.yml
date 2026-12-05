@@ -14,12 +14,6 @@
     enum.HumanoidVisualLayers.HeadSide:
       limit: 1
       required: false
-    enum.HumanoidVisualLayers.UndergarmentTop:
-      limit: 1
-      required: false
-    enum.HumanoidVisualLayers.UndergarmentBottom:
-      limit: 8
-      required: false
     enum.HumanoidVisualLayers.Chest:
       limit: 10
       required: false
@@ -61,6 +55,14 @@
   - type: Icon
     sprite: _Arcane/Mobs/Species/Milira/parts.rsi
     state: full
+  - type: Inventory
+    speciesId: milira
+    femaleDisplacements:
+      jumpsuit:
+        sizeMaps:
+          32:
+            sprite: Mobs/Species/Human/displacement.rsi
+            state: jumpsuit-female
   - type: InitialBody
     organs:
       Torso: OrganMiliraTorso
@@ -188,6 +190,7 @@
   - type: OrganComponents
     onAdd:
     - type: Flight
+      isAnimated: false
       openWingsEffect: StatusEffectMiliraWingsOpen
       blockHands: false
       speedModifier: 2.6
