@@ -5,6 +5,7 @@
 
 - type: loadout
   id: SecurityGunMk58Gold
+  dummyEntity: WeaponPistolMk58Gold
   effects:
   - !type:JobRequirementLoadoutEffect
     requirement:
