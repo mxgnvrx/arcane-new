@@ -224,6 +224,8 @@ When a command fails, narrow the output to the first actionable errors before fu
 
 ## Delivery
 
+Use English for pull request titles.
+
 Before reporting completion, verify only the surfaces touched by the task:
 
 * changed files belong to the requested scope
