@@ -29,10 +29,18 @@ public sealed partial class UseDelaySystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnDelayGetState(Entity<UseDelayComponent> ent, ref ComponentGetState args)
     {
-        args.State = new UseDelayComponentState()
-        {
-            Delays = ent.Comp.Delays
-        };
+        // Arcane-Edit-Start
+//        args.State = new UseDelayComponentState()
+//        {
+//            Delays = ent.Comp.Delays
+//        };
+        // Prediction can retain this snapshot and later apply it to this same component.
+        var state = new UseDelayComponentState();
+        foreach (var (key, delay) in ent.Comp.Delays)
+            state.Delays.Add(key, new UseDelayInfo(delay.Length, delay.StartTime, delay.EndTime));
+
+        args.State = state;
+        // Arcane-Edit-End
     }
 
     [SubscribeLocalEvent]
