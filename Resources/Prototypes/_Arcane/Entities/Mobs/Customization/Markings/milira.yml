@@ -76,6 +76,7 @@
 - type: marking
   id: MiliraHalo
   bodyPart: HeadTop
+  renderAfter: headMarkings
   groupWhitelist: [ Milira ]
   forcedColoring: true
   sprites:
@@ -90,6 +91,7 @@
 - type: marking
   id: MiliraHaloColor
   bodyPart: HeadTop
+  renderAfter: headMarkings
   groupWhitelist: [ Milira ]
   sprites:
   - sprite: _Arcane/Mobs/Species/Milira/halos.rsi

@@ -1,6 +1,7 @@
 using System.Linq;
 using Content.Arcane.Shared.Flight;
 using Content.Client.Actions;
+using Content.Client.Inventory;
 using Content.IntegrationTests.Tests.Interaction;
 using Content.Shared.Body;
 using Content.Shared.Damage.Components;
@@ -18,6 +19,40 @@ namespace Content.IntegrationTests.Tests._Arcane.Species;
 public sealed class MiliraTest : InteractionTest
 {
     protected override string PlayerPrototype => "MobMilira";
+
+    [TestCase("MiliraHalo", "nimbus_base", "ClothingHeadHatBeret")]
+    [TestCase("MiliraHaloColor", "nimbus_color", "ClothingHeadHelmetBasic")]
+    public async Task HaloRendersAboveHeadgear(string marking, string state, string headgear)
+    {
+        await Server.WaitPost(() =>
+        {
+            SEntMan.System<SharedVisualBodySystem>().ApplyMarkings(SPlayer, new()
+            {
+                ["Head"] = new() { [HumanoidVisualLayers.HeadTop] = [new Marking(marking, [Color.White])] },
+            });
+        });
+        await RunUntilSynced();
+
+        await PlaceInHands(headgear, enableToggleable: false);
+        await UseInHand();
+        await RunUntilSynced();
+
+        await Client.WaitAssertion(() =>
+        {
+            var sprite = CEntMan.System<SpriteSystem>();
+            var target = (CPlayer, CComp<SpriteComponent>(CPlayer));
+            var haloKey = $"{marking}-{state}";
+            Assert.That(sprite.LayerMapTryGet(target, haloKey, out var haloIndex, false), Is.True);
+            Assert.That(target.Item2.LayerData[haloIndex].Visible, Is.True);
+            var headLayers = CComp<InventorySlotsComponent>(CPlayer).VisualLayerKeys["head"];
+            Assert.That(headLayers, Is.Not.Empty);
+            foreach (var key in headLayers)
+            {
+                Assert.That(sprite.LayerMapTryGet(target, key, out var index, false), Is.True);
+                Assert.That(haloIndex, Is.GreaterThan(index), key);
+            }
+        });
+    }
 
     [Test]
     public async Task FlightActionOpensBothWingLayersAndLandingRestoresThem()

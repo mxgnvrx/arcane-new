@@ -214,6 +214,11 @@ public sealed partial class VisualBodySystem : SharedVisualBodySystem
                 || !_sprite.TryGetLayer(target, index, out var bodypartLayer, true))
                 continue;
 
+            // Arcane-Start
+            if (proto.RenderAfter is { } anchor && _sprite.LayerMapTryGet(target, anchor, out var renderIndex, false))
+                index = renderIndex;
+            // Arcane-End
+
             ent.Comp.MarkingsDisplacement.TryGetValue(proto.BodyPart, out var displacement);
 
             var numDisplacements = 0;
@@ -230,7 +235,7 @@ public sealed partial class VisualBodySystem : SharedVisualBodySystem
                 if (!_sprite.LayerMapTryGet(target, layerId, out var spriteLayer, false))
                 {
                     // Having three separate indices and a magic +1 is cursed, but:
-                    // - index refers to the index of the organ the marking is applied to
+                    // - index refers to the layer the marking is anchored to // Arcane-Edit
                     // - i is the current sprite of the marking that is being applied
                     // - numDisplacements tracks how many displacements have been applied, and is
                     //   an additional offset to ensure that the order of the base sprites is correct
