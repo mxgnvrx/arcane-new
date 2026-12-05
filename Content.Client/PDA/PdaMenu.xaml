@@ -48,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <pda:PdaNavigationButton Name="EjectPaperButton" Access="Public" SetWidth="32"/> <!-- Arcane -->
         <pda:PdaNavigationButton Name="EjectIdButton" Access="Public" SetWidth="32"/>
         <pda:PdaNavigationButton Name="EjectPaiButton" Access="Public" SetWidth="32"/>
-        <pda:PdaNavigationButton Name="PowerOffButton" Access="Public" SetWidth="32"/> <!-- Arcane -->
+        <pda:PdaNavigationButton Name="PowerOffButton" Access="Public" SetWidth="32" IconScale="0.5 0.5"/> <!-- Arcane-Edit: default IconScale > 0.5 0.5 -->
     </BoxContainer>
     <BoxContainer Name="ViewContainer" HorizontalExpand="True" VerticalExpand="True" Access="Public">
         <BoxContainer Orientation="Vertical"
