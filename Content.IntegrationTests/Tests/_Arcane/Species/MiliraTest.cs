@@ -5,9 +5,11 @@ using Content.IntegrationTests.Tests.Interaction;
 using Content.Shared.Body;
 using Content.Shared.Damage.Components;
 using Content.Shared.Damage.Systems;
+using Content.Shared.Hands.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Humanoid;
 using Content.Shared.Humanoid.Markings;
+using Content.Shared.Light.Components;
 using Content.Shared.StatusEffectNew;
 using Robust.Client.GameObjects;
 
@@ -54,7 +56,9 @@ public sealed class MiliraTest : InteractionTest
     [Test]
     public async Task FlightKeepsHeldItemAndLeavesOtherHandFree()
     {
-        var item = await PlaceInHands("FlashlightLantern");
+        var item = await PlaceInHands("FlashlightLantern", enableToggleable: false);
+        await RunUntilSynced();
+        await AssertWingsCoverHeldItems("MiliraWings");
         await TriggerFlight();
         await AwaitDoAfters();
         await RunUntilSynced();
@@ -71,11 +75,51 @@ public sealed class MiliraTest : InteractionTest
             Assert.That(hands.GetEmptyHandCount(CPlayer), Is.EqualTo(1));
         });
 
+        await UseInHand();
+        await Server.WaitAssertion(() => Assert.That(SComp<HandheldLightComponent>(ToServer(item)).Activated, Is.True));
+        await SwapHands();
+        var secondItem = await PlaceInHands("Crowbar");
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True);
+            Assert.That(HandSys.EnumerateHeld(SPlayer),
+                Is.EquivalentTo(new[] { ToServer(item), ToServer(secondItem) }));
+        });
+        await AssertWingsCoverHeldItems("MiliraWingsOpen");
+
         await TriggerFlight();
+        await RunUntilSynced();
         await Server.WaitAssertion(() =>
         {
             Assert.That(SComp<FlightComponent>(SPlayer).On, Is.False);
-            Assert.That(HandSys.EnumerateHeld(SPlayer), Is.EqualTo(new[] { ToServer(item) }));
+            Assert.That(HandSys.EnumerateHeld(SPlayer),
+                Is.EquivalentTo(new[] { ToServer(item), ToServer(secondItem) }));
+        });
+        await AssertWingsCoverHeldItems("MiliraWings");
+    }
+
+    [Test]
+    public async Task PredictedFlightDoesNotStartWingTransitionBeforeConfirmation()
+    {
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            var flight = CComp<FlightComponent>(CPlayer);
+            var system = CEntMan.System<SharedFlightSystem>();
+            system.ToggleActive(CPlayer, true, flight);
+            try
+            {
+                Assert.That(flight.On, Is.True);
+                Assert.That(CEntMan.System<StatusEffectsSystem>()
+                    .HasStatusEffect(CPlayer, "StatusEffectMiliraWingsOpen"), Is.False);
+                Assert.That(ClientWingLayers().Select(layer => layer.State.Name),
+                    Is.EquivalentTo(new[] { "milira_wings", "milira_wings_behind" }));
+            }
+            finally
+            {
+                system.ToggleActive(CPlayer, false, flight);
+            }
         });
     }
 
@@ -228,6 +272,23 @@ public sealed class MiliraTest : InteractionTest
         CComp<SpriteComponent>(CPlayer).LayerData
             .Where(layer => layer.State.Name?.StartsWith("milira_wings", System.StringComparison.Ordinal) == true)
             .ToArray();
+
+    private async Task AssertWingsCoverHeldItems(string marking)
+    {
+        await Client.WaitAssertion(() =>
+        {
+            var sprite = CEntMan.System<SpriteSystem>();
+            var target = (CPlayer, CComp<SpriteComponent>(CPlayer));
+            Assert.That(sprite.LayerMapTryGet(target, $"{marking}-milira_wings", out var wings, false), Is.True);
+            var heldLayers = CComp<HandsComponent>(CPlayer).RevealedLayers.Values.SelectMany(keys => keys).ToArray();
+            Assert.That(heldLayers, Is.Not.Empty);
+            foreach (var key in heldLayers)
+            {
+                Assert.That(sprite.LayerMapTryGet(target, key, out var index, false), Is.True);
+                Assert.That(wings, Is.GreaterThan(index), key);
+            }
+        });
+    }
 
     private async Task AssertClientWingTransition(string transition)
     {

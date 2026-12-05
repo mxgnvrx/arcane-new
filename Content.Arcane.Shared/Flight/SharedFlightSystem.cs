@@ -33,6 +33,7 @@ using Content.Shared.StatusEffectNew;
 using Content.Shared.Stunnable;
 using Content.Shared.Zombies;
 using Robust.Shared.Audio.Systems;
+using Robust.Shared.Network;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Systems;
 
@@ -50,6 +51,7 @@ public abstract partial class SharedFlightSystem : EntitySystem
     [Dependency] private SharedPhysicsSystem _physics = default!;
     [Dependency] private DamageableSystem _damageable = default!;
     [Dependency] private SharedDoAfterSystem _doAfter = default!;
+    [Dependency] private INetManager _net = default!;
     // Arcane-Start
     [Dependency] private StatusEffectsSystem _statusEffects = default!;
     [Dependency] private SharedStaminaSystem _stamina = default!;
@@ -122,7 +124,8 @@ public abstract partial class SharedFlightSystem : EntitySystem
         component.TimeUntilFlap = 0f;
         _actionsSystem.SetToggled(component.ToggleActionEntity, component.On);
         // Arcane-Start
-        if (component.OpenWingsEffect is { } effect)
+        // Predict movement, but let the replicated markings drive the one-shot wing transition.
+        if (_net.IsServer && component.OpenWingsEffect is { } effect)
         {
             if (active)
                 _statusEffects.TrySetStatusEffectDuration(uid, effect);

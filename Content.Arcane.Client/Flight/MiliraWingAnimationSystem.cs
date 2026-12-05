@@ -2,6 +2,8 @@ using System;
 using Content.Arcane.Shared.Flight;
 using Content.Client.Body;
 using Content.Shared.Body;
+using Content.Shared.Clothing;
+using Content.Shared.Hands;
 using Robust.Client.Animations;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
@@ -30,6 +32,8 @@ public sealed partial class MiliraWingAnimationSystem : EntitySystem
     {
         base.Initialize();
         SubscribeLocalEvent<FlightComponent, VisualBodyLayersChangedEvent>(OnLayersChanged);
+        SubscribeLocalEvent<HeldVisualsUpdatedEvent>(OnHeldVisualsUpdated);
+        SubscribeLocalEvent<EquipmentVisualsUpdatedEvent>(OnEquipmentVisualsUpdated);
         SubscribeLocalEvent<MiliraWingAnimationComponent, OrganRemovedFromEvent>(OnOrganRemoved);
         SubscribeLocalEvent<MiliraWingAnimationComponent, AnimationCompletedEvent>(OnAnimationCompleted);
     }
@@ -46,6 +50,9 @@ public sealed partial class MiliraWingAnimationSystem : EntitySystem
             _animations.Stop((ent.Owner, null), AnimationKey);
             return;
         }
+
+        main = BringForegroundForward(target, MainLayer(open), main);
+        _sprite.LayerMapTryGet(target, BehindLayer(open), out behind, false);
 
         if (!TryComp<MiliraWingAnimationComponent>(ent, out var pose))
         {
@@ -81,6 +88,41 @@ public sealed partial class MiliraWingAnimationSystem : EntitySystem
         animation.AnimationTracks.Add(CreateTrack(MainLayer(open), mainState));
         animation.AnimationTracks.Add(CreateTrack(BehindLayer(open), behindState));
         _animations.Play(ent.Owner, animation, AnimationKey);
+    }
+
+    private void OnHeldVisualsUpdated(HeldVisualsUpdatedEvent args)
+    {
+        if (args.RevealedLayers.Count > 0)
+            UpdateForegroundOrder(args.User);
+    }
+
+    private void OnEquipmentVisualsUpdated(EquipmentVisualsUpdatedEvent args)
+    {
+        if (args.RevealedLayers.Count > 0)
+            UpdateForegroundOrder(args.Equipee);
+    }
+
+    private void UpdateForegroundOrder(EntityUid uid)
+    {
+        if (!TryComp<MiliraWingAnimationComponent>(uid, out var pose) ||
+            !TryComp<SpriteComponent>(uid, out var sprite))
+            return;
+
+        Entity<SpriteComponent?> target = (uid, sprite);
+        var key = MainLayer(pose.Open);
+        if (_sprite.LayerMapTryGet(target, key, out var index, false))
+            BringForegroundForward(target, key, index);
+    }
+
+    private int BringForegroundForward(Entity<SpriteComponent?> target, string key, int index)
+    {
+        if (index == target.Comp!.LayerData.Count - 1 ||
+            !_sprite.RemoveLayer(target, index, out var layer))
+            return index;
+
+        index = _sprite.AddLayer(target, layer);
+        _sprite.LayerMapSet(target, key, index);
+        return index;
     }
 
     private void OnOrganRemoved(Entity<MiliraWingAnimationComponent> ent, ref OrganRemovedFromEvent args)
