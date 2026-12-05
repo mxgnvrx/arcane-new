@@ -80,6 +80,8 @@ public sealed partial class MarkingPicker : Control
         _markingsModel?.MarkingsChanged += OnMarkingsChanged;
         _markingsModel?.MarkingsReset += UpdateEarVisibility;
         // Arcane-End
+
+        UpdateMarkings(); // Arcane
     }
 
     protected override void ExitedTree()

@@ -1,0 +1,26 @@
+uniform highp float Speed;
+uniform highp float Multiplier;
+uniform highp float Offset;
+
+void fragment() {
+    // UV2 is frame-local and bottom-up; UV addresses the full texture atlas.
+    highp vec2 pixel = vec2(UV2.x, 1.0 - UV2.y) * 64.0;
+    highp vec2 source = floor(pixel) + vec2(0.5);
+    highp float stroke = (1.0 - cos(TIME * Speed)) * 0.5;
+    highp float side = source.x - 32.0;
+    highp float span = abs(side);
+    highp float outer = max(span - Offset, 0.0) / (1.0 - stroke * 0.25);
+
+    // Keep both shoulder roots still while the outer feathers sweep down and inward.
+    source.x = 32.0 + sign(side) * (min(span, Offset) + outer);
+    highp float flex = smoothstep(Offset, 26.0, abs(source.x - 32.0));
+    source.y -= stroke * Multiplier * flex;
+    source = floor(source) + vec2(0.5);
+
+    if (any(lessThan(source, vec2(0.0))) || any(greaterThanEqual(source, vec2(64.0)))) {
+        COLOR = vec4(0.0);
+    } else {
+        highp vec2 delta = (source - pixel) * vec2(1.0, -1.0) * TEXTURE_PIXEL_SIZE;
+        COLOR = zTexture(UV + delta);
+    }
+}

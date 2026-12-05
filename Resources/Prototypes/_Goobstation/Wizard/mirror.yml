@@ -30,6 +30,7 @@
     - Kobold
     - Monkey
     - Feroxi # Arcane
+    - Milira # Arcane
   - type: ActivatableUI
     key: enum.WizardMirrorUiKey.Key
     singleUser: true

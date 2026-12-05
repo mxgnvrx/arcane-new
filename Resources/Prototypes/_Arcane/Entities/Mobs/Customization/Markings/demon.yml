@@ -160,7 +160,7 @@
   id: EarsArcanaAlt
   bodyPart: HeadSide
   underHair: true
-  groupWhitelist: [ Demon ]
+  groupWhitelist: [ Demon, Milira ]
   sprites:
   - sprite: _Arcane/Mobs/Species/Demon/markings.rsi
     state: arcana_ears_alt
@@ -169,7 +169,7 @@
   id: EarsArcana
   bodyPart: HeadSide
   underHair: true
-  groupWhitelist: [ Demon ]
+  groupWhitelist: [ Demon, Milira ]
   sprites:
   - sprite: _Arcane/Mobs/Species/Demon/markings.rsi
     state: arcana_ears

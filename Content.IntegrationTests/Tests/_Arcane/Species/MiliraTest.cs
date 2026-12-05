@@ -1,0 +1,259 @@
+using System.Linq;
+using Content.Arcane.Shared.Flight;
+using Content.Client.Actions;
+using Content.IntegrationTests.Tests.Interaction;
+using Content.Shared.Body;
+using Content.Shared.Damage.Components;
+using Content.Shared.Damage.Systems;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Humanoid;
+using Content.Shared.Humanoid.Markings;
+using Content.Shared.StatusEffectNew;
+using Robust.Client.GameObjects;
+
+namespace Content.IntegrationTests.Tests._Arcane.Species;
+
+public sealed class MiliraTest : InteractionTest
+{
+    protected override string PlayerPrototype => "MobMilira";
+
+    [Test]
+    public async Task FlightActionOpensBothWingLayersAndLandingRestoresThem()
+    {
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            var flight = CComp<FlightComponent>(CPlayer);
+            Assert.That(flight.StaminaDrainRate, Is.EqualTo(8.5f));
+            Assert.That(flight.OpenWingsEffect?.Id, Is.EqualTo("StatusEffectMiliraWingsOpen"));
+        });
+        for (var i = 0; i < 2; i++)
+        {
+            await TriggerFlight();
+            // AwaitDoAfters advances in batches that can outlast the visual transition.
+            while (ActiveDoAfters.Any())
+                await RunTicks(1);
+
+            await RunUntilSynced();
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True);
+                Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains["flight"].DrainRate, Is.EqualTo(8.5f));
+                AssertWingMarkings("MiliraWingsOpen");
+                Assert.That(HandSys.EnumerateHeld(SPlayer), Is.Empty);
+            });
+            await AssertClientWingTransition("unfold");
+            await AssertClientWingAnimation(true);
+            await TriggerFlight();
+            await RunUntilSynced();
+            await AssertClientWingTransition("fold");
+            await AssertLanded();
+        }
+    }
+
+    [Test]
+    public async Task FlightKeepsHeldItemAndLeavesOtherHandFree()
+    {
+        var item = await PlaceInHands("FlashlightLantern");
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True);
+            Assert.That(HandSys.EnumerateHeld(SPlayer), Is.EqualTo(new[] { ToServer(item) }));
+            Assert.That(HandSys.GetEmptyHandCount(SPlayer), Is.EqualTo(1));
+        });
+        await Client.WaitAssertion(() =>
+        {
+            var hands = CEntMan.System<SharedHandsSystem>();
+            Assert.That(hands.EnumerateHeld(CPlayer), Is.EqualTo(new[] { ToClient(item) }));
+            Assert.That(hands.GetEmptyHandCount(CPlayer), Is.EqualTo(1));
+        });
+
+        await TriggerFlight();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.False);
+            Assert.That(HandSys.EnumerateHeld(SPlayer), Is.EqualTo(new[] { ToServer(item) }));
+        });
+    }
+
+    [Test]
+    public async Task CancellingTakeoffDoesNotOpenWingsOrDrainStamina()
+    {
+        await TriggerFlight();
+        await CancelDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() => Assert.That(SComp<FlightComponent>(SPlayer).ActivationPending, Is.False));
+        await AssertLanded();
+    }
+
+    [Test]
+    public async Task RemovingAndReinsertingWingsStopsFlightAndRestoresAction()
+    {
+        await TriggerFlight();
+        await AwaitDoAfters();
+        EntityUid wings = default;
+        await Server.WaitAssertion(() =>
+        {
+            var body = SEntMan.System<BodySystem>();
+            wings = body.GetOrgan(SPlayer, "Wings")!.Value;
+            Assert.That(body.RemoveOrgan(SPlayer, wings), Is.True);
+            Assert.That(SEntMan.HasComponent<FlightComponent>(SPlayer), Is.False);
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains.ContainsKey("flight"), Is.False);
+        });
+        await RunUntilSynced();
+        await Client.WaitAssertion(() => Assert.That(ClientWingLayers(), Is.Empty));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(HandSys.EnumerateHeld(SPlayer), Is.Empty);
+            var markings = SComp<VisualOrganMarkingsComponent>(wings).Markings.Values.SelectMany(list => list);
+            Assert.That(markings.Single(marking => !marking.IsChildMarking).MarkingId.Id, Is.EqualTo("MiliraWings"));
+            Assert.That(SEntMan.System<BodySystem>().InsertOrgan(SPlayer, wings), Is.True);
+            Assert.That(SComp<FlightComponent>(SPlayer).ToggleActionEntity, Is.Not.Null);
+            AssertWingMarkings("MiliraWings");
+        });
+        await RunUntilSynced();
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() => Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True));
+        await AssertClientWingAnimation(true);
+    }
+
+    [Test]
+    public async Task ExhaustionLandsAndClearsFlightDrain()
+    {
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await Server.WaitAssertion(() =>
+        {
+            var stamina = SComp<StaminaComponent>(SPlayer);
+            SEntMan.System<SharedStaminaSystem>().TakeStaminaDamage(SPlayer, stamina.CritThreshold - 0.01f);
+        });
+        await RunSeconds(0.5f);
+        await RunUntilSynced();
+        await AssertLanded();
+    }
+
+    [Test]
+    public async Task StaminaEffectScalesFlightDrainAndRemovalRestoresIt()
+    {
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await Server.WaitAssertion(() => Assert.That(SEntMan.System<StatusEffectsSystem>()
+            .TrySetStatusEffectDuration(SPlayer, "StatusEffectCocaineStamina"), Is.True));
+        await RunTicks(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains["flight"].DrainRate,
+                Is.EqualTo(8.5f * 1.15f * 0.85f).Within(0.0001f));
+            Assert.That(SEntMan.System<StatusEffectsSystem>().TryRemoveStatusEffect(SPlayer, "StatusEffectCocaineStamina"), Is.True);
+        });
+        await RunTicks(3);
+        await Server.WaitAssertion(() => Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains["flight"].DrainRate, Is.EqualTo(8.5f)));
+    }
+
+    [TestCase(Sex.Male, "torso_m", "head_m")]
+    [TestCase(Sex.Female, "torso_f", "head_f")]
+    public async Task ProfileKeepsSpeciesBodyPartsAndWingColor(Sex sex, string torso, string head)
+    {
+        await Server.WaitAssertion(() =>
+        {
+            var visuals = SEntMan.System<SharedVisualBodySystem>();
+            var body = SEntMan.System<BodySystem>();
+            visuals.ApplyProfile(SPlayer, new OrganProfileData { Sex = sex, SkinColor = Color.White });
+            visuals.ApplyMarkings(SPlayer, new()
+            {
+                ["Wings"] = new() { [HumanoidVisualLayers.Wings] = [new Marking("MiliraWings", [Color.Blue])] },
+            });
+            Assert.That(SComp<VisualOrganComponent>(body.GetOrgan(SPlayer, "Torso")!.Value).Data.State, Is.EqualTo(torso));
+            Assert.That(SComp<VisualOrganComponent>(body.GetOrgan(SPlayer, "Head")!.Value).Data.State, Is.EqualTo(head));
+            AssertWingColor();
+        });
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+        {
+            AssertWingMarkings("MiliraWingsOpen");
+            AssertWingColor();
+        });
+        await AssertClientWingAnimation(true);
+    }
+
+    private async Task TriggerFlight()
+    {
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            var flight = CComp<FlightComponent>(CPlayer);
+            Assert.That(flight.ToggleActionEntity, Is.Not.Null);
+            var actions = CEntMan.System<ActionsSystem>();
+            actions.TriggerAction(actions.GetAction(flight.ToggleActionEntity!.Value)!.Value);
+        });
+        await RunUntilSynced();
+    }
+
+    private async Task AssertLanded()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.False);
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains.ContainsKey("flight"), Is.False);
+            Assert.That(HandSys.EnumerateHeld(SPlayer), Is.Empty);
+            AssertWingMarkings("MiliraWings");
+        });
+        await AssertClientWingAnimation(false);
+    }
+
+    private void AssertWingMarkings(string expected)
+    {
+        var wings = SEntMan.System<BodySystem>().GetOrgan(SPlayer, "Wings")!.Value;
+        var markings = SComp<VisualOrganMarkingsComponent>(wings).Markings.Values.SelectMany(list => list).ToArray();
+        Assert.That(markings.Single(marking => !marking.IsChildMarking).MarkingId.Id, Is.EqualTo(expected));
+        Assert.That(markings.Single(marking => marking.IsChildMarking).MarkingId.Id, Is.EqualTo(expected + "Behind"));
+    }
+
+    private void AssertWingColor()
+    {
+        var wings = SEntMan.System<BodySystem>().GetOrgan(SPlayer, "Wings")!.Value;
+        var markings = SComp<VisualOrganMarkingsComponent>(wings).Markings.Values.SelectMany(list => list).ToArray();
+        Assert.That(markings.Single(marking => !marking.IsChildMarking).MarkingColors[0], Is.EqualTo(Color.Blue));
+        Assert.That(markings.Single(marking => marking.IsChildMarking).MarkingColors[0], Is.EqualTo(Color.Blue));
+    }
+
+    private SpriteComponent.Layer[] ClientWingLayers() =>
+        CComp<SpriteComponent>(CPlayer).LayerData
+            .Where(layer => layer.State.Name?.StartsWith("milira_wings", System.StringComparison.Ordinal) == true)
+            .ToArray();
+
+    private async Task AssertClientWingTransition(string transition)
+    {
+        await Client.WaitAssertion(() =>
+        {
+            var wings = ClientWingLayers();
+            TestContext.Out.WriteLine($"Expected {transition}, got {string.Join(", ", wings.Select(layer => layer.State.Name))}");
+            Assert.That(wings.Select(layer => layer.State.Name), Is.EquivalentTo(new[]
+            {
+                $"milira_wings_{transition}",
+                $"milira_wings_{transition}_behind",
+            }));
+            Assert.That(wings.Select(layer => layer.ActualState?.DelayCount), Is.All.EqualTo(6));
+        });
+    }
+
+    private async Task AssertClientWingAnimation(bool flying)
+    {
+        await Client.WaitAssertion(() =>
+        {
+            CEntMan.System<AnimationPlayerSystem>().FrameUpdate(0.31f);
+            var wings = ClientWingLayers();
+            Assert.That(wings.Select(layer => layer.State.Name),
+                Is.EquivalentTo(new[] { "milira_wings", "milira_wings_behind" }));
+            Assert.That(wings.Select(layer => layer.ActualState?.DelayCount), Is.All.EqualTo(flying ? 14 : 1));
+            Assert.That(wings.Select(layer => layer.Shader), Is.All.Null);
+        });
+    }
+}

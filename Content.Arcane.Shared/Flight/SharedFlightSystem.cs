@@ -29,6 +29,7 @@ using Content.Shared.Movement.Systems;
 using Content.Shared.Popups;
 using Content.Shared.Physics;
 using Content.Shared.Standing;
+using Content.Shared.StatusEffectNew;
 using Content.Shared.Stunnable;
 using Content.Shared.Zombies;
 using Robust.Shared.Audio.Systems;
@@ -49,6 +50,10 @@ public abstract partial class SharedFlightSystem : EntitySystem
     [Dependency] private SharedPhysicsSystem _physics = default!;
     [Dependency] private DamageableSystem _damageable = default!;
     [Dependency] private SharedDoAfterSystem _doAfter = default!;
+    // Arcane-Start
+    [Dependency] private StatusEffectsSystem _statusEffects = default!;
+    [Dependency] private SharedStaminaSystem _stamina = default!;
+    // Arcane-End
 
     public override void Update(float frameTime)
     {
@@ -59,6 +64,28 @@ public abstract partial class SharedFlightSystem : EntitySystem
         {
             if (!component.On)
                 continue;
+
+            // Arcane-Start
+            if (component.StaminaDrainRate > 0f)
+            {
+                var rate = component.StaminaDrainRate;
+                var modifier = 1f;
+                var modified = false;
+                foreach (var effect in _statusEffects.EnumerateStatusEffects<StaminaModifierStatusEffectComponent>(uid))
+                {
+                    if (!effect.Comp1.Applied)
+                        continue;
+
+                    modified = true;
+                    modifier = Math.Max(modifier, effect.Comp2.Modifier);
+                }
+
+                if (modified)
+                    rate *= modifier * component.StaminaDrainMultiplier;
+
+                _stamina.ModifyStaminaDrain(uid, component.StaminaDrainKey, rate);
+            }
+            // Arcane-End
 
             component.TimeUntilFlap -= frameTime;
 
@@ -94,11 +121,25 @@ public abstract partial class SharedFlightSystem : EntitySystem
         component.On = active;
         component.TimeUntilFlap = 0f;
         _actionsSystem.SetToggled(component.ToggleActionEntity, component.On);
+        // Arcane-Start
+        if (component.OpenWingsEffect is { } effect)
+        {
+            if (active)
+                _statusEffects.TrySetStatusEffectDuration(uid, effect);
+            else
+                _statusEffects.TryRemoveStatusEffect(uid, effect);
+        }
+
+        if (component.StaminaDrainRate > 0f)
+            _stamina.ToggleStaminaDrain(uid, component.StaminaDrainRate, active, false, component.StaminaDrainKey, uid);
+        // Arcane-End
+
         RaiseLocalEvent(uid, new FlightEvent(uid, component.On, component.IsAnimated));
         _gravity.RefreshWeightless(uid);
         _movementSpeed.RefreshWeightlessModifiers(uid);
         ToggleCollisionMasks(uid, component);
-        UpdateHands(uid, active);
+        if (component.BlockHands) // Arcane
+            UpdateHands(uid, active); // Arcane-Edit
 
         if (component.CanFail && !gracefulStop)
             _damageable.TryChangeDamage(uid, component.FailDamageSpecifier);
@@ -252,6 +293,15 @@ public abstract partial class SharedFlightSystem : EntitySystem
     #endregion
 
     #region Conditionals
+
+    // Arcane-Start
+    [SubscribeLocalEvent]
+    private void OnBeforeStaminaDamage(Entity<FlightComponent> ent, ref BeforeStaminaDamageEvent args)
+    {
+        if (ent.Comp.On && ent.Comp.StaminaDrainRate > 0f && args.Value < 0f)
+            args.Value *= ent.Comp.StaminaRegenMultiplier;
+    }
+    // Arcane-End
 
     private bool CanFly(EntityUid uid)
     {

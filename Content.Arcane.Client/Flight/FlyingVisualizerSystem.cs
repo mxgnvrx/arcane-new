@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Arcane.Client.Flight.Components;
+using Content.Client.Body;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Shared.Prototypes;
@@ -28,29 +29,55 @@ public sealed partial class FlyingVisualizerSystem : EntitySystem
     private void OnStartup(EntityUid uid, FlightVisualsComponent comp, ComponentStartup args)
     {
         comp.Shader = _protoMan.Index<ShaderPrototype>(comp.AnimationKey).InstanceUnique();
-        AddShader(uid, comp.Shader, comp.AnimateLayer, comp.TargetLayer);
+        UpdateShader((uid, comp)); // Arcane-Edit
         SetValues(comp, comp.Speed, comp.Offset, comp.Multiplier);
     }
 
     [SubscribeLocalEvent]
     private void OnShutdown(EntityUid uid, FlightVisualsComponent comp, ComponentShutdown args)
     {
-        AddShader(uid, null, comp.AnimateLayer, comp.TargetLayer);
+        UpdateShader((uid, comp), false); // Arcane-Edit
+        comp.Shader.Dispose(); // Arcane
     }
 
-    private void AddShader(Entity<SpriteComponent?> entity, ShaderInstance? shader, bool animateLayer, int? layer)
+    // Arcane-Edit-Start
+//    private void AddShader(Entity<SpriteComponent?> entity, ShaderInstance? shader, bool animateLayer, int? layer)
+//    {
+//        if (!Resolve(entity, ref entity.Comp, false))
+//            return;
+//
+//        //entity.Comp.PostShader = shader;
+//
+//        if (animateLayer && layer is not null)
+//            entity.Comp.LayerSetShader(layer.Value, shader);
+//
+//        //entity.Comp.GetScreenTexture = shader is not null;
+//        entity.Comp.RaiseShaderEvent = shader is not null;
+//    }
+
+    [SubscribeLocalEvent]
+    private void OnLayersChanged(Entity<FlightVisualsComponent> ent, ref VisualBodyLayersChangedEvent args) =>
+        UpdateShader(ent);
+
+    private void UpdateShader(Entity<FlightVisualsComponent> ent, bool active = true)
     {
-        if (!Resolve(entity, ref entity.Comp, false))
+        if (!TryComp<SpriteComponent>(ent, out var sprite))
             return;
 
-        //entity.Comp.PostShader = shader;
+        var index = 0;
+        foreach (var layer in sprite.AllLayers)
+        {
+            if (ent.Comp.AnimateLayer && active && ent.Comp.Layer is { } path && layer.Rsi?.Path.ToString() == path)
+                sprite.LayerSetShader(index, ent.Comp.Shader);
+            else if (layer is SpriteComponent.Layer actual && actual.Shader == ent.Comp.Shader)
+                sprite.LayerSetShader(index, (ShaderInstance?) null);
 
-        if (animateLayer && layer is not null)
-            entity.Comp.LayerSetShader(layer.Value, shader);
+            index++;
+        }
 
-        //entity.Comp.GetScreenTexture = shader is not null;
-        entity.Comp.RaiseShaderEvent = shader is not null;
+        sprite.RaiseShaderEvent = active;
     }
+    // Arcane-Edit-End
 
     /// <summary>
     ///     This function can be used to modify the shader's values while its running.

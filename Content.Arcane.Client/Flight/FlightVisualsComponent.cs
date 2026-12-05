@@ -37,7 +37,7 @@ public sealed partial class FlightVisualsComponent : Component
     ///     Are we animating layers or the entire sprite?
     /// </summary>
     public bool AnimateLayer = false;
-    public int? TargetLayer;
+    public string? Layer; // Arcane-Edit
 
     [DataField]
     public string AnimationKey = "default";

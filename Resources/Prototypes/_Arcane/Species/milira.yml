@@ -1,0 +1,13 @@
+- type: species
+  id: Milira
+  name: species-name-milira
+  roundStart: true
+  prototype: MobMilira
+  dollPrototype: AppearanceMilira
+  defaultSkinTone: "#FFFFFF"
+  skinColoration: TintedHues
+  customName: true
+  naming: FirstLast
+  defaultScale: 1
+  minScale: 0.9
+  maxScale: 1.2

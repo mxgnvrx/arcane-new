@@ -46,6 +46,11 @@
   category: Unusual
 
 - type: speciesInfo
+  id: Milira
+  category: Unusual
+  description: /ServerInfo/_Arcane/SpeciesDescriptions/Milira.xml
+
+- type: speciesInfo
   id: Dwarf
   category: Unusual
 

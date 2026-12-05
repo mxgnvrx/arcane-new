@@ -31,6 +31,12 @@ public sealed partial class FlightSystem : SharedFlightSystem
     private void OnFlight(EntityUid uid, FlightComponent component, FlightEvent args) =>
         HandleFlightToggle(uid, component, args.IsFlying, component.IsAnimated);
 
+    // Arcane-Start
+    [SubscribeLocalEvent]
+    private void OnState(Entity<FlightComponent> ent, ref AfterAutoHandleStateEvent args) =>
+        HandleFlightToggle(ent, ent.Comp, ent.Comp.On, ent.Comp.IsAnimated);
+    // Arcane-End
+
     private void HandleFlightToggle(EntityUid uid,
         FlightComponent component,
         bool isFlying,
@@ -40,13 +46,15 @@ public sealed partial class FlightSystem : SharedFlightSystem
             || !isAnimated)
             return;
 
-        int? targetLayer = null;
-        if (component.IsLayerAnimated && component.Layer is not null)
-        {
-            targetLayer = GetAnimatedLayer(uid, component.Layer, sprite);
-            if (targetLayer == null)
-                return;
-        }
+        // Arcane-Edit-Start
+//        int? targetLayer = null;
+//        if (component.IsLayerAnimated && component.Layer is not null)
+//        {
+//            targetLayer = GetAnimatedLayer(uid, component.Layer, sprite);
+//            if (targetLayer == null)
+//                return;
+//        }
+        // Arcane-Edit-End
 
         if (isFlying
             && isAnimated
@@ -60,7 +68,7 @@ public sealed partial class FlightSystem : SharedFlightSystem
                 Multiplier = component.ShaderMultiplier,
                 Offset = component.ShaderOffset,
                 Speed = component.ShaderSpeed,
-                TargetLayer = targetLayer,
+                Layer = component.Layer, // Arcane-Edit
             };
             AddComp(uid, comp);
         }
@@ -68,19 +76,21 @@ public sealed partial class FlightSystem : SharedFlightSystem
             RemComp<FlightVisualsComponent>(uid);
     }
 
-    public int? GetAnimatedLayer(EntityUid uid, string targetLayer, SpriteComponent? sprite = null)
-    {
-        if (!Resolve(uid, ref sprite))
-            return null;
-
-        int index = 0;
-        foreach (var layer in sprite.AllLayers)
-        {
-            // This feels like absolute shitcode, isn't there a better way to check for it?
-            if (layer.Rsi?.Path.ToString() == targetLayer)
-                return index;
-            index++;
-        }
-        return null;
-    }
+    // Arcane-Edit-Start
+//    public int? GetAnimatedLayer(EntityUid uid, string targetLayer, SpriteComponent? sprite = null)
+//    {
+//        if (!Resolve(uid, ref sprite))
+//            return null;
+//
+//        int index = 0;
+//        foreach (var layer in sprite.AllLayers)
+//        {
+//            // This feels like absolute shitcode, isn't there a better way to check for it?
+//            if (layer.Rsi?.Path.ToString() == targetLayer)
+//                return index;
+//            index++;
+//        }
+//        return null;
+//    }
+    // Arcane-Edit-End
 }
