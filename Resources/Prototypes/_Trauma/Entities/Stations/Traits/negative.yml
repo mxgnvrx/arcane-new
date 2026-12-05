@@ -150,9 +150,11 @@
   - !type:StationRandomOverflowJob
     ignoredJobs:
     - StationAi # broken as fuck and has a dedicated trait
-  - !type:StationModifyJobs
-    set:
-      Passenger: 5 # no unlimited assistants, replace them with the picked job.
+  # Arcane-Edit-Start: Keep assistant slots unlimited when another overflow job is added.
+  # - !type:StationModifyJobs
+  #   set:
+  #     Passenger: 5
+  # Arcane-Edit-End
 
 - type: stationTrait
   id: PostRevolutionaryFervor
