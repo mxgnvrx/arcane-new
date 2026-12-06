@@ -240,9 +240,10 @@ public sealed partial class TextScreenSystem : VisualizerSystem<TextScreenVisual
         if (CharStatePairs.TryGetValue(character.Value, out var value))
             return value;
 
-        // Or else it checks if its a normal letter or digit
-        if (char.IsLetterOrDigit(character.Value))
-            return character.Value.ToString().ToLower();
+        // Arcane-Edit-Start: the text RSI has only ASCII letter and digit states
+        if (char.IsAsciiLetterOrDigit(character.Value))
+            return char.ToLowerInvariant(character.Value).ToString();
+        // Arcane-Edit-End
 
         return null;
     }
@@ -494,7 +495,7 @@ public sealed partial class TextScreenSystem : VisualizerSystem<TextScreenVisual
                 SpriteSystem.LayerSetRsiState(
                     sprite,
                     TextMapKey + i + j,
-                    GetStateFromChar(screen.TextToDraw[i]![chr])
+                    GetStateFromChar(screen.TextToDraw[i]![chr]) ?? DefaultState // Arcane-Edit: missing glyph state > blank state
                 );
             }
         }
