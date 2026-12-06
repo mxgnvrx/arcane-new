@@ -165,13 +165,13 @@ public sealed partial class GeneticsConsoleSystem
 
     private void UpdateUI(Entity<GeneticsScannerComponent?> ent)
     {
-        if (!_scannerQuery.Resolve(ent, ref ent.Comp))
+        if (!_net.IsServer || !_scannerQuery.Resolve(ent, ref ent.Comp)) // Arcane-Edit: resolve scanner > publish genome state only on the server
             return;
 
         _sequences.Clear();
         if (ent.Comp.ScannedMob is {} mob)
             _genome.AddSequenceStates(mob, _sequences);
-        var state = new GeneticsConsoleState(_sequences);
+        var state = new GeneticsConsoleState([.._sequences]); // Arcane-Edit: shared buffer > independent list per published state
         _ui.SetUiState(ent.Owner, GeneticsConsoleUiKey.Key, state);
     }
 

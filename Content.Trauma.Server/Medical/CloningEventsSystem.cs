@@ -6,6 +6,7 @@ using Content.Server.Medical.Components;
 using Content.Shared.DeviceLinking.Events;
 using Content.Trauma.Common.Medical;
 using Robust.Shared.Containers;
+using Content.Shared.DeviceLinking; // Arcane
 
 namespace Content.Trauma.Server.Medical;
 
@@ -16,6 +17,7 @@ namespace Content.Trauma.Server.Medical;
 public sealed partial class CloningEventsSystem : EntitySystem
 {
     [Dependency] private CloningConsoleSystem _cloningConsole = default!;
+    [Dependency] private SharedDeviceLinkSystem _deviceLinks = default!; // Arcane
 
     public override void Initialize()
     {
@@ -34,16 +36,43 @@ public sealed partial class CloningEventsSystem : EntitySystem
         if (args.Sink != ent.Owner || args.SinkPort != MedicalScannerComponent.ScannerPort || args.SourcePort != CloningConsoleComponent.ScannerPort)
             return;
 
+        // Arcane-Start
+        ConnectScanner(ent, args.Source);
+    }
+
+    private void ConnectScanner(Entity<MedicalScannerComponent> ent, EntityUid console)
+    {
+        // Arcane-End
         // cloning console does this too but there's no harm
         var ev = new ScannerConnectedEvent(ent.Owner);
-        RaiseLocalEvent(args.Source, ref ev);
-        ent.Comp.ConnectedConsole = args.Source;
+        // Arcane-Edit-Start
+        RaiseLocalEvent(console, ref ev);
+        ent.Comp.ConnectedConsole = console;
+        // Arcane-Edit-End
     }
 
     private void OnSubjectInserted(Entity<MedicalScannerComponent> ent, ref EntInsertedIntoContainerMessage args)
     {
-        if (ent.Comp.ConnectedConsole is not {} console || args.Container != ent.Comp.BodyContainer)
+        if (args.Container != ent.Comp.BodyContainer) // Arcane-Edit: require cached console and patient container > validate container before restoring saved link
             return;
+
+        // Arcane-Start
+        if (ent.Comp.ConnectedConsole == null && TryComp<DeviceLinkSinkComponent>(ent, out var sink))
+        {
+            // Loading a map restores the device link without raising NewLinkEvent.
+            foreach (var source in sink.LinkedSources)
+            {
+                if (!_deviceLinks.GetLinks(source, ent).Contains((CloningConsoleComponent.ScannerPort, MedicalScannerComponent.ScannerPort)))
+                    continue;
+
+                ConnectScanner(ent, source);
+                break;
+            }
+        }
+
+        if (ent.Comp.ConnectedConsole is not { } console)
+            return;
+        // Arcane-End
 
         var ev = new ScannerInsertedEvent(ent, args.Entity);
         RaiseLocalEvent(console, ref ev);
