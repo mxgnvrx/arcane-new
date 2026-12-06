@@ -28,6 +28,10 @@ public sealed partial class CustomOutputPanel : Control
         IoCManager.InjectDependencies(this);
         MouseFilter = Control.MouseFilterMode.Pass;
         RectClipContent = true;
+        // Arcane-Start
+        CanKeyboardFocus = true;
+        DefaultCursorShape = CursorShape.IBeam;
+        // Arcane-End
 
         _scrollBar = new VScrollBar
         {
@@ -42,10 +46,38 @@ public sealed partial class CustomOutputPanel : Control
 
     public void UpdateLastMessage(FormattedMessage message)
     {
-        var newEnt = new CustomRichTextEntry(message, this, _tagManager, _entManager);
-        newEnt.Update(_tagManager, _getFont(), _getContentBox().Width, UIScale);
-        _entries[_entries.Count - 1] = newEnt;
+        // Arcane-Edit-Start: delegate to the tagsAllowed overload so callers can preserve markup tags and selection.
+        UpdateLastMessage(message, CustomRichTextEntry.DefaultTags);
+        // Arcane-Edit-End
     }
+
+    // Arcane-Start
+    public void UpdateLastMessage(FormattedMessage message, Type[]? tagsAllowed)
+    {
+        if (_entries.Count == 0)
+        {
+            AddMessage(message, tagsAllowed);
+            return;
+        }
+
+        var lastIndex = _entries.Count - 1;
+        var oldEntry = _entries[lastIndex];
+        var oldHeight = oldEntry.Height;
+        oldEntry.RemoveControls();
+        var newEnt = new CustomRichTextEntry(message, this, _tagManager, _entManager, tagsAllowed);
+        newEnt.Update(_tagManager, _getFont(), _getContentBox().Width, UIScale);
+        _entries[lastIndex] = newEnt;
+
+        _totalContentHeight += newEnt.Height - oldHeight;
+        _scrollBar.MaxValue = Math.Max(_scrollBar.Page, _totalContentHeight);
+        if (_isAtBottom && ScrollFollowing)
+        {
+            _scrollBar.MoveToEnd();
+        }
+
+        OnLastEntryUpdated(newEnt.GetSelectableText(_tagManager).Length);
+    }
+    // Arcane-End
 
     public StyleBox? StyleBoxOverride
     {
@@ -60,6 +92,10 @@ public sealed partial class CustomOutputPanel : Control
 
     public void Clear()
     {
+        // Arcane-Start
+        ClearSelection(clearAnchor: true);
+        _visibleGlyphs.Clear();
+        // Arcane-End
         _firstLine = true;
         foreach (var entry in _entries)
         {
@@ -75,6 +111,7 @@ public sealed partial class CustomOutputPanel : Control
     public void RemoveEntry(Index index)
     {
         var entry = _entries[index];
+        OnEntryRemoved(index.GetOffset(_entries.Count)); // Arcane
         entry.RemoveControls();
         _entries.RemoveAt(index.GetOffset(_entries.Count));
 
@@ -134,6 +171,11 @@ public sealed partial class CustomOutputPanel : Control
     protected override void Draw(DrawingHandleScreen handle)
     {
         base.Draw(handle);
+        // Arcane-Start
+        _visibleGlyphs.Clear();
+        var entryIndex = -1;
+        var (start, end) = OrderedSelection;
+        // Arcane-End
 
         var style = _getStyleBox();
         var font = _getFont();
@@ -150,6 +192,7 @@ public sealed partial class CustomOutputPanel : Control
 
         foreach (ref var entry in _entries)
         {
+            entryIndex++; // Arcane
             if (entryOffset + entry.Height < 0)
             {
                 // Controls within the entry are the children of this control, which means they are drawn separately
@@ -169,10 +212,23 @@ public sealed partial class CustomOutputPanel : Control
                 continue;
             }
 
-            entry.Draw(_tagManager, handle, font, contentBox, entryOffset, _scrollBar.PixelSize, context, UIScale);
+            // Arcane-Edit-Start: collect text positions and paint the selection with the rendered glyphs.
+            var selectedFrom = entryIndex == start.Entry ? start.Offset : 0;
+            var selectedTo = entryIndex == end.Entry ? end.Offset : int.MaxValue;
+            if (entryIndex < start.Entry || entryIndex > end.Entry)
+                selectedTo = 0;
+
+            entry.Draw(_tagManager, handle, font, contentBox, entryOffset, _scrollBar.PixelSize, context, UIScale,
+                entryIndex, _visibleGlyphs, selectedFrom, selectedTo);
+            // Arcane-Edit-End
 
             entryOffset += entry.Height + lineSeparation;
         }
+
+        // Arcane-Start: follow the pointer when the viewport scrolls during a drag.
+        if (_dragPosition is { } position)
+            UpdateSelection(position);
+        // Arcane-End
     }
 
     protected override void MouseWheel(GUIMouseWheelEventArgs args)
@@ -201,6 +257,14 @@ public sealed partial class CustomOutputPanel : Control
     {
         return _getStyleBox()?.MinimumSize ?? Vector2.Zero;
     }
+
+    // Arcane-Start: inline controls get their own measured bounds in CustomRichTextEntry.
+    protected override Vector2 ArrangeOverride(Vector2 finalSize)
+    {
+        _scrollBar.Arrange(UIBox2.FromDimensions(Vector2.Zero, finalSize));
+        return finalSize;
+    }
+    // Arcane-End
 
     public void _invalidateEntries()
     {

@@ -124,8 +124,9 @@ public partial class ChatBox : UIWidget
                 return;
 
             _lastLineRepeatCount++;
-            AddLine(msg.WrappedMessage, color, _lastLineRepeatCount);
-            Contents.RemoveEntry(^2);
+            // Arcane-Edit-Start: update the repeated entry in place so active text selection survives coalescing.
+            Contents.UpdateLastMessage(FormatLine(msg.WrappedMessage, color, _lastLineRepeatCount), tagsAllowed: null);
+            // Arcane-Edit-End
         }
         else
         {
@@ -187,7 +188,14 @@ public partial class ChatBox : UIWidget
         _controller.UpdateHighlights(highlighs);
     }
 
+    // Arcane-Start
     public void AddLine(string message, Color color, int repeat = 0)
+    {
+        Contents.AddMessage(FormatLine(message, color, repeat), tagsAllowed: null);
+    }
+    // Arcane-End
+
+    private FormattedMessage FormatLine(string message, Color color, int repeat = 0) // Arcane-Edit: public void AddLine > private FormattedMessage FormatLine
     {
         var formatted = new FormattedMessage(4); // WD EDIT // specifying size beforehand smells like a useless microoptimisation, but i'll give them the benefit of doubt
         formatted.PushColor(color);
@@ -202,7 +210,7 @@ public partial class ChatBox : UIWidget
                                 ("size", 8+sizeIncrease)
                                 ));
         } // WD EDIT END
-        Contents.AddMessage(formatted, tagsAllowed: null);
+        return formatted; // Arcane-Edit: Contents.AddMessage(formatted, tagsAllowed: null) > return formatted
     }
 
     public void Focus(ChatSelectChannel? channel = null)
