@@ -81,7 +81,8 @@ public sealed partial class HeartRateSystem : EntitySystem
         var inactive = maybeBody is null // The heart is outside a body
             || !TryComp<MobStateComponent>(maybeBody, out var mobState) // Or the body is not a mob
             || mobState.CurrentState == MobState.Dead; // Or the body is dead
-        if (inactive || beyondCritical > 0)
+        var stopFromInactivity = inactive && (maybeBody is not null || heart.StopWhileUnimplanted);
+        if (stopFromInactivity || beyondCritical > 0)
         {
             var chance = heart.CriticalStopChance * (1 + beyondCritical);
             if (_random.Prob(chance))
