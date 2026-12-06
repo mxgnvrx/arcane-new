@@ -11,10 +11,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Shared.Damage;
+using Content.Shared.DoAfter;
 using Content.Shared.FixedPoint;
 using Robust.Shared.Audio;
 using Robust.Shared.GameStates;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Serialization.TypeSerializers.Implementations.Custom;
 
 namespace Content.Arcane.Shared.Flight;
 
@@ -22,7 +24,7 @@ namespace Content.Arcane.Shared.Flight;
 ///     Adds an action that allows the user to become temporarily
 ///     weightless, optionally occupying the user's hands.
 /// </summary>
-[RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState(raiseAfterAutoHandleState: true), AutoGenerateComponentPause]
 public sealed partial class FlightComponent : Component
 {
     [DataField]
@@ -39,6 +41,23 @@ public sealed partial class FlightComponent : Component
 
     [DataField, AutoNetworkedField]
     public EntProtoId? OpenWingsEffect;
+
+    [DataField, AutoNetworkedField]
+    public EntProtoId? ToggleMiliraWingsAction;
+
+    [AutoNetworkedField]
+    public EntityUid? ToggleMiliraWingsActionEntity;
+
+    // Presentation follows the server pose, not predicted movement.
+    [AutoNetworkedField]
+    public MiliraWingPose MiliraWingPose;
+
+    [DataField(customTypeSerializer: typeof(TimeOffsetSerializer)), AutoPausedField, AutoNetworkedField]
+    public TimeSpan MiliraWingOpeningStarted;
+
+    public DoAfterId? MiliraWingOpening;
+    public bool HoldMiliraWingsOpen;
+    public bool MiliraTakeoffQueued;
 
     [DataField, AutoNetworkedField]
     public bool BlockHands = true;

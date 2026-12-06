@@ -100,6 +100,8 @@ public abstract partial class SharedFlightSystem : EntitySystem
     private void OnStartup(EntityUid uid, FlightComponent component, ComponentStartup args)
     {
         _actionsSystem.AddAction(uid, ref component.ToggleActionEntity, component.ToggleAction?.Id);
+        if (_net.IsServer && component.ToggleMiliraWingsAction is { } wingsAction)
+            _actionsSystem.AddAction(uid, ref component.ToggleMiliraWingsActionEntity, wingsAction.Id);
     }
 
     [SubscribeLocalEvent]
@@ -107,6 +109,8 @@ public abstract partial class SharedFlightSystem : EntitySystem
     {
         _actionsSystem.RemoveAction(uid, component.ToggleActionEntity);
         component.ActivationPending = false;
+        if (_net.IsServer && component.ToggleMiliraWingsAction != null)
+            ShutdownMiliraWings(uid, component);
         if (!TerminatingOrDeleted(uid))
             ToggleActive(uid, false, component);
     }
@@ -120,12 +124,22 @@ public abstract partial class SharedFlightSystem : EntitySystem
         component.TimeUntilFlap = 0f;
         _actionsSystem.SetToggled(component.ToggleActionEntity, component.On);
         // Predict movement, but let the replicated markings drive the one-shot wing transition.
-        if (_net.IsServer && component.OpenWingsEffect is { } effect)
+        if (_net.IsServer)
         {
-            if (active)
-                _statusEffects.TrySetStatusEffectDuration(uid, effect);
-            else
-                _statusEffects.TryRemoveStatusEffect(uid, effect);
+            if (component.ToggleMiliraWingsAction != null)
+            {
+                var pose = active
+                    ? MiliraWingPose.Flying
+                    : component.HoldMiliraWingsOpen ? MiliraWingPose.Open : MiliraWingPose.Folded;
+                SetMiliraWingPose(uid, component, pose);
+            }
+            else if (component.OpenWingsEffect is { } effect)
+            {
+                if (active)
+                    _statusEffects.TrySetStatusEffectDuration(uid, effect);
+                else
+                    _statusEffects.TryRemoveStatusEffect(uid, effect);
+            }
         }
 
         if (component.StaminaDrainRate > 0f)
@@ -147,6 +161,13 @@ public abstract partial class SharedFlightSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnToggleFlight(EntityUid uid, FlightComponent component, ToggleFlightEvent args)
     {
+        if (component.ToggleMiliraWingsAction != null)
+        {
+            if (_net.IsServer && !args.Handled)
+                args.Handled = TryToggleMiliraFlight(uid, component);
+            return;
+        }
+
         if (component.On)
         {
             ToggleActive(uid, false, component);

@@ -47,3 +47,22 @@
       visible: false
   - type: InstantAction
     event: !type:ToggleFlightEvent
+
+- type: entity
+  parent: BaseAction
+  id: ActionToggleMiliraWings
+  name: Spread or fold wings
+  description: Spread your wings on the ground to prepare for takeoff, or fold them again.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Action
+  - type: Sprite
+    sprite: _Arcane/Interface/Actions/flight.rsi
+    layers:
+    - state: flight_off
+      map: ["enum.ActionVisuals.Icon"]
+    - state: flight_on
+      map: ["enum.ActionVisuals.IconToggled"]
+      visible: false
+  - type: InstantAction
+    event: !type:ToggleMiliraWingsEvent

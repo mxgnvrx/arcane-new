@@ -192,6 +192,7 @@
     - type: Flight
       isAnimated: false
       openWingsEffect: StatusEffectMiliraWingsOpen
+      toggleMiliraWingsAction: ActionToggleMiliraWings
       blockHands: false
       speedModifier: 2.6
       staminaDrainRate: 8.5

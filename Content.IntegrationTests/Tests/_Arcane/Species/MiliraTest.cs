@@ -3,6 +3,7 @@ using Content.Arcane.Shared.Flight;
 using Content.Client.Actions;
 using Content.Client.Inventory;
 using Content.IntegrationTests.Tests.Interaction;
+using Content.Shared.Actions;
 using Content.Shared.Body;
 using Content.Shared.Damage.Components;
 using Content.Shared.Damage.Systems;
@@ -67,10 +68,8 @@ public sealed class MiliraTest : InteractionTest
         for (var i = 0; i < 2; i++)
         {
             await TriggerFlight();
-            // AwaitDoAfters advances in batches that can outlast the visual transition.
-            while (ActiveDoAfters.Any())
-                await RunTicks(1);
-
+            await AssertClientWingTransition("unfold");
+            await AwaitDoAfters();
             await RunUntilSynced();
             await Server.WaitAssertion(() =>
             {
@@ -79,13 +78,106 @@ public sealed class MiliraTest : InteractionTest
                 AssertWingMarkings("MiliraWingsOpen");
                 Assert.That(HandSys.EnumerateHeld(SPlayer), Is.Empty);
             });
-            await AssertClientWingTransition("unfold");
             await AssertClientWingAnimation(true);
             await TriggerFlight();
             await RunUntilSynced();
             await AssertClientWingTransition("fold");
             await AssertLanded();
         }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task GroundWingsPrepareTakeoffWithoutASecondDelay(bool queueDuringOpening)
+    {
+        await TriggerGroundWings();
+        var opening = ActiveDoAfters.Single();
+        await AssertClientWingTransition("unfold");
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.False);
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains.ContainsKey("flight"), Is.False);
+        });
+
+        if (queueDuringOpening)
+        {
+            await TriggerFlight();
+            Assert.That(ActiveDoAfters.Single().Id, Is.EqualTo(opening.Id));
+            Assert.That(ActiveDoAfters.Single().StartTime, Is.EqualTo(opening.StartTime));
+        }
+
+        await AwaitDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.EqualTo(queueDuringOpening)));
+
+        if (!queueDuringOpening)
+        {
+            await AssertClientGroundWings();
+            await TriggerFlight();
+            Assert.That(ActiveDoAfters, Is.Empty);
+        }
+
+        await Server.WaitAssertion(() => Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True));
+        await AssertClientWingAnimation(true);
+        await TriggerFlight();
+        await AssertClientGroundWings();
+        await TriggerGroundWings();
+        await AssertLanded();
+    }
+
+    [Test]
+    public async Task CancellingGroundOpeningClearsQueuedTakeoff()
+    {
+        await TriggerGroundWings();
+        await TriggerFlight();
+        await CancelDoAfters();
+        await RunSeconds(1.25f);
+        await RunUntilSynced();
+        await AssertLanded();
+
+        await TriggerFlight();
+        Assert.That(ActiveDoAfters.Count(), Is.EqualTo(1));
+        await AwaitDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() => Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True));
+        await TriggerFlight();
+        await AssertLanded();
+    }
+
+    [Test]
+    public async Task ObserverSeesBothGroundWingsWithoutAFlightLoop()
+    {
+        EntityUid subject = default;
+        var openingDuration = 0f;
+        await Server.WaitAssertion(() =>
+        {
+            subject = SSpawnAtPosition("MobMilira", MapData.GridCoords.Offset(new Vector2(0.5f, 1.5f)));
+            var component = SComp<FlightComponent>(subject);
+            openingDuration = component.ActivationDelay;
+            var actions = SEntMan.System<SharedActionsSystem>();
+            Assert.That(actions.GetAction(component.ToggleMiliraWingsActionEntity), Is.Not.Null);
+            Assert.That(actions.PerformAction(subject, actions.GetAction(component.ToggleMiliraWingsActionEntity)!.Value), Is.True);
+        });
+        await RunSeconds(openingDuration + 0.2f);
+        await RunUntilSynced();
+
+        await Server.WaitAssertion(() =>
+        {
+            var component = SComp<FlightComponent>(subject);
+            Assert.That(component.MiliraWingPose, Is.EqualTo(MiliraWingPose.Open));
+            Assert.That(component.On, Is.False);
+        });
+        await Client.WaitAssertion(() =>
+        {
+            var target = ToClient(subject);
+            Assert.That(target, Is.Not.EqualTo(CPlayer));
+            var wings = ClientWingLayers(target);
+            Assert.That(wings.Select(layer => layer.State.Name),
+                Is.EquivalentTo(new[] { "milira_wings_unfold", "milira_wings_unfold_behind" }));
+            Assert.That(wings.Select(layer => layer.AutoAnimated), Is.All.False);
+            Assert.That(wings.Select(layer => layer.AnimationFrame), Is.All.EqualTo(5));
+        });
     }
 
     [Test]
@@ -262,6 +354,39 @@ public sealed class MiliraTest : InteractionTest
         await AssertClientWingAnimation(true);
     }
 
+    private async Task TriggerGroundWings()
+    {
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            var actions = CEntMan.System<ActionsSystem>();
+            var matches = actions.GetActions(CPlayer)
+                .Where(action => CComp<MetaDataComponent>(action.Owner).EntityPrototype?.ID == "ActionToggleMiliraWings")
+                .ToArray();
+            Assert.That(matches, Has.Length.EqualTo(1), "Expected one ground wing action");
+            actions.TriggerAction(matches[0]);
+        });
+        await RunUntilSynced();
+    }
+
+    private async Task AssertClientGroundWings()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.False);
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains.ContainsKey("flight"), Is.False);
+            AssertWingMarkings("MiliraWingsOpen");
+        });
+        await AwaitClientWingPose(MiliraWingPose.Open);
+        await Client.WaitAssertion(() =>
+        {
+            var wings = ClientWingLayers();
+            Assert.That(wings.Select(layer => layer.State.Name),
+                Is.EquivalentTo(new[] { "milira_wings_unfold", "milira_wings_unfold_behind" }));
+            Assert.That(wings.Select(layer => layer.AutoAnimated), Is.All.False);
+        });
+    }
+
     private async Task TriggerFlight()
     {
         await RunUntilSynced();
@@ -284,6 +409,7 @@ public sealed class MiliraTest : InteractionTest
             Assert.That(HandSys.EnumerateHeld(SPlayer), Is.Empty);
             AssertWingMarkings("MiliraWings");
         });
+        await AwaitClientWingPose(MiliraWingPose.Folded);
         await AssertClientWingAnimation(false);
     }
 
@@ -303,8 +429,8 @@ public sealed class MiliraTest : InteractionTest
         Assert.That(markings.Single(marking => marking.IsChildMarking).MarkingColors[0], Is.EqualTo(Color.Blue));
     }
 
-    private SpriteComponent.Layer[] ClientWingLayers() =>
-        CComp<SpriteComponent>(CPlayer).LayerData
+    private SpriteComponent.Layer[] ClientWingLayers(EntityUid? uid = null) =>
+        CComp<SpriteComponent>(uid ?? CPlayer).LayerData
             .Where(layer => layer.State.Name?.StartsWith("milira_wings", System.StringComparison.Ordinal) == true)
             .ToArray();
 
@@ -325,8 +451,26 @@ public sealed class MiliraTest : InteractionTest
         });
     }
 
+    private async Task AwaitClientWingPose(MiliraWingPose expectedPose)
+    {
+        // Action processing and the next PVS snapshot need not share a tick.
+        for (var i = 0; i < 12; i++)
+        {
+            var pose = MiliraWingPose.Folded;
+            await Client.WaitPost(() => pose = CComp<FlightComponent>(CPlayer).MiliraWingPose);
+            if (pose == expectedPose)
+                break;
+            await RunTicks(1);
+        }
+
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+            Assert.That(CComp<FlightComponent>(CPlayer).MiliraWingPose, Is.EqualTo(expectedPose)));
+    }
+
     private async Task AssertClientWingTransition(string transition)
     {
+        await AwaitClientWingPose(transition == "fold" ? MiliraWingPose.Folded : MiliraWingPose.Opening);
         await Client.WaitAssertion(() =>
         {
             var wings = ClientWingLayers();
@@ -342,6 +486,7 @@ public sealed class MiliraTest : InteractionTest
 
     private async Task AssertClientWingAnimation(bool flying)
     {
+        await AwaitClientWingPose(flying ? MiliraWingPose.Flying : MiliraWingPose.Folded);
         await Client.WaitAssertion(() =>
         {
             CEntMan.System<AnimationPlayerSystem>().FrameUpdate(0.31f);

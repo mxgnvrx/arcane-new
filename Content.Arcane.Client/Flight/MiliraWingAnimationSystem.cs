@@ -8,6 +8,8 @@ using Robust.Client.Animations;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
+using Robust.Shared.GameStates;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace Content.Arcane.Client.Flight;
@@ -27,26 +29,38 @@ public sealed partial class MiliraWingAnimationSystem : EntitySystem
     [Dependency] private AnimationPlayerSystem _animations = default!;
     [Dependency] private IResourceCache _resources = default!;
     [Dependency] private SpriteSystem _sprite = default!;
+    [Dependency] private IGameTiming _timing = default!;
 
     public override void Initialize()
     {
         base.Initialize();
         SubscribeLocalEvent<FlightComponent, VisualBodyLayersChangedEvent>(OnLayersChanged);
+        SubscribeLocalEvent<FlightComponent, AfterAutoHandleStateEvent>(OnFlightStateChanged);
         SubscribeLocalEvent<HeldVisualsUpdatedEvent>(OnHeldVisualsUpdated);
         SubscribeLocalEvent<EquipmentVisualsUpdatedEvent>(OnEquipmentVisualsUpdated);
         SubscribeLocalEvent<MiliraWingAnimationComponent, OrganRemovedFromEvent>(OnOrganRemoved);
         SubscribeLocalEvent<MiliraWingAnimationComponent, AnimationCompletedEvent>(OnAnimationCompleted);
     }
 
-    private void OnLayersChanged(Entity<FlightComponent> ent, ref VisualBodyLayersChangedEvent args)
+    private void OnLayersChanged(Entity<FlightComponent> ent, ref VisualBodyLayersChangedEvent args) =>
+        SyncWingVisuals(ent);
+
+    private void OnFlightStateChanged(Entity<FlightComponent> ent, ref AfterAutoHandleStateEvent args)
+    {
+        if (ent.Comp.ToggleMiliraWingsAction != null)
+            SyncWingVisuals(ent);
+    }
+
+    private void SyncWingVisuals(Entity<FlightComponent> ent)
     {
         if (TerminatingOrDeleted(ent) || !TryComp<SpriteComponent>(ent, out var sprite))
             return;
 
         Entity<SpriteComponent?> target = (ent.Owner, sprite);
-        var open = TryGetWingLayers(target, true, out var main, out var behind);
-        if (!open && !TryGetWingLayers(target, false, out main, out behind))
+        var open = ent.Comp.MiliraWingPose != MiliraWingPose.Folded;
+        if (!TryGetWingLayers(target, open, out var main, out var behind))
         {
+            // The component and its visual organ may be applied in either order.
             _animations.Stop((ent.Owner, null), AnimationKey);
             return;
         }
@@ -54,40 +68,92 @@ public sealed partial class MiliraWingAnimationSystem : EntitySystem
         main = BringForegroundForward(target, MainLayer(open), main);
         _sprite.LayerMapTryGet(target, BehindLayer(open), out behind, false);
 
-        if (!TryComp<MiliraWingAnimationComponent>(ent, out var pose))
+        var hadPose = TryComp<MiliraWingAnimationComponent>(ent, out var pose);
+        var wasOpen = pose?.Open == true;
+        pose ??= EnsureComp<MiliraWingAnimationComponent>(ent);
+        pose.Open = open;
+
+        if (open)
         {
-            EnsureComp<MiliraWingAnimationComponent>(ent).Open = open;
+            _animations.Stop((ent.Owner, null), AnimationKey);
+            if (ent.Comp.MiliraWingPose == MiliraWingPose.Flying)
+            {
+                var sheet = _resources.GetResource<RSIResource>(OpenRsi).RSI;
+                SetLayerState(target, main, sheet, MainState, autoAnimate: true);
+                SetLayerState(target, behind, sheet, BehindState, autoAnimate: true);
+            }
+            else
+            {
+                UpdateOpenPose(ent.Comp, target, main, behind);
+            }
             return;
         }
 
-        var changedPose = pose.Open != open;
+        var changedPose = hadPose && wasOpen;
         if (!changedPose && !_animations.HasRunningAnimation(ent.Owner, AnimationKey))
             return;
 
-        pose.Open = open;
-        if (changedPose)
-            _animations.Stop((ent.Owner, null), AnimationKey);
-
-        RSI.StateId mainState = open ? "milira_wings_unfold" : "milira_wings_fold";
-        RSI.StateId behindState = open ? "milira_wings_unfold_behind" : "milira_wings_fold_behind";
-        var sheet = _resources.GetResource<RSIResource>(OpenRsi).RSI;
-        if (!sheet.TryGetState(mainState, out var transition) || !sheet.TryGetState(behindState, out _))
+        var foldSheet = _resources.GetResource<RSIResource>(OpenRsi).RSI;
+        RSI.StateId mainState = "milira_wings_fold";
+        RSI.StateId behindState = "milira_wings_fold_behind";
+        if (!foldSheet.TryGetState(mainState, out var transition) || !foldSheet.TryGetState(behindState, out _))
             return;
 
-        if (sprite.LayerData[main].State != mainState)
-            _sprite.LayerSetRsi(target, main, sheet, mainState);
-        if (sprite.LayerData[behind].State != behindState)
-            _sprite.LayerSetRsi(target, behind, sheet, behindState);
-        _sprite.LayerSetAutoAnimated(target, main, false);
-        _sprite.LayerSetAutoAnimated(target, behind, false);
+        SetLayerState(target, main, foldSheet, mainState, autoAnimate: false);
+        SetLayerState(target, behind, foldSheet, behindState, autoAnimate: false);
 
         if (!changedPose)
             return;
 
         var animation = new Animation { Length = TimeSpan.FromSeconds(transition.AnimationLength) };
-        animation.AnimationTracks.Add(CreateTrack(MainLayer(open), mainState));
-        animation.AnimationTracks.Add(CreateTrack(BehindLayer(open), behindState));
+        animation.AnimationTracks.Add(CreateTrack(MainLayer(false), mainState));
+        animation.AnimationTracks.Add(CreateTrack(BehindLayer(false), behindState));
         _animations.Play(ent.Owner, animation, AnimationKey);
+    }
+
+    public override void FrameUpdate(float frameTime)
+    {
+        var query = EntityQueryEnumerator<MiliraWingAnimationComponent, FlightComponent, SpriteComponent>();
+        while (query.MoveNext(out var uid, out var pose, out var flight, out var sprite))
+        {
+            if (!pose.Open || flight.MiliraWingPose != MiliraWingPose.Opening)
+                continue;
+
+            Entity<SpriteComponent?> target = (uid, sprite);
+            if (TryGetWingLayers(target, true, out var main, out var behind))
+                UpdateOpenPose(flight, target, main, behind);
+        }
+    }
+
+    private void UpdateOpenPose(FlightComponent flight, Entity<SpriteComponent?> target, int main, int behind)
+    {
+        var sheet = _resources.GetResource<RSIResource>(OpenRsi).RSI;
+        var progress = flight.MiliraWingPose == MiliraWingPose.Opening && flight.ActivationDelay > 0f
+            ? (float) ((_timing.CurTime - flight.MiliraWingOpeningStarted).TotalSeconds / flight.ActivationDelay)
+            : 1f;
+
+        // Freeze at the last unfolding frame while grounded. Stretch opening to
+        // the authoritative do-after so pre-opening never skips part of the animation.
+        SetUnfoldFrame(target, main, sheet, "milira_wings_unfold", progress);
+        SetUnfoldFrame(target, behind, sheet, "milira_wings_unfold_behind", progress);
+    }
+
+    private void SetUnfoldFrame(Entity<SpriteComponent?> target, int index, RSI sheet, RSI.StateId state, float progress)
+    {
+        if (!sheet.TryGetState(state, out var unfold))
+            return;
+
+        SetLayerState(target, index, sheet, state, autoAnimate: false);
+        var length = unfold.AnimationLength;
+        _sprite.LayerSetAnimationTime(target, index, Math.Clamp(progress * length, 0f, Math.Max(0f, length - 0.001f)));
+    }
+
+    private void SetLayerState(Entity<SpriteComponent?> target, int index, RSI sheet, RSI.StateId state, bool autoAnimate)
+    {
+        var layer = target.Comp!.LayerData[index];
+        if (layer.ActualRsi != sheet || layer.State != state)
+            _sprite.LayerSetRsi(target, index, sheet, state);
+        _sprite.LayerSetAutoAnimated(target, index, autoAnimate);
     }
 
     private void OnHeldVisualsUpdated(HeldVisualsUpdatedEvent args)
@@ -139,16 +205,13 @@ public sealed partial class MiliraWingAnimationSystem : EntitySystem
         if (args.Key != AnimationKey || !args.Finished || !TryComp<SpriteComponent>(ent, out var sprite))
             return;
 
-        var open = ent.Comp.Open;
         Entity<SpriteComponent?> target = (ent.Owner, sprite);
-        if (!TryGetWingLayers(target, open, out var main, out var behind))
+        if (ent.Comp.Open || !TryGetWingLayers(target, false, out var main, out var behind))
             return;
 
-        var sheet = _resources.GetResource<RSIResource>(open ? OpenRsi : FoldedRsi).RSI;
-        _sprite.LayerSetRsi(target, main, sheet, MainState);
-        _sprite.LayerSetRsi(target, behind, sheet, BehindState);
-        _sprite.LayerSetAutoAnimated(target, main, true);
-        _sprite.LayerSetAutoAnimated(target, behind, true);
+        var sheet = _resources.GetResource<RSIResource>(FoldedRsi).RSI;
+        SetLayerState(target, main, sheet, MainState, autoAnimate: true);
+        SetLayerState(target, behind, sheet, BehindState, autoAnimate: true);
     }
 
     // VisualBodySystem maps marking layers as "<marking ID>-<RSI state>".
