@@ -51,8 +51,14 @@ public sealed partial class AntagLoadProfileRuleSystem : GameRuleSystem<AntagLoa
         // </Trauma>
 
         args.Entity = Spawn(species.Prototype, args.Coords);
-        if (profile?.WithSpecies(species.ID) is { } humanoidProfile)
+        if (profile is { } sourceProfile) // Arcane-Edit: Keep the original profile for the hard species override.
         {
+            // Arcane-Start: Do not apply a different species' appearance to a forced antagonist body.
+            var humanoidProfile = sourceProfile.WithSpecies(species.ID);
+            if (ent.Comp.SpeciesHardOverride is not null && sourceProfile.Species != humanoidProfile.Species)
+                humanoidProfile = humanoidProfile.WithCharacterAppearance(
+                    HumanoidCharacterAppearance.DefaultWithSpecies(humanoidProfile.Species, humanoidProfile.Sex));
+            // Arcane-End
             _visualBody.ApplyProfileTo(args.Entity.Value, humanoidProfile);
             _humanoidProfile.ApplyProfileTo(args.Entity.Value, humanoidProfile);
         }
