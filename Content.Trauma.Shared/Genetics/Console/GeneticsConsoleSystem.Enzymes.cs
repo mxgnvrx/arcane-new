@@ -64,8 +64,10 @@ public sealed partial class GeneticsConsoleSystem
             BreakOnDamage = true,
             AttemptFrequency = AttemptFrequency.EveryTick
         };
-        SetBusy(ent.Owner, doAfterArgs); // Arcane-Edit: avoid sticking Busy true on instant DoAfter completion
-        Speak(ent, "applying-enzymes");
+        // Arcane-Edit-Start: announce application only while the action is still running
+        if (SetBusy(ent.Owner, doAfterArgs))
+            Speak(ent, "applying-enzymes");
+        // Arcane-Edit-End
     }
 
     private void OnApplyEnzymesDoAfter(Entity<GeneticsConsoleEnzymesComponent> ent, ref ApplyEnzymesDoAfterEvent args)

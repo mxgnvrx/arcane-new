@@ -87,9 +87,10 @@ public sealed partial class GeneticsConsoleSystem
             BreakOnDamage = true,
             AttemptFrequency = AttemptFrequency.EveryTick
         };
-        SetBusy(ent.AsNullable(), doAfterArgs); // Arcane-Edit: avoid sticking Busy true on instant DoAfter completion
-
-        Speak(ent, "scanning");
+        // Arcane-Edit-Start: announce scanning only while the action is still running
+        if (SetBusy(ent.AsNullable(), doAfterArgs))
+            Speak(ent, "scanning");
+        // Arcane-Edit-End
     }
 
     private void OnScanDoAfter(Entity<GeneticsScannerComponent> ent, ref ScanDoAfterEvent args)
@@ -175,12 +176,14 @@ public sealed partial class GeneticsConsoleSystem
         DirtyField(ent, nameof(GeneticsScannerComponent.Busy));
     }
 
-    private void SetBusy(Entity<GeneticsScannerComponent?> ent, DoAfterArgs args)
+    private bool SetBusy(Entity<GeneticsScannerComponent?> ent, DoAfterArgs args) // Arcane-Edit: void > return whether the action is running
     {
         // set it first incase an aghost is using it so it doesn't get stuck as true, the event handler would run before the SetBusy otherwise
         SetBusy(ent, true);
         if (!_doAfter.TryStartDoAfter(args))
             SetBusy(ent, false);
+
+        return _scannerQuery.TryComp(ent.Owner, out var scanner) && scanner.Busy; // Arcane
     }
 
     private void UpdateUI(Entity<GeneticsScannerComponent?> ent)

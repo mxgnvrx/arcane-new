@@ -15,6 +15,14 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
+using Content.Server.Cloning.Components;
+using Content.Shared.Containers.ItemSlots;
+using Content.Trauma.Client.Genetics.UI;
+using Content.Trauma.Shared.Genetics;
+using NUnit.Framework.Interfaces;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Input;
 
 namespace Content.IntegrationTests.Tests._Trauma;
 
@@ -25,6 +33,25 @@ public sealed class GeneticsConsoleTest : GameTest
     private static readonly EntProtoId Monkey = "MobMonkey";
     private static readonly EntProtoId<MutationComponent> Monkified = "MutationMonkified";
     private static readonly ProtoId<TagPrototype> InstantDoAfters = "InstantDoAfters";
+
+    [TestPrototypes]
+    private const string ConsoleWithInstantEnzymeCooldown = """
+- type: entity
+  id: TestGeneticsConsoleImmediateEnzymeCooldown
+  parent: ComputerGeneticsConsole
+  components:
+  - type: GeneticsConsoleEnzymes
+    applyDelay: 0
+""";
+
+    public override async Task DoTeardown()
+    {
+        var result = TestContext.CurrentContext.Result;
+        if (result.Outcome.Status == TestStatus.Failed)
+            TestContext.Out.WriteLine($"{result.Message}{Environment.NewLine}{result.StackTrace}");
+
+        await base.DoTeardown();
+    }
 
     [Test]
     public async Task AmberGeneticsConsolesReceivePatientsFromMappedScanners()
@@ -156,6 +183,123 @@ public sealed class GeneticsConsoleTest : GameTest
     }
 
     [Test]
+    public async Task ClientWindowUpdatesEnzymeButtonAndStatusAfterPatientAndScannerChange()
+    {
+        var map = await Pair.CreateTestMap();
+        var previous = ServerSession!.AttachedEntity;
+        EntityUid actor = default, console = default, scanner = default;
+        try
+        {
+            await Server.WaitAssertion(() =>
+            {
+                actor = SSpawnAtPosition(Monkey, map.GridCoords);
+                Server.PlayerMan.SetAttachedEntity(ServerSession, actor, out _, true);
+                console = SSpawnAtPosition("TestGeneticsConsoleImmediateEnzymeCooldown", map.GridCoords);
+                scanner = SSpawnAtPosition(Scanner, map.GridCoords);
+                var patient = SSpawnAtPosition(Monkey, map.GridCoords);
+
+                InsertEnzymeDisk(console, map.GridCoords);
+                Assert.That(Server.System<SharedDeviceLinkSystem>()
+                    .ToggleLink(null, console, scanner, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+                Server.System<ScannedGenomeSystem>().ScanGenome(patient);
+                Server.System<MedicalScannerSystem>().InsertBody(scanner, patient, null);
+            });
+            await Pair.RunTicksSync(30);
+            await Server.WaitAssertion(() => Assert.That(Server.System<SharedUserInterfaceSystem>()
+                .TryOpenUi(console, GeneticsConsoleUiKey.Key, actor), Is.True));
+            await Pair.RunTicksSync(30);
+            await Client.WaitAssertion(() => Assert.That(ApplyButton().Disabled, Is.False));
+
+            await Server.WaitPost(() => Server.System<MedicalScannerSystem>().EjectBody(scanner, null));
+            await Pair.RunTicksSync(10);
+            await Client.WaitAssertion(() => Assert.That(ApplyButton().Disabled, Is.True));
+
+            await Server.WaitPost(() => Server.System<MedicalScannerSystem>()
+                .InsertBody(scanner, SSpawnAtPosition(Monkey, map.GridCoords), null));
+            await Pair.RunTicksSync(10);
+            await Client.WaitAssertion(() => Assert.That(ApplyButton().Disabled, Is.True));
+
+            await Server.WaitPost(() => Server.System<SharedTransformSystem>().Unanchor(scanner));
+            await Pair.RunTicksSync(10);
+            await Client.WaitAssertion(() =>
+            {
+                var status = Window().FindControl<Label>("MobStatus");
+                Assert.That(status.Text, Is.EqualTo(Loc.GetString("genetics-console-no-scanner")));
+                Window().Close();
+            });
+        }
+        finally
+        {
+            await Server.WaitPost(() => Server.PlayerMan.SetAttachedEntity(ServerSession, previous));
+        }
+
+        GeneticsConsoleWindow Window() => Client.ResolveDependency<IUserInterfaceManager>().WindowRoot.Children
+            .OfType<GeneticsConsoleWindow>().Single(window => window.IsOpen);
+
+        Button ApplyButton() => Window().FindControl<GeneticEnzymes>("Enzymes").FindControl<Button>("ApplyButton");
+    }
+
+    [Test]
+    public async Task SequenceSelectionFollowsTheMutationAndCanBeToggledOff()
+    {
+        var first = new SequenceState("A", "A", 10, MutationRarity.Common, null);
+        var second = new SequenceState("C", "C", 20, MutationRarity.Common, null);
+        var third = new SequenceState("G", "G", 30, MutationRarity.Common, null);
+        SequenceButtons sequences = null!;
+        Button selected = null!;
+
+        await Client.WaitAssertion(() =>
+        {
+            sequences = new SequenceButtons();
+            sequences.SetStates([first, second]);
+            sequences.UpdateSequences();
+            selected = ButtonAt(1);
+        });
+        await Click(selected);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(sequences.Index, Is.EqualTo(1U));
+            sequences.SetStates([second, first]);
+            sequences.UpdateSequences();
+            Assert.That(sequences.Index, Is.EqualTo(0U));
+            selected = ButtonAt(0);
+            Assert.That(selected.Pressed, Is.True);
+        });
+
+        await Click(selected);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(sequences.Index, Is.Null);
+            Assert.That(selected.Pressed, Is.False);
+        });
+
+        await Click(selected);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(sequences.Index, Is.EqualTo(0U));
+            sequences.SetStates([third, first]);
+            sequences.UpdateSequences();
+            Assert.That(sequences.Index, Is.Null);
+            Assert.That(ButtonAt(0).Pressed, Is.False);
+        });
+
+        Button ButtonAt(int index)
+        {
+            var button = sequences.FindControl<GridContainer>("Buttons").Children.OfType<Button>().ElementAt(index);
+            button.Mode = BaseButton.ActionMode.Press;
+            return button;
+        }
+
+        async Task Click(Button button)
+        {
+            await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(
+                EngineKeyFunctions.UIClick, BoundKeyState.Down, default, default, default, default));
+            await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(
+                EngineKeyFunctions.UIClick, BoundKeyState.Up, default, default, default, default));
+        }
+    }
+
+    [Test]
     public async Task ScannerDisconnectUnanchorAndRelinkSyncOccupant()
     {
         var map = await Pair.CreateTestMap();
@@ -219,7 +363,37 @@ public sealed class GeneticsConsoleTest : GameTest
     }
 
     [Test]
-    public async Task InstantScanDoesNotStickConsoleBusyAndPublishesSequences()
+    public async Task ReassigningOccupiedScannerBetweenGeneticsAndCloningClearsPreviousConsole()
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var link = Server.System<SharedDeviceLinkSystem>();
+            var scanner = Server.System<MedicalScannerSystem>();
+            var genetics = Server.System<GeneticsConsoleSystem>();
+            var console = SSpawnAtPosition(Console, map.GridCoords);
+            var cloningConsole = SSpawnAtPosition("ComputerCloningConsole", map.GridCoords);
+            var scannerUid = SSpawnAtPosition(Scanner, map.GridCoords);
+            var patient = SSpawnAtPosition(Monkey, map.GridCoords);
+            var cloning = SEntMan.GetComponent<CloningConsoleComponent>(cloningConsole);
+
+            Assert.That(link.ToggleLink(null, console, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            scanner.InsertBody(scannerUid, patient, null);
+            Assert.That(genetics.GetScannedMob(console), Is.EqualTo(patient));
+
+            Assert.That(link.ToggleLink(null, cloningConsole, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(genetics.GetScannedMob(console), Is.Null);
+            Assert.That(cloning.GeneticScanner, Is.EqualTo(scannerUid));
+
+            Assert.That(link.ToggleLink(null, console, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(link.ToggleLink(null, console, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(genetics.GetScannedMob(console), Is.EqualTo(patient));
+            Assert.That(cloning.GeneticScanner, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task InstantScanAndEnzymeApplicationClearBusy()
     {
         var map = await Pair.CreateTestMap();
         var console = EntityUid.Invalid;
@@ -232,13 +406,14 @@ public sealed class GeneticsConsoleTest : GameTest
             var scanner = Server.System<MedicalScannerSystem>();
             var power = Server.System<SharedPowerReceiverSystem>();
 
-            console = SSpawnAtPosition(Console, map.GridCoords);
+            console = SSpawnAtPosition("TestGeneticsConsoleImmediateEnzymeCooldown", map.GridCoords);
             scannerUid = SSpawnAtPosition(Scanner, map.GridCoords);
             user = SSpawnAtPosition(Monkey, map.GridCoords);
             patient = SSpawnAtPosition(Monkey, map.GridCoords);
 
             power.SetNeedsPower(console, false);
             Assert.That(Server.System<TagSystem>().AddTag(user, InstantDoAfters), Is.True);
+            InsertEnzymeDisk(console, map.GridCoords);
             Assert.That(link.ToggleLink(null, console, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
             scanner.InsertBody(scannerUid, patient, null);
         });
@@ -264,7 +439,28 @@ public sealed class GeneticsConsoleTest : GameTest
             Assert.That(ui.TryGetUiState<GeneticsConsoleState>(console, GeneticsConsoleUiKey.Key, out var state), Is.True);
             var number = mutations.GetRoundData(Monkified)!.Number;
             Assert.That(state!.Sequences.Select(s => s.Number), Does.Contain(number));
+
+            SEntMan.EventBus.RaiseLocalEvent(console, new GeneticsConsoleApplyEnzymesMessage
+            {
+                Actor = user,
+                UiKey = GeneticsConsoleUiKey.Key
+            });
+
+            Assert.That(scannerComp.Busy, Is.False);
+            // Lab monkeys retain their specimen suffix when their name changes.
+            Assert.That(SEntMan.GetComponent<MetaDataComponent>(patient).EntityName, Does.StartWith("Donor"));
         });
+    }
+
+    private void InsertEnzymeDisk(EntityUid console, EntityCoordinates coordinates)
+    {
+        var disk = SSpawnAtPosition("GeneticsDisk", coordinates);
+        var slots = Server.System<ItemSlotsSystem>();
+        Assert.That(slots.TryGetSlot(console, "genetics_disk", out var slot), Is.True);
+        Assert.That(slots.TryInsert(console, slot!, disk, null), Is.True);
+        Server.System<GeneticsDiskSystem>().SetEnzymes(
+            (disk, SEntMan.GetComponent<GeneticsDiskComponent>(disk)),
+            new UniqueEnzymes("Donor", null, null, null, null, null));
     }
 }
 // Arcane-End

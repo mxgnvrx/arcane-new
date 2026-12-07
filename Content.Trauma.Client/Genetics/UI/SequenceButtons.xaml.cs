@@ -24,24 +24,25 @@ public sealed partial class SequenceButtons : ScrollContainer
 
         OnSelected += sel =>
         {
+            // Arcane-Edit-Start: toggle the selection before updating the highlighted button
+            _selected = _selected == sel ? null : sel;
             for (int i = 0; i < _buttons.Count; i++)
             {
                 var index = (uint) i;
-                _buttons[i].Pressed = sel == index;
+                _buttons[i].Pressed = _selected == index;
             }
-            _selected = _selected == sel
-                ? null
-                : sel;
+            // Arcane-Edit-End
         };
     }
 
     public void SetStates(List<SequenceState> states)
     {
+        var selectedNumber = Sequence?.Number; // Arcane
         _sequences = states;
-        // Arcane-Start
-        if (_selected >= states.Count)
-            _selected = null;
-        // Arcane-End
+        // Arcane-Edit-Start: an index can refer to a different sequence after removal or replacement
+        var selectedIndex = selectedNumber is {} number ? states.FindIndex(state => state.Number == number) : -1;
+        _selected = selectedIndex >= 0 ? (uint) selectedIndex : null;
+        // Arcane-Edit-End
     }
 
     public void UpdateSequences()

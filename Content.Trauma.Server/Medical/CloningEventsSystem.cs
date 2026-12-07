@@ -126,11 +126,18 @@ public sealed partial class CloningEventsSystem : EntitySystem
 
     private void OnScannerConnected(Entity<CloningConsoleComponent> ent, ref ScannerConnectedEvent args)
     {
+        ent.Comp.GeneticScanner = args.Scanner; // Arcane
         _cloningConsole.RecheckConnections(ent, ent.Comp.CloningPod, args.Scanner, ent);
     }
 
     private void OnScannerDisconnected(Entity<CloningConsoleComponent> ent, ref ScannerDisconnectedEvent args)
     {
+        // Arcane-Start
+        if (ent.Comp.GeneticScanner != args.Scanner)
+            return;
+
+        ent.Comp.GeneticScanner = null;
+        // Arcane-End
         _cloningConsole.UpdateUserInterface(ent, ent);
     }
 }
