@@ -145,6 +145,7 @@ public sealed partial class GeneticsConsoleWindow : FancyWindow
         if (scanned != _scanned)
         {
             _scanned = scanned;
+            UpdateScrambleDisabled(); // Arcane
             Sequencer.UpdateScanButton();
             Combiner.UpdateScanButton();
             Enzymes.UpdateScanned(scanned);
@@ -183,6 +184,14 @@ public sealed partial class GeneticsConsoleWindow : FancyWindow
 
     private void UpdateMob(EntityUid? uid)
     {
+        // Arcane-Start
+        if (uid == null)
+        {
+            _scanned = false;
+            _damage = null;
+            _instability = 0;
+        }
+        // Arcane-End
         MobView.SetEntity(uid);
         UpdateScrambleDisabled();
         Sequencer.SetMob(uid);

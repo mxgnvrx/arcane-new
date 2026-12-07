@@ -149,6 +149,11 @@ namespace Content.Server.Medical
             if (args.Port != MedicalScannerComponent.ScannerPort)
                 return;
 
+            // Arcane-Start
+            if (args.RemovedPortUid is { } source && component.ConnectedConsole != source)
+                return;
+            // Arcane-End
+
             if (component.ConnectedConsole is {} console)
             {
                 var ev = new ScannerDisconnectedEvent(uid);
@@ -168,6 +173,13 @@ namespace Content.Server.Medical
             {
                 var ev = new ScannerConnectedEvent(uid);
                 RaiseLocalEvent(console, ref ev);
+                // Arcane-Start
+                if (component.BodyContainer.ContainedEntity is { } subject)
+                {
+                    var inserted = new ScannerInsertedEvent(uid, subject);
+                    RaiseLocalEvent(console, ref inserted);
+                }
+                // Arcane-End
             }
             else
             {

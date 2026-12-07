@@ -2,7 +2,10 @@
 using System.Linq;
 using Content.IntegrationTests.Fixtures;
 using Content.Server.Medical;
+using Content.Server.Medical.Components;
 using Content.Shared.DeviceLinking;
+using Content.Shared.Power.EntitySystems;
+using Content.Shared.Tag;
 using Content.Shared.UserInterface;
 using Content.Trauma.Shared.Genetics.Console;
 using Content.Trauma.Shared.Genetics.Mutations;
@@ -21,6 +24,7 @@ public sealed class GeneticsConsoleTest : GameTest
     private static readonly EntProtoId Scanner = "MedicalScanner";
     private static readonly EntProtoId Monkey = "MobMonkey";
     private static readonly EntProtoId<MutationComponent> Monkified = "MutationMonkified";
+    private static readonly ProtoId<TagPrototype> InstantDoAfters = "InstantDoAfters";
 
     [Test]
     public async Task AmberGeneticsConsolesReceivePatientsFromMappedScanners()
@@ -31,6 +35,7 @@ public sealed class GeneticsConsoleTest : GameTest
             var maps = Server.System<SharedMapSystem>();
             var scanner = Server.System<MedicalScannerSystem>();
             var genetics = Server.System<GeneticsConsoleSystem>();
+            var xform = Server.System<SharedTransformSystem>();
             var options = DeserializationOptions.Default with { InitializeMaps = true };
             Assert.That(loader.TryLoadMap(new ResPath("/Maps/_Trauma/amber.yml"), out var loaded, out _, options), Is.True);
             var mapId = loaded!.Value.Comp.MapId;
@@ -44,6 +49,14 @@ public sealed class GeneticsConsoleTest : GameTest
                         continue;
 
                     count++;
+                    Assert.That(SEntMan.GetComponent<MedicalScannerComponent>(scannerUid).ConnectedConsole, Is.EqualTo(console));
+
+                    // Pre-insertion unanchor/re-anchor must notify the console because the mapped link is restored at startup.
+                    Assert.That(xform.Unanchor(scannerUid), Is.False);
+                    Assert.That(component.Scanner, Is.Null);
+                    Assert.That(xform.AnchorEntity(scannerUid), Is.True);
+                    Assert.That(component.Scanner, Is.EqualTo(scannerUid));
+
                     var patient = SSpawnAtPosition(Monkey, transform.Coordinates);
                     scanner.InsertBody(scannerUid, patient, null);
                     Assert.That(genetics.GetScannedMob(console), Is.EqualTo(patient));
@@ -140,6 +153,118 @@ public sealed class GeneticsConsoleTest : GameTest
         {
             await Server.WaitPost(() => Server.PlayerMan.SetAttachedEntity(ServerSession!, previous));
         }
+    }
+
+    [Test]
+    public async Task ScannerDisconnectUnanchorAndRelinkSyncOccupant()
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var link = Server.System<SharedDeviceLinkSystem>();
+            var scanner = Server.System<MedicalScannerSystem>();
+            var genetics = Server.System<GeneticsConsoleSystem>();
+            var genome = Server.System<ScannedGenomeSystem>();
+            var mutations = Server.System<MutationSystem>();
+            var ui = Server.System<SharedUserInterfaceSystem>();
+            var xform = Server.System<SharedTransformSystem>();
+
+            var consoleA = SSpawnAtPosition(Console, map.GridCoords);
+            var consoleB = SSpawnAtPosition(Console, map.GridCoords);
+            var scannerUid = SSpawnAtPosition(Scanner, map.GridCoords);
+            var emptyScanner = SSpawnAtPosition(Scanner, map.GridCoords);
+            var patient = SSpawnAtPosition(Monkey, map.GridCoords);
+            genome.ScanGenome(patient);
+            var number = mutations.GetRoundData(Monkified)!.Number;
+
+            // Linking an already-occupied scanner syncs its occupant and sequences immediately.
+            scanner.InsertBody(scannerUid, patient, null);
+            Assert.That(link.ToggleLink(null, consoleA, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(genetics.GetScannedMob(consoleA), Is.EqualTo(patient));
+            Assert.That(ui.TryGetUiState<GeneticsConsoleState>(consoleA, GeneticsConsoleUiKey.Key, out var state), Is.True);
+            Assert.That(state!.Sequences.Select(s => s.Number), Does.Contain(number));
+
+            // Unanchoring clears Scanner, ScannedMob, and UI sequences; re-anchoring restores them.
+            Assert.That(xform.Unanchor(scannerUid), Is.False);
+            Assert.That(SEntMan.GetComponent<GeneticsScannerComponent>(consoleA).Scanner, Is.Null);
+            Assert.That(genetics.GetScannedMob(consoleA), Is.Null);
+            Assert.That(ui.TryGetUiState<GeneticsConsoleState>(consoleA, GeneticsConsoleUiKey.Key, out var unanchoredState), Is.True);
+            Assert.That(unanchoredState!.Sequences, Is.Empty);
+
+            Assert.That(xform.AnchorEntity(scannerUid), Is.True);
+            Assert.That(SEntMan.GetComponent<GeneticsScannerComponent>(consoleA).Scanner, Is.EqualTo(scannerUid));
+            Assert.That(genetics.GetScannedMob(consoleA), Is.EqualTo(patient));
+            Assert.That(ui.TryGetUiState<GeneticsConsoleState>(consoleA, GeneticsConsoleUiKey.Key, out var reanchoredState), Is.True);
+            Assert.That(reanchoredState!.Sequences.Select(s => s.Number), Does.Contain(number));
+
+            // Relinking the scanner to consoleB disconnects consoleA and syncs consoleB;
+            // later unlinking consoleA's stale device link must not disconnect consoleB.
+            Assert.That(link.ToggleLink(null, consoleB, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(SEntMan.GetComponent<GeneticsScannerComponent>(consoleA).Scanner, Is.Null);
+            Assert.That(genetics.GetScannedMob(consoleA), Is.Null);
+            Assert.That(SEntMan.GetComponent<GeneticsScannerComponent>(consoleB).Scanner, Is.EqualTo(scannerUid));
+            Assert.That(genetics.GetScannedMob(consoleB), Is.EqualTo(patient));
+
+            Assert.That(link.ToggleLink(null, consoleA, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(SEntMan.GetComponent<GeneticsScannerComponent>(consoleB).Scanner, Is.EqualTo(scannerUid));
+            Assert.That(genetics.GetScannedMob(consoleB), Is.EqualTo(patient));
+
+            // Unlinking an occupied scanner clears ScannedMob so linking an empty scanner does not leak the old occupant.
+            Assert.That(link.ToggleLink(null, consoleB, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(genetics.GetScannedMob(consoleB), Is.Null);
+            scanner.EjectBody(scannerUid, null);
+            Assert.That(link.ToggleLink(null, consoleB, emptyScanner, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            Assert.That(genetics.GetScannedMob(consoleB), Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task InstantScanDoesNotStickConsoleBusyAndPublishesSequences()
+    {
+        var map = await Pair.CreateTestMap();
+        var console = EntityUid.Invalid;
+        var scannerUid = EntityUid.Invalid;
+        var user = EntityUid.Invalid;
+        var patient = EntityUid.Invalid;
+        await Server.WaitAssertion(() =>
+        {
+            var link = Server.System<SharedDeviceLinkSystem>();
+            var scanner = Server.System<MedicalScannerSystem>();
+            var power = Server.System<SharedPowerReceiverSystem>();
+
+            console = SSpawnAtPosition(Console, map.GridCoords);
+            scannerUid = SSpawnAtPosition(Scanner, map.GridCoords);
+            user = SSpawnAtPosition(Monkey, map.GridCoords);
+            patient = SSpawnAtPosition(Monkey, map.GridCoords);
+
+            power.SetNeedsPower(console, false);
+            Assert.That(Server.System<TagSystem>().AddTag(user, InstantDoAfters), Is.True);
+            Assert.That(link.ToggleLink(null, console, scannerUid, "MedicalScannerSender", "MedicalScannerReceiver"), Is.True);
+            scanner.InsertBody(scannerUid, patient, null);
+        });
+        await Pair.RunTicksSync(1);
+        await Server.WaitAssertion(() =>
+        {
+            var power = Server.System<SharedPowerReceiverSystem>();
+            var genome = Server.System<ScannedGenomeSystem>();
+            var mutations = Server.System<MutationSystem>();
+            var ui = Server.System<SharedUserInterfaceSystem>();
+            var scannerComp = SEntMan.GetComponent<GeneticsScannerComponent>(console);
+
+            Assert.That(power.IsPowered(console), Is.True);
+
+            SEntMan.EventBus.RaiseLocalEvent(console, new GeneticsConsoleScanMessage
+            {
+                Actor = user,
+                UiKey = GeneticsConsoleUiKey.Key
+            });
+
+            Assert.That(genome.IsScanned(patient), Is.True);
+            Assert.That(scannerComp.Busy, Is.False);
+            Assert.That(ui.TryGetUiState<GeneticsConsoleState>(console, GeneticsConsoleUiKey.Key, out var state), Is.True);
+            var number = mutations.GetRoundData(Monkified)!.Number;
+            Assert.That(state!.Sequences.Select(s => s.Number), Does.Contain(number));
+        });
     }
 }
 // Arcane-End

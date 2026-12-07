@@ -38,16 +38,31 @@ public sealed partial class GeneticsConsoleSystem
 
     private void OnScannerDisconnected(Entity<GeneticsScannerComponent> ent, ref ScannerDisconnectedEvent args)
     {
+        // Arcane-Start
+        if (ent.Comp.Scanner != args.Scanner)
+            return;
+        // Arcane-End
+
         SetScanner(ent.AsNullable(), null);
     }
 
     private void OnScannerInserted(Entity<GeneticsScannerComponent> ent, ref ScannerInsertedEvent args)
     {
+        // Arcane-Start
+        if (ent.Comp.Scanner != args.Scanner)
+            return;
+        // Arcane-End
+
         SetScannedMob(ent.AsNullable(), args.Target);
     }
 
     private void OnScannerEjected(Entity<GeneticsScannerComponent> ent, ref ScannerEjectedEvent args)
     {
+        // Arcane-Start
+        if (ent.Comp.Scanner != args.Scanner || ent.Comp.ScannedMob != args.Target)
+            return;
+        // Arcane-End
+
         SetScannedMob(ent.AsNullable(), null);
     }
 
@@ -72,7 +87,7 @@ public sealed partial class GeneticsConsoleSystem
             BreakOnDamage = true,
             AttemptFrequency = AttemptFrequency.EveryTick
         };
-        SetBusy(ent.AsNullable(), _doAfter.TryStartDoAfter(doAfterArgs));
+        SetBusy(ent.AsNullable(), doAfterArgs); // Arcane-Edit: avoid sticking Busy true on instant DoAfter completion
 
         Speak(ent, "scanning");
     }
@@ -131,7 +146,12 @@ public sealed partial class GeneticsConsoleSystem
 
         ent.Comp.Scanner = scanner;
         DirtyField(ent, nameof(GeneticsScannerComponent.Scanner));
-        UpdateUI(ent);
+        // Arcane-Edit-Start
+        if (ent.Comp.ScannedMob != null)
+            SetScannedMob(ent, null);
+        else
+            UpdateUI(ent);
+        // Arcane-Edit-End
     }
 
     private void SetScannedMob(Entity<GeneticsScannerComponent?> ent, EntityUid? mob)
@@ -184,6 +204,7 @@ public sealed partial class GeneticsConsoleSystem
 
     public bool CanKeepWorkingOn(Entity<GeneticsScannerComponent?> ent, EntityUid mob)
         => _scannerQuery.Resolve(ent, ref ent.Comp) &&
+            ent.Comp.Scanner != null && // Arcane
             ent.Comp.ScannedMob == mob && // no bait n switch
             _mutation.CanMutate(mob) &&
             _power.IsPowered(ent.Owner);

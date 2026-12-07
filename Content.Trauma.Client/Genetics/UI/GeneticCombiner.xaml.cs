@@ -49,6 +49,7 @@ public sealed partial class GeneticCombiner : BoxContainer
         SequenceButtons.SetStates(states);
         Scanner.SetSequences(states.Count);
         SequenceButtons.UpdateSequences();
+        UpdateSequence(); // Arcane
     }
 
     public void UpdateScanButton()

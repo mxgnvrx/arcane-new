@@ -64,7 +64,7 @@ public sealed partial class GeneticsConsoleSystem
             BreakOnDamage = true,
             AttemptFrequency = AttemptFrequency.EveryTick
         };
-        SetBusy(ent.Owner, _doAfter.TryStartDoAfter(doAfterArgs));
+        SetBusy(ent.Owner, doAfterArgs); // Arcane-Edit: avoid sticking Busy true on instant DoAfter completion
         Speak(ent, "applying-enzymes");
     }
 

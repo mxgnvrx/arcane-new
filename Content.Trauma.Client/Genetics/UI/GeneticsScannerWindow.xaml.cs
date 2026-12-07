@@ -74,6 +74,17 @@ public sealed partial class GeneticsScannerWindow : FancyWindow
             UpdateMob(_mob = comp.ScannedMob);
         if (comp.Busy != _busy)
             Sequencer.SetBusy(_busy = comp.Busy);
+        // Arcane-Start
+        if (_mob is not {} uid)
+            return;
+
+        var scanned = _genome.IsScanned(uid);
+        if (scanned != _scanned)
+        {
+            _scanned = scanned;
+            Sequencer.UpdateScanButton();
+        }
+        // Arcane-End
     }
 
     private void UpdatePrint(GeneticsPrintoutComponent comp)
@@ -84,14 +95,9 @@ public sealed partial class GeneticsScannerWindow : FancyWindow
     private void UpdateMob(EntityUid? mob)
     {
         Sequencer.SetMob(mob);
-        if (mob is not {} uid)
-            return;
-
-        var scanned = _genome.IsScanned(uid);
-        if (scanned != _scanned)
-        {
-            _scanned = scanned;
-            Sequencer.UpdateScanButton();
-        }
+        // Arcane-Edit-Start: move scanned polling into Update so scanning updates without mob change
+        if (mob == null)
+            _scanned = false;
+        // Arcane-Edit-End
     }
 }

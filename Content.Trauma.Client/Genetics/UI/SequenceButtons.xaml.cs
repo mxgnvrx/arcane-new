@@ -38,6 +38,10 @@ public sealed partial class SequenceButtons : ScrollContainer
     public void SetStates(List<SequenceState> states)
     {
         _sequences = states;
+        // Arcane-Start
+        if (_selected >= states.Count)
+            _selected = null;
+        // Arcane-End
     }
 
     public void UpdateSequences()
