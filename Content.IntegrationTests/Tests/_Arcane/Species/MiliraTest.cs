@@ -1,19 +1,26 @@
 using System.Linq;
 using Content.Arcane.Shared.Flight;
+using Content.Arcane.Shared.Sprinting;
 using Content.Client.Actions;
 using Content.Client.Inventory;
 using Content.IntegrationTests.Tests.Interaction;
 using Content.Shared.Actions;
 using Content.Shared.Body;
+using Content.Shared.Body.Systems;
+using Content.Shared.Chemistry.Components;
+using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Damage.Components;
 using Content.Shared.Damage.Systems;
+using Content.Shared.Gravity;
 using Content.Shared.Hands.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Humanoid;
 using Content.Shared.Humanoid.Markings;
+using Content.Shared.Inventory;
 using Content.Shared.Light.Components;
 using Content.Shared.StatusEffectNew;
 using Robust.Client.GameObjects;
+using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._Arcane.Species;
 
@@ -319,11 +326,157 @@ public sealed class MiliraTest : InteractionTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains["flight"].DrainRate,
-                Is.EqualTo(8.5f * 1.15f * 0.85f).Within(0.0001f));
+                Is.EqualTo(8.5f * 1.15f).Within(0.0001f));
             Assert.That(SEntMan.System<StatusEffectsSystem>().TryRemoveStatusEffect(SPlayer, "StatusEffectCocaineStamina"), Is.True);
         });
         await RunTicks(3);
         await Server.WaitAssertion(() => Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains["flight"].DrainRate, Is.EqualTo(8.5f)));
+    }
+
+    [Test]
+    public async Task GroundedMiliraRemainsWeightlessWithoutGravity()
+    {
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.False);
+            Assert.That(SEntMan.System<SharedGravitySystem>().IsWeightless(SPlayer), Is.True);
+        });
+
+        await AddGravity();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.System<SharedGravitySystem>().IsWeightless(SPlayer), Is.False));
+
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.System<SharedGravitySystem>().IsWeightless(SPlayer), Is.True));
+
+        await TriggerFlight();
+        await AssertLanded();
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.System<SharedGravitySystem>().IsWeightless(SPlayer), Is.False));
+    }
+
+    [Test]
+    public async Task ArmorStaminaResistanceDoesNotReduceFlightDrain()
+    {
+        await PlaceInHands("ClothingOuterArmorBasic", enableToggleable: false);
+        await UseInHand();
+        await RunUntilSynced();
+
+        await Server.WaitAssertion(() =>
+        {
+            var inv = SEntMan.System<InventorySystem>();
+            Assert.That(inv.TryGetSlotEntity(SPlayer, "outerClothing", out _), Is.True);
+        });
+
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await RunSeconds(2f);
+
+        await Server.WaitAssertion(() =>
+        {
+            var stamina = SComp<StaminaComponent>(SPlayer);
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True);
+            // 8.5/s * 2s = 17; if 0.5x armor StaminaResistance leaked in, damage would be ~8.5.
+            Assert.That(stamina.StaminaDamage, Is.GreaterThan(15f));
+        });
+
+        await TriggerFlight();
+        await AssertLanded();
+    }
+
+    private static readonly ProtoId<ReagentPrototype> StimulantsReagent = "Stimulants";
+    private static readonly ProtoId<ReagentPrototype> AranespReagent = "Aranesp";
+
+    [Test]
+    public async Task StimulantsCannotSustainInfiniteFlight()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            var bloodstream = SEntMan.System<BloodstreamSystem>();
+            var solution = new Solution();
+            solution.AddReagent(StimulantsReagent, 15);
+            solution.AddReagent(AranespReagent, 15);
+            Assert.That(bloodstream.TryAddToBloodstream(SPlayer, solution), Is.True);
+        });
+
+        await TriggerFlight();
+        await AwaitDoAfters();
+        await RunSeconds(4f);
+
+        var midFlightStamina = 0f;
+        await Server.WaitAssertion(() =>
+        {
+            var stamina = SComp<StaminaComponent>(SPlayer);
+            midFlightStamina = stamina.StaminaDamage;
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True);
+            Assert.That(midFlightStamina, Is.GreaterThan(20f));
+        });
+
+        await RunSeconds(24f);
+        await RunUntilSynced();
+
+        await Server.WaitAssertion(() =>
+        {
+            var flight = SComp<FlightComponent>(SPlayer);
+            Assert.That(flight.On, Is.False);
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains.ContainsKey("flight"), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task ForcedLandingFoldsPreOpenedWings()
+    {
+        await TriggerGroundWings();
+        await AwaitDoAfters();
+        await AssertClientGroundWings();
+
+        await TriggerFlight();
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+        {
+            var stamina = SComp<StaminaComponent>(SPlayer);
+            SEntMan.System<SharedStaminaSystem>().TakeStaminaDamage(SPlayer, stamina.CritThreshold - 0.01f);
+        });
+        await RunSeconds(0.5f);
+        await RunUntilSynced();
+        await AssertLanded();
+    }
+
+    [Test]
+    public async Task MiliraUsesArcanaSprintStatsAndTakeoffStopsSprint()
+    {
+        await AddGravity();
+        await TriggerGroundWings();
+        await AwaitDoAfters();
+        await AssertClientGroundWings();
+
+        await Server.WaitAssertion(() =>
+        {
+            var sprinter = SComp<SprinterComponent>(SPlayer);
+            Assert.That(sprinter.StaminaDrainRate, Is.EqualTo(13f));
+            Assert.That(sprinter.SprintSpeedMultiplier, Is.EqualTo(1.63f));
+            SEntMan.System<SharedSprintingSystem>().ToggleSprint(SPlayer, sprinter, true);
+            Assert.That(sprinter.IsSprinting, Is.True);
+        });
+
+        await TriggerFlight();
+        await RunUntilSynced();
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<FlightComponent>(SPlayer).On, Is.True);
+            Assert.That(SComp<SprinterComponent>(SPlayer).IsSprinting, Is.False);
+            Assert.That(SComp<StaminaComponent>(SPlayer).ActiveDrains.ContainsKey("sprint"), Is.False);
+        });
+
+        await TriggerFlight();
+        await TriggerGroundWings();
+        await AssertLanded();
     }
 
     [TestCase(Sex.Male, "torso_m", "head_m")]

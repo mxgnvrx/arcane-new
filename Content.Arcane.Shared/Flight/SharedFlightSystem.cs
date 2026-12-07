@@ -10,8 +10,10 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using Content.Arcane.Shared.Sprinting;
 using Content.Shared.Actions;
 using Content.Shared.Bed.Sleep;
+using Content.Shared.Buckle.Components;
 using Content.Shared.Climbing.Events;
 using Content.Shared.Cuffs.Components;
 using Content.Shared.Damage;
@@ -24,6 +26,8 @@ using Content.Shared.Hands.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction.Components;
 using Content.Shared.Inventory.VirtualItem;
+using Content.Shared.Mech.Components;
+using Content.Shared.Mech.EntitySystems;
 using Content.Shared.Mobs;
 using Content.Shared.Movement.Systems;
 using Content.Shared.Popups;
@@ -54,6 +58,7 @@ public abstract partial class SharedFlightSystem : EntitySystem
     [Dependency] private INetManager _net = default!;
     [Dependency] private StatusEffectsSystem _statusEffects = default!;
     [Dependency] private SharedStaminaSystem _stamina = default!;
+    [Dependency] private SharedSprintingSystem _sprinting = default!;
 
     public override void Update(float frameTime)
     {
@@ -64,6 +69,12 @@ public abstract partial class SharedFlightSystem : EntitySystem
         {
             if (!component.On)
                 continue;
+
+            if (TryComp<StaminaComponent>(uid, out var stamina) && stamina.Critical)
+            {
+                ToggleActive(uid, false, component, gracefulStop: false);
+                continue;
+            }
 
             if (component.StaminaDrainRate > 0f)
             {
@@ -122,12 +133,18 @@ public abstract partial class SharedFlightSystem : EntitySystem
 
         component.On = active;
         component.TimeUntilFlap = 0f;
+        if (active && TryComp<SprinterComponent>(uid, out var sprinter) && sprinter.IsSprinting)
+            _sprinting.ToggleSprint(uid, sprinter, false);
+
         _actionsSystem.SetToggled(component.ToggleActionEntity, component.On);
         // Predict movement, but let the replicated markings drive the one-shot wing transition.
         if (_net.IsServer)
         {
             if (component.ToggleMiliraWingsAction != null)
             {
+                if (!active && !gracefulStop)
+                    SetMiliraWingsHeldOpen(component, false);
+
                 var pose = active
                     ? MiliraWingPose.Flying
                     : component.HoldMiliraWingsOpen ? MiliraWingPose.Open : MiliraWingPose.Folded;
@@ -143,7 +160,7 @@ public abstract partial class SharedFlightSystem : EntitySystem
         }
 
         if (component.StaminaDrainRate > 0f)
-            _stamina.ToggleStaminaDrain(uid, component.StaminaDrainRate, active, false, component.StaminaDrainKey, uid);
+            _stamina.ToggleStaminaDrain(uid, component.StaminaDrainRate, active, false, component.StaminaDrainKey, uid, ignoreResist: true);
 
         RaiseLocalEvent(uid, new FlightEvent(uid, component.On, component.IsAnimated));
         _gravity.RefreshWeightless(uid);
@@ -354,6 +371,26 @@ public abstract partial class SharedFlightSystem : EntitySystem
         args.Cancel();
     }
 
+    [SubscribeLocalEvent]
+    private void OnStaminaFlightAttempt(EntityUid uid, StaminaComponent component, ref FlightAttemptEvent args)
+    {
+        if (component.Critical)
+            args.Cancel();
+    }
+
+    [SubscribeLocalEvent]
+    private void OnBuckleFlightAttempt(EntityUid uid, BuckleComponent component, ref FlightAttemptEvent args)
+    {
+        if (component.BuckledTo != null)
+            args.Cancel();
+    }
+
+    [SubscribeLocalEvent]
+    private void OnMechPilotFlightAttempt(EntityUid uid, MechPilotComponent component, ref FlightAttemptEvent args)
+    {
+        args.Cancel();
+    }
+
     #endregion
 
     #region Misc.Handlers
@@ -423,13 +460,31 @@ public abstract partial class SharedFlightSystem : EntitySystem
     }
 
     [SubscribeLocalEvent]
+    private void OnBuckled(EntityUid uid, FlightComponent component, ref BuckledEvent args)
+    {
+        if (!component.On)
+            return;
+
+        ToggleActive(uid, false, component);
+    }
+
+    [SubscribeLocalEvent]
+    private void OnMechEntry(EntityUid uid, FlightComponent component, ref MechEntryEvent args)
+    {
+        if (!component.On)
+            return;
+
+        ToggleActive(uid, false, component);
+    }
+
+    [SubscribeLocalEvent]
     private void OnIsWeightless(Entity<FlightComponent> ent, ref IsWeightlessEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !ent.Comp.On)
             return;
 
         args.Handled = true;
-        args.IsWeightless = ent.Comp.On;
+        args.IsWeightless = true;
     }
 
 

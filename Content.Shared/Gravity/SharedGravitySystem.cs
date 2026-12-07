@@ -128,9 +128,15 @@ public abstract partial class SharedGravitySystem : EntitySystem
         if (newWeightless.Item1 == entity.Comp.Weightless && newWeightless.Item2 == entity.Comp.GridWeightlessStatus)
             return;
 
+        var oldWeightless = entity.Comp.Weightless; // Arcane
         entity.Comp.Weightless = newWeightless.Item1;
         entity.Comp.GridWeightlessStatus = newWeightless.Item2;
         Dirty(entity);
+
+        // Arcane-Start
+        if (oldWeightless == entity.Comp.Weightless)
+            return;
+        // Arcane-End
 
         var ev = new WeightlessnessChangedEvent(entity.Comp.Weightless);
         RaiseLocalEvent(entity, ref ev);

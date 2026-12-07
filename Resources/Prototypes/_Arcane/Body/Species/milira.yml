@@ -97,6 +97,9 @@
   - type: MovementSpeedModifier
     baseWeightlessAcceleration: 2.5
     baseWeightlessModifier: 0.75
+  - type: Sprinter
+    staminaDrainRate: 13
+    sprintSpeedMultiplier: 1.63
   - type: Bloodstream
     bloodReferenceSolution:
       reagents:
@@ -197,7 +200,7 @@
       speedModifier: 2.6
       staminaDrainRate: 8.5
       staminaRegenMultiplier: 0.25
-      staminaDrainMultiplier: 0.85
+      staminaDrainMultiplier: 1.0
 
 - type: entity
   parent: StatusEffectWingsOpen
