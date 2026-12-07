@@ -16,3 +16,16 @@
     ClothingUniformBeshmet: 2
     ClothingOuterSuitBlackCherkassa: 2
     ClothingUniformJumpskirtMimeSexy: 2
+
+- type: vendingMachineInventory
+  id: ClothesMateInventory
+  startingInventory:
+    ClothingUniformJumpskirtMiliraLayeredDress: 2
+    ClothingUniformJumpsuitMiliraLight: 2
+    ClothingUniformJumpsuitMiliraDark: 2
+
+- type: vendingMachineInventory
+  id: SecDrobeInventory
+  startingInventory:
+    ClothingOuterArmorMiliraSecShort: 2
+    ClothingOuterArmorMiliraSecLong: 2

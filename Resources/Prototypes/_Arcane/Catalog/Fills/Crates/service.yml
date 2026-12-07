@@ -24,3 +24,20 @@
           amount: 2
         - id: ClothingBeltUSSPWaistbag
           amount: 2
+
+- type: entity
+  parent: CrateGenericSteel
+  id: CrateServiceMiliraGear
+  name: milira clothing crate
+  description: Contains a collection of Milira-tailored dresses and jumpsuits with wing cutouts.
+  components:
+  - type: EntityTableContainerFill
+    containers:
+      entity_storage: !type:AllSelector
+        children:
+        - id: ClothingUniformJumpskirtMiliraLayeredDress
+          amount: 2
+        - id: ClothingUniformJumpsuitMiliraLight
+          amount: 2
+        - id: ClothingUniformJumpsuitMiliraDark
+          amount: 2

@@ -27,3 +27,16 @@
   id: CaptainBackpack
   loadouts:
   - CaptainDuffelWhite
+
+- type: loadoutGroup
+  id: PassengerJumpsuit
+  loadouts:
+  - MiliraLayeredDress
+  - MiliraLightJumpsuit
+  - MiliraDarkJumpsuit
+
+- type: loadoutGroup
+  id: SecurityOuterClothing
+  loadouts:
+  - MiliraSecArmorShort
+  - MiliraSecArmorLong

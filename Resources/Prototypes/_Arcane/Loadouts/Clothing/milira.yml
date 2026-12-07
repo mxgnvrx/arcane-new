@@ -1,0 +1,24 @@
+- type: loadout
+  id: MiliraLayeredDress
+  equipment:
+    jumpsuit: ClothingUniformJumpskirtMiliraLayeredDress
+
+- type: loadout
+  id: MiliraLightJumpsuit
+  equipment:
+    jumpsuit: ClothingUniformJumpsuitMiliraLight
+
+- type: loadout
+  id: MiliraDarkJumpsuit
+  equipment:
+    jumpsuit: ClothingUniformJumpsuitMiliraDark
+
+- type: loadout
+  id: MiliraSecArmorShort
+  equipment:
+    outerClothing: ClothingOuterArmorMiliraSecShort
+
+- type: loadout
+  id: MiliraSecArmorLong
+  equipment:
+    outerClothing: ClothingOuterArmorMiliraSecLong

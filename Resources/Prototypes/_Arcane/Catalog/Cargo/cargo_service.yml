@@ -7,3 +7,13 @@
   cost: 4000
   category: cargoproduct-category-name-service
   group: market
+
+- type: cargoProduct
+  id: ServiceMiliraGear
+  icon:
+    sprite: _Arcane/Clothing/Uniforms/Dresses/milira_layered_dress.rsi
+    state: icon
+  product: CrateServiceMiliraGear
+  cost: 3000
+  category: cargoproduct-category-name-service
+  group: market
