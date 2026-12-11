@@ -1,0 +1,62 @@
+using System.Linq;
+using Content.Client.Construction;
+using Content.Shared.Construction;
+using Content.Shared.Construction.Prototypes;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+// Temporary local-only network smoke. It does not replace checking the visible Crafting window.
+public sealed class CudgelRecipeBatchSmokeTest : GameTest
+{
+    [TestCase("AshwoodCudgelConstruction", "WeaponCudgelAshwood")]
+    [TestCase("WoodCudgelConstruction", "WeaponCudgelWood")]
+    public async Task ClientReceivesMaterialAndSlicingGuide(string recipeId, string targetPrototype)
+    {
+        ConstructionGuide? guide = null;
+        EventHandler<string>? received = null;
+        ConstructionSystem? system = null;
+
+        try
+        {
+            await Client.WaitAssertion(() =>
+            {
+                var recipe = CProtoMan.Index<ConstructionPrototype>(recipeId);
+                var construction = CEntMan.System<ConstructionSystem>();
+                system = construction;
+                Assert.That(construction.TryGetRecipePrototype(recipe.ID, out var actualTarget), Is.True);
+                Assert.That(actualTarget, Is.EqualTo(targetPrototype));
+                received = (_, receivedRecipeId) =>
+                {
+                    if (receivedRecipeId == recipeId)
+                        guide = construction.GetGuide(recipe);
+                };
+                construction.ConstructionGuideAvailable += received;
+                guide = construction.GetGuide(recipe);
+            });
+
+            await RunTicksSync(120);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(guide, Is.Not.Null, $"No construction guide response for {recipeId}");
+                var entries = guide!.Entries.Where(entry => !entry.Empty()).ToArray();
+                Assert.That(entries.Select(entry => entry.Localization.ToString()), Is.EqualTo(new[]
+                {
+                    "construction-presenter-to-craft",
+                    "construction-presenter-material-step",
+                    "construction-presenter-tool-step",
+                }));
+                Assert.That(entries[1].Arguments?.Single(arg => arg.Item1 == "amount").Item2, Is.EqualTo(6));
+                Assert.That(entries[2].Arguments?.Single(arg => arg.Item1 == "tool").Item2?.ToString(),
+                    Is.EqualTo("tool-quality-slicing-tool-name"));
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                if (system is not null && received is not null)
+                    system.ConstructionGuideAvailable -= received;
+            });
+        }
+    }
+}

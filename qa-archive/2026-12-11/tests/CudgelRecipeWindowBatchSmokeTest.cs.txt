@@ -1,0 +1,65 @@
+using System.Linq;
+using Content.Client.Construction.UI;
+using Content.Client.UserInterface.Controls;
+using Content.Client.UserInterface.Systems.MenuBar.Widgets;
+using Content.IntegrationTests.Tests.Interaction;
+using Content.Shared.Construction.Prototypes;
+using Content.Shared.Stacks;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+// Temporary local-only GUI fixture: the real HUD opens the real ConstructionMenu.
+public sealed class CudgelRecipeWindowBatchSmokeTest : InteractionTest
+{
+    protected override string PlayerPrototype => "MobHuman";
+
+    [Test]
+    public async Task SelectingCudgelsShowsStepsInConstructionMenu()
+    {
+        const string ashwoodRecipe = "AshwoodCudgelConstruction";
+        const string woodRecipe = "WoodCudgelConstruction";
+        string ashwood = string.Empty, wood = string.Empty;
+        await Server.WaitAssertion(() =>
+        {
+            // The server formats the material noun for the argument in the response message.
+            ashwood = Loc.GetString(SProtoMan.Index<StackPrototype>("AshwoodPlank").Name, ("amount", 6));
+            wood = Loc.GetString(SProtoMan.Index<StackPrototype>("WoodPlank").Name, ("amount", 6));
+        });
+
+        await ClickWidgetControl<GameTopMenuBar, MenuButton>(nameof(GameTopMenuBar.CraftingButton));
+        var window = GetWindow<ConstructionMenu>();
+        await Client.WaitAssertion(() =>
+        {
+            foreach (var id in new[] { ashwoodRecipe, woodRecipe })
+            {
+                Assert.That(window.ListViewRecipes.Data.OfType<ConstructionMenu.ConstructionMenuListData>()
+                    .Any(data => data.ConstructionProto.ID == id), Is.True);
+            }
+            window.TrySelectListViewButton(new ProtoId<ConstructionPrototype>(ashwoodRecipe));
+        });
+        await RunTicksSync(120);
+        await Client.WaitAssertion(() => AssertSteps(window, ashwood));
+
+        await Client.WaitAssertion(() =>
+        {
+            window.TrySelectListViewButton(new ProtoId<ConstructionPrototype>(woodRecipe));
+            window.TrySelectListViewButton(new ProtoId<ConstructionPrototype>(ashwoodRecipe));
+        });
+        await RunTicksSync(120);
+        await Client.WaitAssertion(() =>
+        {
+            AssertSteps(window, ashwood);
+            window.TrySelectListViewButton(new ProtoId<ConstructionPrototype>(woodRecipe));
+            AssertSteps(window, wood);
+        });
+    }
+
+    private static void AssertSteps(ConstructionMenu window, string expectedMaterial)
+    {
+        var rows = window.RecipeStepList.Select(item => item.Text).ToArray();
+        Assert.That(rows, Has.Length.EqualTo(3), "Expected heading, material and slicing rows");
+        Assert.That(rows[1], Does.Contain(expectedMaterial));
+        var expectedTool = Loc.GetString("tool-quality-slicing-tool-name");
+        Assert.That(rows[2], Does.Contain(expectedTool));
+    }
+}

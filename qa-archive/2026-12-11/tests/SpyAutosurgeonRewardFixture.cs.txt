@@ -1,0 +1,140 @@
+#nullable enable
+
+using System.Linq;
+using Content.Goobstation.Shared.Autosurgeon;
+using Content.Goobstation.Shared.MantisBlades;
+using Content.Server.Examine;
+using Content.Server.Store.Systems;
+using Content.Shared.Body;
+using Content.Shared.Buckle;
+using Content.Shared.DoAfter;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Mind;
+using Content.Shared.Roles;
+using Content.Shared.Store.Components;
+using Content.Trauma.Shared.Spy;
+using Content.Trauma.Shared.Spy.Ui;
+
+namespace Content.IntegrationTests.Tests._Goobstation;
+
+[TestFixture]
+public sealed class SpyAutosurgeonRewardFixture : GameTest
+{
+    private const string Listing = "UplinkAutosurgeonRightMantisBlade";
+    private const string Product = "AutosurgeonRightMantisBlade";
+
+    [Test]
+    public Task RewardInstallsOnce() => VerifyReward(assertExamine: false);
+
+    [Test]
+    public Task RewardExamineMatchesConsumption() => VerifyReward(assertExamine: true);
+
+    private async Task VerifyReward(bool assertExamine)
+    {
+        var map = await Pair.CreateTestMap();
+        var center = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
+        EntityUid spy = default, autosurgeon = default, originalRightArm = default;
+        EntityUid secondRightArm = default;
+        var freshText = Array.Empty<string>();
+        var usedText = Array.Empty<string>();
+        string unspent = "", spent = "";
+        var operationSeconds = 0f;
+
+        await Server.WaitAssertion(() =>
+        {
+            spy = SSpawnAtPosition("MobHuman", center);
+            var pda = SSpawnAtPosition("PassengerPDA", center);
+            var rule = SSpawnAtPosition("SpyRule", center);
+            var minds = Server.System<SharedMindSystem>();
+            var mind = minds.CreateMind(null, "Autosurgeon reward | Spy");
+            minds.TransferTo(mind, spy);
+            Server.System<SharedRoleSystem>().MindAddRole(mind, "MindRoleSpy", silent: true);
+            var spyRole = Server.System<SpyUplinkSystem>().TryGetSpyRole(spy);
+            Assert.That(spyRole, Is.Not.Null);
+            spyRole!.Value.Comp2.Rule = rule;
+
+            // Deterministically seed only bounty completion, not the reward collection or installation.
+            var store = SEntMan.GetComponent<StoreComponent>(rule);
+            Assert.That(Server.System<StoreSystem>().GetAvailableListings(rule, rule, store).Select(l => l.ID),
+                Does.Contain(Listing), "This product must be an eligible Spy store listing.");
+            spyRole.Value.Comp2.AvailableRewards.Add(Listing);
+            SEntMan.EnsureComponent<SpyUplinkComponent>(pda).OwnerMind = mind;
+            var before = SEntMan.EntityQuery<AutoSurgeonComponent>().Count();
+
+            void Collect()
+            {
+                var msg = new SpyRewardSelectedMessage(Listing, Listing) { Actor = spy };
+                SEntMan.EventBus.RaiseLocalEvent(pda, msg);
+            }
+
+            Collect();
+            Assert.That(spyRole.Value.Comp2.AvailableRewards, Does.Not.Contain(Listing));
+            Assert.That(SEntMan.EntityQuery<AutoSurgeonComponent>().Count(), Is.EqualTo(before + 1));
+            var hands = Server.System<SharedHandsSystem>();
+            autosurgeon = hands.EnumerateHeld(spy)
+                .Single(uid => SEntMan.GetComponent<MetaDataComponent>(uid).EntityPrototype?.ID == Product);
+            var state = SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon);
+            Assert.That(state.Used, Is.False, "Claiming the bounty must not consume the device.");
+            Assert.That(state.OneTimeUse, Is.True);
+            Collect();
+            Assert.That(SEntMan.EntityQuery<AutoSurgeonComponent>().Count(), Is.EqualTo(before + 1),
+                "A repeat collect request must not spawn another autosurgeon.");
+
+            freshText = Examine(autosurgeon, spy);
+            unspent = FormattedMessage.FromMarkupOrThrow(Loc.GetString("gun-cartridge-unspent")).ToString();
+            spent = FormattedMessage.FromMarkupOrThrow(Loc.GetString("gun-cartridge-spent")).ToString();
+
+            Assert.That(hands.TryDrop(spy, autosurgeon, center), Is.True);
+            originalRightArm = Server.System<BodySystem>().GetOrgan(spy, "ArmRight")!.Value;
+            Assert.That(SEntMan.HasComponent<MantisBladeArmComponent>(originalRightArm), Is.False);
+            Assert.That(Server.System<SharedBuckleSystem>().TryBuckle(spy, spy, autosurgeon), Is.True);
+            Assert.That(SEntMan.HasComponent<ActiveDoAfterComponent>(autosurgeon), Is.True,
+                "A fresh autosurgeon should start its normal buckle operation.");
+            operationSeconds = (float) state.DoAfterTime.TotalSeconds;
+        });
+
+        await RunSeconds(operationSeconds + 1f);
+        await Server.WaitAssertion(() =>
+        {
+            var body = Server.System<BodySystem>();
+            var state = SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon);
+            Assert.That(state.Used, Is.True, "The normal buckle operation should consume the device.");
+            Assert.That(body.GetOrgan(spy, "ArmRight"), Is.EqualTo(originalRightArm));
+            Assert.That(SEntMan.HasComponent<MantisBladeArmComponent>(originalRightArm), Is.True,
+                "The first operation must install its configured implant.");
+            usedText = Examine(autosurgeon, spy);
+
+            var buckle = Server.System<SharedBuckleSystem>();
+            var second = SSpawnAtPosition("MobHuman", center.Offset(new Vector2(0.4f, 0f)));
+            secondRightArm = body.GetOrgan(second, "ArmRight")!.Value;
+            Assert.That(SEntMan.HasComponent<MantisBladeArmComponent>(secondRightArm), Is.False);
+            Assert.That(buckle.TryUnbuckle(spy, second), Is.True);
+            Assert.That(buckle.TryBuckle(second, second, autosurgeon), Is.True);
+            Assert.That(SEntMan.HasComponent<ActiveDoAfterComponent>(autosurgeon), Is.False,
+                "A spent autosurgeon must not start another operation.");
+        });
+
+        await RunSeconds(0.1f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<MantisBladeArmComponent>(secondRightArm), Is.False,
+                "A spent device must not install a second implant.");
+            Assert.That(SEntMan.GetComponent<AutoSurgeonComponent>(autosurgeon).Used, Is.True);
+        });
+
+        TestContext.WriteLine($"Fresh examine: {string.Join(" | ", freshText)}");
+        TestContext.WriteLine($"Consumed examine: {string.Join(" | ", usedText)}");
+        if (assertExamine)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(freshText, Does.Contain(unspent).And.Not.Contain(spent));
+                Assert.That(usedText, Does.Contain(spent).And.Not.Contain(unspent));
+            });
+        }
+    }
+
+    private string[] Examine(EntityUid entity, EntityUid examiner) =>
+        Server.System<ExamineSystem>().GetExamineText(entity, examiner).ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}

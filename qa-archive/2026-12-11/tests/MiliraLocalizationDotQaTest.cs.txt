@@ -1,0 +1,69 @@
+using System.Globalization;
+using System.Linq;
+using Content.Arcane.Client.Lobby;
+using Content.Client.Guidebook.Controls;
+using Content.Client.Lobby.UI.ProfileEditorControls;
+using Content.Shared.Humanoid.Prototypes;
+using Content.Shared.Preferences;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Prototypes;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed class MiliraLocalizationDotQaTest : GameTest
+{
+    [TestCase("en-US", "Milira", "Roleplaying tips")]
+    [TestCase("ru-RU", "Милир", "Рекомендации к отыгрышу")]
+    public async Task SpeciesCardLoadsLocalizedMiliraAndLeavesVulpkaninUnchanged(string culture, string title, string tips)
+    {
+        await Client.WaitAssertion(() =>
+        {
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+            var oldCulture = loc.DefaultCulture!;
+            try
+            {
+                loc.SetCulture(CultureInfo.GetCultureInfo(culture));
+                CheckCard("Milira", title, tips);
+                CheckCard("Vulpkanin", "Vulpkanin");
+            }
+            finally
+            {
+                loc.SetCulture(oldCulture);
+            }
+        });
+    }
+
+    private static void CheckCard(string species, params string[] labels)
+    {
+        var profile = HumanoidCharacterProfile.DefaultWithSpecies(new ProtoId<SpeciesPrototype>(species));
+        var window = new SpeciesWindow(profile);
+        try
+        {
+            var container = window.FindControl<BoxContainer>("DetailInfoContainer");
+            var children = Descendants(container).ToArray();
+            Assert.That(children.OfType<GuidebookError>(), Is.Empty, species);
+            var titles = children.OfType<Label>().Select(x => x.Text?.Trim()).ToArray();
+            foreach (var label in labels)
+                Assert.That(titles, Does.Contain(label), species);
+            if (species == "Milira")
+                Assert.That(children.OfType<RichTextLabel>().Count(), Is.EqualTo(3), species);
+        }
+        finally
+        {
+            window.FindControl<ProfilePreviewSpriteView>("Mob").ClearPreview();
+            window.FindControl<ProfilePreviewSpriteView>("JobLoadout").ClearPreview();
+
+        }
+    }
+
+    private static IEnumerable<Control> Descendants(Control control)
+    {
+        foreach (var child in control.Children)
+        {
+            yield return child;
+            foreach (var descendant in Descendants(child))
+                yield return descendant;
+        }
+    }
+}

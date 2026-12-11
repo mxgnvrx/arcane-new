@@ -1,0 +1,101 @@
+using System.Linq;
+using Content.Client.UserInterface.Systems.Ghost.Controls.Roles;
+using Content.Server.Ghost.Roles;
+using Content.Server.Ghost.Roles.Components;
+using Content.Server.Players.PlayTimeTracking;
+using Content.Shared.CCVar;
+using Content.Shared.Localizations;
+using Content.Shared.Roles;
+using Content.Trauma.Common.CCVar;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+[TestFixture]
+public sealed class CadetReinforcementWindowProbe : GameTest
+{
+    // Local QA only: a fresh test DB/session, production beacon and production ghost-role picker.
+    public override PoolSettings PoolSettings => new() { Dirty = true, Connected = true };
+
+    [Test]
+    public async Task OriginalJobAndPickerAgreeForEligibleAndOverCapCadets()
+    {
+        await OverrideCVar(Side.Server, CCVars.GameRoleTimers, true);
+        await OverrideCVar(Side.Server, CCVars.GameRoleTimerOverride, "Trauma");
+        await OverrideCVar(Side.Server, TraumaCVars.SlowReinforcementDelay, 0f);
+        var map = await Pair.CreateTestMap();
+        var session = ServerSession!;
+        var previous = session.AttachedEntity;
+        EntityUid beacon = default;
+        var job = new ProtoId<JobPrototype>("SecurityCadet");
+        try
+        {
+            await Server.WaitPost(() =>
+            {
+                var ghost = SSpawnAtPosition("MobObserver", map.GridCoords);
+                Server.PlayerMan.SetAttachedEntity(session, ghost, out _, true);
+                beacon = SSpawnAtPosition("ReinforcementBeaconCadet", map.GridCoords);
+            });
+            await Pair.RunTicksSync(30);
+            foreach (var (spent, allowed, decrease) in new (TimeSpan, bool, TimeSpan)[]
+            {
+                (new TimeSpan(4,59,0), true, default),
+                (new TimeSpan(5,0,0), false, TimeSpan.FromMinutes(1)),
+                (new TimeSpan(327,57,0), false, new TimeSpan(322,58,0)),
+            })
+            {
+                // In-memory fixture data in a disposable pair, not saved to any real account.
+                await Server.WaitAssertion(() =>
+                {
+                    var tracking = Server.ResolveDependency<PlayTimeTrackingManager>();
+                    Assert.That(tracking.TryGetTrackerTimes(session, out var timers), Is.True);
+                    timers!["JobSecurityOfficer"] = spent;
+                    timers["Overall"] = TimeSpan.FromHours(500);
+                    tracking.QueueSendTimers(session);
+                    Assert.That(Server.System<PlayTimeTrackingSystem>().IsAllowed(session, job), Is.EqualTo(allowed));
+                    var role = SComp<GhostRoleComponent>(beacon);
+                    Assert.That(role.JobProto, Is.EqualTo(job));
+                    var entry = Server.System<GhostRoleSystem>().GetGhostRolesInfo(session).Single(e => e.Identifier == role.Identifier);
+                    Assert.That(entry.RolePrototypes.Item1, Does.Contain(job));
+                });
+                await Pair.RunTicksSync(30);
+                await Server.WaitPost(() => Server.System<GhostRoleSystem>().OpenEui(session));
+                await Pair.RunTicksSync(30);
+                await Client.WaitAssertion(() =>
+                {
+                    var window = Client.Resolve<IUserInterfaceManager>().AllRoots.SelectMany(Descendants)
+                        .OfType<GhostRolesWindow>().Single(w => w.IsOpen);
+                    var name = Loc.GetString("ghost-role-information-reinforcement-cadet-name");
+                    var heading = Descendants(window).OfType<GhostRoleInfoBox>()
+                        .Single(h => h.FindControl<Label>("Title").Text == name);
+                    var group = heading.Parent!.Children.SkipWhile(c => c != heading).Skip(1).First();
+                    var request = Descendants(group).OfType<GhostRoleEntryButtons>().Single().RequestButton;
+                    Assert.That(request.Disabled, Is.EqualTo(!allowed));
+                    if (!allowed)
+                    {
+                        var tooltip = request.TooltipSupplier!(request)!;
+                        var markup = Descendants(tooltip).OfType<RichTextLabel>().Single().GetMessage();
+                        Assert.That(markup, Does.Contain(ContentLocalizationManager.FormatPlaytime(decrease)));
+                    }
+                    window.Close();
+                });
+                await Pair.RunTicksSync(10);
+            }
+        }
+        finally
+        {
+            await Server.WaitPost(() => Server.PlayerMan.SetAttachedEntity(session, previous));
+        }
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (var child in parent.Children)
+        {
+            yield return child;
+            foreach (var node in Descendants(child))
+                yield return node;
+        }
+    }
+}

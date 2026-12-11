@@ -1,0 +1,136 @@
+// Temporary baseline/candidate fixture. Do not commit this file.
+using System.Linq;
+using Content.Server.Hands.Systems;
+using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Interaction;
+using Content.Shared.Item.ItemToggle.Components;
+using Content.Shared.Power.EntitySystems;
+using Content.Shared.PowerCell;
+using Content.Shared.PowerCell.Components;
+using Content.Trauma.Client.Language;
+using Content.Trauma.Common.Language;
+using Content.Trauma.Shared.Language.Components.Translators;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
+using Robust.Shared.Prototypes;
+using ClientLanguage = Content.Trauma.Client.Language.Systems.LanguageSystem;
+using ServerLanguage = Content.Trauma.Server.Language.LanguageSystem;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+[TestFixture]
+public sealed class TranslatorToggleRegressionTest : GameTest
+{
+    private static readonly ProtoId<LanguagePrototype> Corporate = "TauCetiBasic";
+    private static readonly ProtoId<LanguagePrototype> Tradeband = "Tradeband";
+
+    [TestCase("KarshanTranslator")]
+    [TestCase("SolCommonTranslator")]
+    public async Task HeldTranslatorShowsCorporateOnlyWhenOnAndPowered(string prototype)
+    {
+        var map = await Pair.CreateTestMap();
+        EntityUid character = default;
+        EntityUid translator = default;
+        EntityUid battery = default;
+        EntityUid? previous = null;
+        LanguageMenuWindow? menu = null;
+        var power = Server.System<PowerCellSystem>();
+        var interaction = Server.System<SharedInteractionSystem>();
+        var language = Server.System<ServerLanguage>();
+
+        try
+        {
+            await Server.WaitPost(() =>
+            {
+                previous = ServerSession!.AttachedEntity;
+                character = SSpawnAtPosition("MobDemon", map.GridCoords);
+                translator = SSpawnAtPosition(prototype, map.GridCoords);
+                language.AddLanguage(character, "SolCommon");
+                language.AddLanguage(character, Tradeband);
+                language.RemoveLanguage(character, Corporate);
+                language.SetLanguage(character, Tradeband);
+                Server.PlayerMan.SetAttachedEntity(ServerSession, character);
+                Assert.That(Server.System<HandsSystem>().TryPickupAnyHand(character, translator, animate: false), Is.True);
+                if (power.HasBattery(translator))
+                    Assert.That(power.TryEjectBatteryFromSlot(translator, out _), Is.True);
+            });
+            await Pair.RunUntilSynced();
+
+            await Client.WaitPost(() =>
+            {
+                menu = Client.ResolveDependency<IUserInterfaceManager>().CreateWindow<LanguageMenuWindow>();
+                menu.OpenCentered();
+                Assert.That(MenuHasCorporate(menu), Is.False);
+            });
+
+            // Z (not a synthetic edit to Enabled or ItemToggleComponent).
+            await Server.WaitPost(() => interaction.UseInHandInteraction(character, translator, checkUseDelay: false));
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => AssertState(false, "Z with no battery"));
+            await Client.WaitAssertion(() => Assert.That(MenuHasCorporate(menu!), Is.False));
+
+            // Normal charged-cell insertion. The powered device may now grant both languages.
+            await Server.WaitPost(() =>
+            {
+                battery = SSpawnAtPosition("PowerCellMedium", map.GridCoords);
+                Assert.That(Server.System<ItemSlotsSystem>().TryInsert(translator, "cell_slot", battery, character), Is.True);
+            });
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => AssertState(true, "after inserting fresh battery"));
+            await Client.WaitAssertion(() => Assert.That(MenuHasCorporate(menu!), Is.True));
+
+            // E (the in-world/inventory activation path) with the actual menu already open.
+            await Server.WaitPost(() => interaction.InteractionActivate(character, translator, checkUseDelay: false));
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => AssertState(false, "after E to switch off"));
+            await Client.WaitAssertion(() => Assert.That(MenuHasCorporate(menu!), Is.False));
+            await Server.WaitPost(() => interaction.InteractionActivate(character, translator, checkUseDelay: false));
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => AssertState(true, "after E to switch on"));
+            await Client.WaitAssertion(() => Assert.That(MenuHasCorporate(menu!), Is.True));
+
+            // Language request is the same API the Choose button sends.
+            await Client.WaitPost(() => Client.System<ClientLanguage>().RequestSetLanguage(Tradeband));
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => Assert.That(language.GetLanguage(character).ID, Is.EqualTo(Tradeband.Id)));
+            await Client.WaitAssertion(() => Assert.That(MenuHasCorporate(menu!), Is.True));
+            await Client.WaitPost(() => Client.System<ClientLanguage>().RequestSetLanguage(Corporate));
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => Assert.That(language.GetLanguage(character).ID, Is.EqualTo(Corporate.Id)));
+
+            await Server.WaitPost(() => Server.System<SharedBatterySystem>().SetCharge(battery, 0));
+            await Pair.RunUntilSynced();
+            await Server.WaitAssertion(() => AssertState(false, "after complete cell depletion"));
+            await Client.WaitAssertion(() => Assert.That(MenuHasCorporate(menu!), Is.False));
+        }
+        finally
+        {
+            await Client.WaitPost(() => menu?.Close());
+            await Server.WaitPost(() => Server.PlayerMan.SetAttachedEntity(ServerSession!, previous));
+        }
+
+        void AssertState(bool expected, string when)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(SComp<ItemToggleComponent>(translator).Activated, Is.EqualTo(expected), $"toggle {when}");
+                Assert.That(SComp<HandheldTranslatorComponent>(translator).Enabled, Is.EqualTo(expected), $"translator {when}");
+                Assert.That(SComp<PowerCellDrawComponent>(translator).Enabled, Is.EqualTo(expected), $"battery draw {when}");
+                Assert.That(language.CanSpeak(character, Corporate), Is.EqualTo(expected), $"corporate speech {when}");
+                Assert.That(language.GetUnderstoodLanguages(character).Contains(Corporate), Is.EqualTo(expected), $"corporate in understood list {when}");
+            });
+        }
+    }
+
+    private static bool MenuHasCorporate(LanguageMenuWindow menu)
+    {
+        var corporateName = Loc.GetString("language-TauCetiBasic-name");
+        return menu.OptionsList.Children.SelectMany(wrapper => wrapper.Children)
+            .SelectMany(container => container.Children)
+            .OfType<BoxContainer>()
+            .SelectMany(header => header.Children)
+            .OfType<Label>().Any(label => label.Text == corporateName);
+    }
+}

@@ -1,0 +1,53 @@
+using System.Globalization;
+using System.Linq;
+using Content.Client.Guidebook;
+using Content.Client.Guidebook.Controls;
+using Content.Shared.Guidebook;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+// Temporary local-only verification; do not include in the production patch.
+public sealed class SkillsGuideChipBatchSmokeTest : GameTest
+{
+    [TestCase("en-US", "MRAM-Chip (Memories of a Janitor)")]
+    [TestCase("ru-RU", "чип MRAM (навыки уборщика)")]
+    public async Task ParsesAndShowsExistingSkillChip(string culture, string caption)
+    {
+        await Client.WaitAssertion(() =>
+        {
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+            var parser = Client.ResolveDependency<DocumentParsingManager>();
+            var cultureBefore = loc.DefaultCulture!;
+            try
+            {
+                loc.SetCulture(CultureInfo.GetCultureInfo(culture));
+                using var content = new Control();
+                // Use the Guidebook prototype and production locale resolver, not a copied XML fragment.
+                var parsed = parser.TryAddMarkup(content, new ProtoId<GuideEntryPrototype>("Skills"));
+                var controls = Descendants(content).ToArray();
+                var embeds = controls.OfType<GuideEntityEmbed>().ToArray();
+                Assert.That(parsed, Is.True);
+                // The parser can return true while retaining a per-tag fallback error control.
+                Assert.That(controls.OfType<GuidebookError>(), Is.Empty);
+                Assert.That(embeds, Has.Length.EqualTo(1));
+                Assert.That(Descendants(embeds[0]).OfType<Label>().Any(label => label.Text == caption), Is.True);
+            }
+            finally
+            {
+                loc.SetCulture(cultureBefore);
+            }
+        });
+    }
+
+    private static IEnumerable<Control> Descendants(Control control)
+    {
+        foreach (var child in control.Children)
+        {
+            yield return child;
+            foreach (var descendant in Descendants(child))
+                yield return descendant;
+        }
+    }
+}

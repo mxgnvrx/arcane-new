@@ -1,0 +1,111 @@
+using System.Linq;
+using Content.Client.Store.Ui;
+using Content.IntegrationTests.Tests.Interaction;
+using Content.Shared.Actions;
+using Content.Shared.FixedPoint;
+using Content.Shared.Mind;
+using Content.Shared.Store;
+using Content.Shared.Store.Components;
+using Content.Shared.UserInterface;
+using Content.Shared.Verbs;
+using Robust.Shared.GameObjects;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public abstract class GrimoireAccessProbe : InteractionTest
+{
+    protected async Task Exercise(string bookPrototype, bool allowed, bool buyPaper)
+    {
+        EntityUid? mind = null;
+        EntityUid? otherMind = null;
+        try
+        {
+            await Server.WaitPost(() =>
+            {
+                var minds = SEntMan.System<SharedMindSystem>();
+                mind = minds.CreateMind(ServerSession!.UserId, "Grimoire QA").Owner;
+                minds.TransferTo(mind.Value, SPlayer, createGhost: false);
+            });
+
+            var net = await PlaceInHands(bookPrototype);
+            var book = ToServer(net);
+            // The context-menu path may probe ownership even if no button is selected.
+            await Server.WaitPost(() => SEntMan.System<SharedVerbSystem>()
+                .GetLocalVerbs(book, SPlayer, typeof(ActivationVerb)));
+            await UseInHand();
+            await Pair.RunTicksSync(18);
+            await Server.WaitAssertion(() =>
+            {
+                var store = SComp<StoreComponent>(book);
+                Assert.That(SUiSys.IsUiOpen(book, StoreUiKey.Key, SPlayer), Is.EqualTo(allowed));
+                Assert.That(store.AccountOwner, Is.EqualTo(allowed ? mind : null));
+                if (!allowed)
+                    Assert.That(store.Balance["WizCoin"], Is.EqualTo((FixedPoint2) 2));
+            });
+            await Client.WaitAssertion(() => Assert.That(CUiSys.TryGetOpenUi<StoreBoundUserInterface>(
+                ToClient(net), StoreUiKey.Key, out _), Is.EqualTo(allowed)));
+
+            if (bookPrototype != "BookDemonGrimoire")
+                return;
+
+            if (buyPaper)
+            {
+                await SendBui(StoreUiKey.Key, new StoreBuyListingMessage("CantripDarkPergament", net), net);
+                await Server.WaitAssertion(() =>
+                {
+                    Assert.That(SComp<StoreComponent>(book).Balance["WizCoin"], Is.EqualTo((FixedPoint2) 1));
+                    var actions = SEntMan.System<SharedActionsSystem>();
+                    var learned = actions.GetActions(SPlayer)
+                        .Single(a => SComp<MetaDataComponent>(a.Owner).EntityPrototype?.ID == "ActionDarkPergament");
+                    Assert.That(actions.TryPerformAction(SPlayer, new RequestPerformActionEvent(SEntMan.GetNetEntity(learned.Owner))), Is.True);
+                    Assert.That(HandSys.EnumerateHeld((SPlayer, Hands))
+                        .Any(x => SComp<MetaDataComponent>(x).EntityPrototype?.ID == "EtherealPaper"), Is.True);
+                });
+            }
+
+            // After a human's rejected probe, the same book remains available to a real Demon.
+            // After a successful Demon's purchase, its owner-only restriction still rejects another Demon.
+            await DropAll();
+            await Server.WaitAssertion(() =>
+            {
+                var demon = SEntMan.SpawnEntity("MobDemon", SEntMan.GetCoordinates(PlayerCoords));
+                var minds = SEntMan.System<SharedMindSystem>();
+                otherMind = minds.CreateMind(null, "Peer grimoire QA").Owner;
+                minds.TransferTo(otherMind.Value, demon, createGhost: false);
+                var aui = SComp<ActivatableUIComponent>(book);
+                var result = SEntMan.System<ActivatableUISystem>().InteractUI(demon, book, aui);
+                Assert.That(result, Is.EqualTo(!allowed));
+                Assert.That(SUiSys.IsUiOpen(book, StoreUiKey.Key, demon), Is.EqualTo(!allowed));
+                Assert.That(SComp<StoreComponent>(book).AccountOwner, Is.EqualTo(allowed ? mind : otherMind));
+            });
+        }
+        finally
+        {
+            await Server.WaitPost(() =>
+            {
+                var minds = SEntMan.System<SharedMindSystem>();
+                minds.WipeMind(otherMind);
+                minds.WipeMind(mind);
+            });
+        }
+    }
+}
+
+public sealed class GrimoireHumanAccessProbe : GrimoireAccessProbe
+{
+    protected override string PlayerPrototype => "MobHuman";
+
+    [Test]
+    public Task CantripBookRejectsHumanWithoutClaim() => Exercise("BookDemonGrimoire", false, false);
+
+    [Test]
+    public Task OrdinaryWizardBookStillOpens() => Exercise("WizardsGrimoire", true, false);
+}
+
+public sealed class GrimoireDemonAccessProbe : GrimoireAccessProbe
+{
+    protected override string PlayerPrototype => "MobDemon";
+
+    [Test]
+    public Task CanBuyAndCastPaperAndKeepOwnership() => Exercise("BookDemonGrimoire", true, true);
+}

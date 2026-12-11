@@ -1,0 +1,126 @@
+#nullable enable
+using Content.Server.Cloning.Components;
+using Content.Server.Medical;
+using Content.Server.Medical.Components;
+using Content.Server.Power.Components;
+using Content.Shared.Cloning.CloningConsole;
+using Content.Shared.DeviceLinking;
+using Content.Trauma.Shared.Genetics.Console;
+using Robust.Shared.Map;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed class ScannerReanchorTest : GameTest
+{
+    [TestCase("ComputerGeneticsConsole", true)]
+    [TestCase("ComputerCloningConsole", false)]
+    public async Task ReanchoringOnlyRestoresTheSelectedScanner(string prototype, bool genetics)
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var maps = SEntMan.System<SharedMapSystem>();
+            for (var x = -1; x <= 3; x++)
+            for (var y = -1; y <= 2; y++)
+                maps.SetTile(map.Grid.Owner, map.Grid.Comp, new EntityCoordinates(map.Grid, x, y), map.Tile.Tile);
+
+            var console = Spawn(prototype, 0, 0);
+            var a = Spawn("MedicalScanner", 1, 0);
+            var b = Spawn("MedicalScanner", 2, 0);
+            var patientA = Spawn("MobHuman", 0, 1);
+            var patientB = Spawn("MobHuman", 1, 1);
+            var nextPatientA = Spawn("MobHuman", 2, 1);
+
+            var metadata = SEntMan.System<MetaDataSystem>();
+            metadata.SetEntityName(patientA, "Scanner patient A");
+            metadata.SetEntityName(patientB, "Scanner patient B");
+            metadata.SetEntityName(nextPatientA, "Scanner replacement patient A");
+
+            var transform = SEntMan.System<SharedTransformSystem>();
+            var medical = SEntMan.System<MedicalScannerSystem>();
+            var links = SEntMan.System<SharedDeviceLinkSystem>();
+            var ui = SEntMan.System<SharedUserInterfaceSystem>();
+
+            SComp<ApcPowerReceiverComponent>(console).Powered = true;
+            foreach (var scanner in new[] { a, b })
+            {
+                if (!SComp<TransformComponent>(scanner).Anchored)
+                    Anchor(scanner);
+            }
+
+            medical.InsertBody(a, patientA, null);
+            medical.InsertBody(b, patientB, null);
+            Assert.That(SComp<MedicalScannerComponent>(a).BodyContainer.ContainedEntity, Is.EqualTo(patientA));
+            Assert.That(SComp<MedicalScannerComponent>(b).BodyContainer.ContainedEntity, Is.EqualTo(patientB));
+
+            Toggle(a);
+            Expect(a, patientA, "initial explicit link");
+            Toggle(b);
+            Expect(b, patientB, "explicit reassignment");
+            Assert.That(links.GetLinks(console, a).Contains((CloningConsoleComponent.ScannerPort,
+                MedicalScannerComponent.ScannerPort)), Is.True, "Reassignment must not physically remove the old link");
+
+            Reanchor(a);
+            Expect(b, patientB, "stale A re-anchored");
+            Reanchor(b);
+            Expect(b, patientB, "selected B re-anchored");
+
+            transform.Unanchor(b);
+            Expect(null, null, "selected B is temporarily unavailable");
+            Reanchor(a);
+            Expect(null, null, "stale A re-anchored while B unavailable");
+            medical.EjectBody(a, null);
+            medical.InsertBody(a, nextPatientA, null);
+            Expect(null, null, "a patient change in stale A is not an explicit selection");
+            Anchor(b);
+            Expect(b, patientB, "selected B restored after A changed");
+
+            Toggle(a);
+            Expect(b, patientB, "first toggle removes the stale physical pair only");
+            Toggle(a);
+            Expect(a, nextPatientA, "second toggle explicitly reselects A");
+            Reanchor(b);
+            Expect(a, nextPatientA, "old B may not steal the console in the opposite direction");
+
+            EntityUid Spawn(string id, int x, int y)
+                => SSpawnAtPosition(id, new EntityCoordinates(map.Grid, x, y));
+
+            void Toggle(EntityUid scanner)
+            {
+                Assert.That(links.ToggleLink(null, console, scanner,
+                    CloningConsoleComponent.ScannerPort, MedicalScannerComponent.ScannerPort), Is.True);
+            }
+
+            void Anchor(EntityUid scanner)
+            {
+                transform.AnchorEntity((scanner, SComp<TransformComponent>(scanner)));
+                Assert.That(SComp<TransformComponent>(scanner).Anchored, Is.True, "fixture must really anchor");
+            }
+
+            void Reanchor(EntityUid scanner)
+            {
+                transform.Unanchor(scanner);
+                Assert.That(SComp<TransformComponent>(scanner).Anchored, Is.False, "fixture must really unanchor");
+                Anchor(scanner);
+            }
+
+            void Expect(EntityUid? scanner, EntityUid? patient, string step)
+            {
+                if (genetics)
+                {
+                    Assert.That(SComp<GeneticsScannerComponent>(console).Scanner, Is.EqualTo(scanner), step);
+                    Assert.That(SEntMan.System<GeneticsConsoleSystem>().GetScannedMob((console, null)),
+                        Is.EqualTo(patient), step);
+                    return;
+                }
+
+                Assert.That(SComp<CloningConsoleComponent>(console).GeneticScanner, Is.EqualTo(scanner), step);
+                Assert.That(ui.TryGetUiState<CloningConsoleBoundUserInterfaceState>(console,
+                    CloningConsoleUiKey.Key, out var state), Is.True, step);
+                Assert.That(state!.ScannerConnected, Is.EqualTo(scanner != null), step);
+                if (patient is { } uid)
+                    Assert.That(state.ScannerBodyInfo, Is.EqualTo(SComp<MetaDataComponent>(uid).EntityName), step);
+            }
+        });
+    }
+}

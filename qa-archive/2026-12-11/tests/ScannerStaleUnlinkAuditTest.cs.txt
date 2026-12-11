@@ -1,0 +1,77 @@
+#nullable enable
+using Content.Server.Cloning.Components;
+using Content.Server.Medical;
+using Content.Server.Medical.Components;
+using Content.Server.Power.Components;
+using Content.Shared.DeviceLinking;
+using Content.Trauma.Shared.Genetics.Console;
+using Robust.Shared.Map;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed class ScannerStaleUnlinkAuditTest : GameTest
+{
+    [TestCase("ComputerGeneticsConsole")]
+    [TestCase("ComputerCloningConsole")]
+    public async Task RemovingPatientFromAAfterExplicitUnlinkOfBMustKeepSelectionEmpty(string prototype)
+    {
+        var map = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var maps = SEntMan.System<SharedMapSystem>();
+            for (var x = -1; x <= 3; x++)
+            for (var y = -1; y <= 2; y++)
+                maps.SetTile(map.Grid.Owner, map.Grid.Comp, new EntityCoordinates(map.Grid, x, y), map.Tile.Tile);
+
+            var c = Spawn(prototype, 0, 0);
+            var a = Spawn("MedicalScanner", 1, 0);
+            var b = Spawn("MedicalScanner", 2, 0);
+            var patient = Spawn("MobHuman", 0, 1);
+            SComp<ApcPowerReceiverComponent>(c).Powered = true;
+            var links = SEntMan.System<SharedDeviceLinkSystem>();
+            var medical = SEntMan.System<MedicalScannerSystem>();
+            var transform = SEntMan.System<SharedTransformSystem>();
+            foreach (var scanner in new[] {a,b})
+            {
+                if (!SComp<TransformComponent>(scanner).Anchored)
+                    transform.AnchorEntity((scanner,SComp<TransformComponent>(scanner)));
+                Assert.That(SComp<TransformComponent>(scanner).Anchored, Is.True);
+            }
+
+            Toggle(a);
+            Assert.That(Active(), Is.EqualTo(a), "C explicitly selects A");
+            medical.InsertBody(a,patient,null);
+            Assert.That(SComp<MedicalScannerComponent>(a).BodyContainer.ContainedEntity, Is.EqualTo(patient));
+            if (prototype=="ComputerGeneticsConsole")
+                Assert.That(SComp<GeneticsScannerComponent>(c).ScannedMob, Is.EqualTo(patient));
+            Snapshot("A valid with patient");
+
+            Toggle(b);
+            Assert.That(Active(), Is.EqualTo(b), "C now explicitly selects B");
+            Assert.That(Wired(a) && Wired(b),Is.True);
+            Assert.That(SComp<MedicalScannerComponent>(a).ConnectedConsole, Is.Null);
+            Assert.That(SComp<MedicalScannerComponent>(b).ConnectedConsole, Is.EqualTo(c));
+            Snapshot("B selected, A physically retained");
+
+            Toggle(b);
+            Assert.That(Wired(a) && !Wired(b), Is.True,"Only C-B must physically disappear");
+            Assert.That(Active(), Is.Null, "No active scanner immediately after explicit C-B unlink");
+            Assert.That(SComp<MedicalScannerComponent>(a).ConnectedConsole, Is.Null);
+            Assert.That(SComp<MedicalScannerComponent>(b).ConnectedConsole, Is.Null);
+            Assert.That(SComp<MedicalScannerComponent>(a).BodyContainer.ContainedEntity, Is.EqualTo(patient));
+            Snapshot("immediately before actual ejection");
+            medical.EjectBody(a,null);
+            Snapshot("immediately after actual ejection");
+            Assert.That(SComp<MedicalScannerComponent>(a).BodyContainer.ContainedEntity, Is.Null, "Actual container removal occurred");
+            Assert.That(Wired(a) && !Wired(b), Is.True,"Physical links did not change on ejection");
+            Assert.That(Active(), Is.Null,"Ejecting patient must not re-select stale scanner A");
+
+            EntityUid Spawn(string id,int x,int y) => SSpawnAtPosition(id,new EntityCoordinates(map.Grid,x,y));
+            EntityUid? Active() => prototype=="ComputerGeneticsConsole" ? SComp<GeneticsScannerComponent>(c).Scanner : SComp<CloningConsoleComponent>(c).GeneticScanner;
+            bool Wired(EntityUid s) => links.GetLinks(c,s).Contains((CloningConsoleComponent.ScannerPort,MedicalScannerComponent.ScannerPort));
+            void Toggle(EntityUid s) => Assert.That(links.ToggleLink(null,c,s,CloningConsoleComponent.ScannerPort,MedicalScannerComponent.ScannerPort), Is.True);
+            string Label(EntityUid? uid) => uid == null ? "NONE" : uid == a ? "A" : uid == b ? "B" : uid == c ? "C" : uid == patient ? "PATIENT" : uid.ToString()!;
+            void Snapshot(string stage) => TestContext.Out.WriteLine($"PROBE {prototype}: {stage} | C-A={Wired(a)} C-B={Wired(b)} active={Label(Active())} backlinkA={Label(SComp<MedicalScannerComponent>(a).ConnectedConsole)} backlinkB={Label(SComp<MedicalScannerComponent>(b).ConnectedConsole)} bodyA={Label(SComp<MedicalScannerComponent>(a).BodyContainer.ContainedEntity)}");
+        });
+    }
+}
