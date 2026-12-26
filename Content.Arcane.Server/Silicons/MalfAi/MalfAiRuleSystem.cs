@@ -320,6 +320,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         }
 
         rule.Links.Clear();
+        rule.FinaleLinks.Clear();
         rule.Sectors.Clear();
     }
 
@@ -331,6 +332,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     {
         Release(rule);
         rule.ProtectedUntil.Clear();
+        rule.FinaleReady = TimeSpan.Zero;
         if (rule.Mind is not { } mind)
             return;
 

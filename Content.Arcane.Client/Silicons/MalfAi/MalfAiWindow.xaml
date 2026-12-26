@@ -8,6 +8,7 @@
             <RichTextLabel Name="Priority" MaxWidth="460"/>
             <Control MinHeight="4"/>
             <Label Name="Network" StyleClasses="LabelHeading"/>
+            <RichTextLabel Name="SelectionHint" MaxWidth="460"/>
             <Button Name="StartFinaleButton" Disabled="True"/>
             <RichTextLabel Name="Capture" MaxWidth="460"/>
             <RichTextLabel Name="Balance" MaxWidth="460" Modulate="#9befff"/>
@@ -21,6 +22,7 @@
             <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
             <Label Name="SectorLabel"/>
             <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
+            <Button Name="ToggleLink" Disabled="True"/>
             <Button Name="Lights" Disabled="True"/>
             <RichTextLabel Name="LightsHint" MaxWidth="460"/>
             <Button Name="Lockdown" Disabled="True"/>

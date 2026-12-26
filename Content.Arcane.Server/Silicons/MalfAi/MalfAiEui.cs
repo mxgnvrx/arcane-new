@@ -55,7 +55,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
         if (rule.Window != this || IsShutDown)
             return;
 
-        if (msg is not (MalfAiPurchaseMessage or MalfAiStartMessage or MalfAiAbilityMessage))
+        if (msg is not (MalfAiPurchaseMessage or MalfAiStartMessage or MalfAiAbilityMessage or MalfAiSelectMessage))
         {
             base.HandleMessage(msg);
             return;
@@ -69,6 +69,9 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 
         switch (msg)
         {
+            case MalfAiSelectMessage select when !role.Completed:
+                system.SelectFinaleLink(rule, select);
+                return;
             case MalfAiStartMessage:
                 system.TryStartFinale(rule, brain);
                 return;

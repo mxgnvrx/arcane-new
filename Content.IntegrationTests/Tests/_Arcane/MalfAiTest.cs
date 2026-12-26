@@ -6,6 +6,7 @@ using Content.Arcane.Server.Silicons.Boris;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.IntegrationTests.Fixtures;
+using Content.Server.Doors;
 using Content.Server.GameTicking;
 using Content.Server.Objectives;
 using Content.Server.Power.Components;
@@ -23,6 +24,7 @@ using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Doors.Components;
 using Content.Shared.Doors.Systems;
 using Content.Shared.Emp;
+using Content.Shared.Examine;
 using Content.Shared.GameTicking;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Light.Components;
@@ -51,6 +53,7 @@ using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
 using Robust.Shared.Map;
+using Robust.Shared.Utility;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
@@ -212,6 +215,114 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_role.Cpu, Is.EqualTo(60));
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
+        });
+    }
+
+    [Test]
+    public async Task TakeoverLocksSelectionAndLimitsReservesUntilRetry()
+    {
+        await StartNetwork();
+        var targets = new List<EntityUid> { _apc };
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Required, Is.EqualTo(1));
+            for (var x = 1; x <= 3; x++)
+                targets.Add(SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(x, 0))));
+            OpenShop();
+        });
+        await RunTicksSync(5);
+        foreach (var target in targets)
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        void Select(EntityUid target, bool selected) =>
+            _rule.Window!.HandleMessage(new MalfAiSelectMessage(SEntMan.GetNetEntity(target), selected));
+
+        MalfAiState State() => (MalfAiState) _rule.Window!.GetNewState();
+        await Client.WaitAssertion(() =>
+        {
+            var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+            Assert.That(window.FindControl<Button>("ToggleLink").Disabled, Is.False);
+            Assert.That(window.FindControl<Button>("StartFinaleButton").Disabled, Is.False);
+            Assert.That(window.FindControl<OptionButton>("SectorSelection").ItemCount, Is.EqualTo(4));
+        });
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(State().Links, Is.EqualTo(4));
+            Assert.That(State().FinaleCount, Is.EqualTo(3));
+            Select(targets[3], true);
+            Assert.That(State().FinaleCount, Is.EqualTo(3));
+            foreach (var target in targets.Take(3))
+                Select(target, false);
+            Select(_camera, true);
+            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            Assert.That(_rule.Finalizing, Is.False);
+            Select(targets[3], true);
+            Select(targets[3], true);
+            Assert.That(State().Sectors.Single(s => s.Selected).Apc, Is.EqualTo(SEntMan.GetNetEntity(targets[3])));
+            StartFinale();
+            Select(_apc, true);
+            Select(targets[3], false);
+            Assert.That(State().Sectors.Single(s => s.Selected).Apc, Is.EqualTo(SEntMan.GetNetEntity(targets[3])));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(targets[3]);
+        });
+        await RunSeconds(0.25f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(State().Links, Is.EqualTo(3));
+            Assert.That(State().Finalizing, Is.False, "Unselected APCs cannot replace a lost key link.");
+            Assert.That(State().RetryRemaining, Is.EqualTo(30));
+            Select(_apc, true);
+            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            Assert.That(_rule.Finalizing, Is.False);
+        });
+        await RunSeconds(30);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(State().RetryRemaining, Is.Zero);
+            StartFinale();
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(targets[3]);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(targets[3]));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(State().Links, Is.EqualTo(4));
+            Assert.That(State().FinaleCount, Is.EqualTo(1), "New links must not replenish the locked selection.");
+        });
+        await Client.WaitAssertion(() =>
+        {
+            var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+            Assert.That(window.FindControl<Button>("ToggleLink").Visible, Is.False);
+            Assert.That(window.FindControl<Button>("StartFinaleButton").Disabled, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task CrewSeesKeyLinksOnlyDuringTakeoverAndRepairInstructionsUpClose()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var nearby = SpawnAtCenter("MobHuman");
+            var distant = SEntMan.SpawnAtPosition("MobHuman", _center.Offset(new Vector2(4, 0)));
+            var examine = SEntMan.System<ExamineSystemShared>();
+            string Inspect(EntityUid user) => examine.GetExamineText(_apc, user).ToString();
+            var clue = FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-examine"));
+            var key = FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-examine-finale"));
+            var details = Loc.GetString("malf-ai-examine-details");
+            Assert.That(Inspect(nearby), Does.Contain(details).And.Not.Contain(key));
+            Assert.That(Inspect(distant), Does.Contain(clue).And.Not.Contain(details));
+            StartFinale();
+            Assert.That(Inspect(distant), Does.Contain(key));
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+            Assert.That(Inspect(nearby), Does.Not.Contain(clue).And.Not.Contain(key));
+            Assert.That(_rule.FinaleLinks, Is.Empty);
         });
     }
 
@@ -390,6 +501,110 @@ public sealed partial class MalfAiTest : GameTest
             var state = (MalfAiState) window.GetNewState();
             Assert.That(state.CamerasRemaining, Is.EqualTo(45));
             Assert.That(state.Sectors.Single().Apc, Is.EqualTo(_netApc));
+        });
+    }
+
+    [Test]
+    public async Task LockdownRequiresAiControlAndAccessBeforeClosingAndBolting()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        EntityUid door = default;
+        var doors = SEntMan.System<SharedDoorSystem>();
+        var access = SEntMan.System<AccessReaderSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            door = SEntMan.SpawnAttachedTo("Airlock", _center.Offset(new Vector2(2, 0)));
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(door, false);
+            _rule.IncomeInterval = 100;
+        });
+        await RunSeconds(0.3f);
+        await Server.WaitAssertion(() =>
+        {
+            var engineer = SpawnAtCenter("MobHuman");
+            var wire = SEntMan.System<WiresSystem>().TryGetWires<AiInteractWireAction>(door).Single();
+            var lockdown = new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc);
+            _role.Cpu = _rule.LockdownCost;
+            OpenShop();
+            Assert.That(wire.Action!.Cut(engineer, wire), Is.True);
+            _rule.Window!.HandleMessage(lockdown);
+            Assert.That(doors.IsBolted(door), Is.False);
+            Assert.That(wire.Action!.Mend(engineer, wire), Is.True);
+            var bolt = SComp<DoorBoltComponent>(door);
+            doors.SetBoltWireCut((door, bolt), true);
+            _rule.Window.HandleMessage(lockdown);
+            Assert.That(doors.IsBolted(door), Is.False);
+            Assert.That(_role.Cpu, Is.EqualTo(_rule.LockdownCost));
+            doors.SetBoltWireCut((door, bolt), false);
+            Assert.That(doors.TryOpen(door), Is.True);
+        });
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(access.GetMainAccessReader(door, out var reader), Is.True);
+            access.SetDenyTags(reader!.Value, ["Engineering"]);
+            Assert.That(access.IsAllowed(_brain, door), Is.False);
+            var lockdown = new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc);
+            _rule.Window!.HandleMessage(lockdown);
+            Assert.That(SComp<DoorComponent>(door).State, Is.EqualTo(DoorState.Open));
+            Assert.That(_role.Cpu, Is.EqualTo(_rule.LockdownCost));
+            Assert.That(_rule.Doors, Is.Empty);
+            access.ClearDenyTags(reader.Value);
+            _rule.Window.HandleMessage(lockdown);
+            Assert.That(SComp<DoorComponent>(door).State, Is.EqualTo(DoorState.Closing));
+            Assert.That(_role.Cpu, Is.Zero);
+            access.SetDenyTags(reader.Value, ["Engineering"]);
+        });
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(doors.IsBolted(door), Is.False);
+            Assert.That(_rule.Doors, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiLockdownComponent>(door), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task CuttingAirlockWiresCancelsLockdownAndPreservesPinnedBolts()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        EntityUid door = default, pinned = default;
+        var doors = SEntMan.System<SharedDoorSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            door = SEntMan.SpawnAttachedTo("Airlock", _center.Offset(new Vector2(1, 0)));
+            pinned = SEntMan.SpawnAttachedTo("Airlock", _center.Offset(new Vector2(2, 0)));
+            var power = SEntMan.System<SharedPowerReceiverSystem>();
+            power.SetNeedsPower(door, false);
+            power.SetNeedsPower(pinned, false);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            _role.Cpu = _rule.LockdownCost;
+            OpenShop();
+            _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc));
+            Assert.That(doors.IsBolted(door), Is.True);
+            Assert.That(doors.IsBolted(pinned), Is.True);
+            var engineer = SpawnAtCenter("MobHuman");
+            var clue = FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-lockdown-examine"));
+            Assert.That(SEntMan.System<ExamineSystemShared>().GetExamineText(door, engineer).ToString(),
+                Does.Contain(clue));
+            var wires = SEntMan.System<WiresSystem>();
+            var control = wires.TryGetWires<AiInteractWireAction>(door).Single();
+            var bolt = wires.TryGetWires<DoorBoltWireAction>(pinned).Single();
+            Assert.That(control.Action!.Cut(engineer, control), Is.True);
+            Assert.That(bolt.Action!.Cut(engineer, bolt), Is.True);
+        });
+        await RunTicksSync(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Doors, Is.Empty);
+            Assert.That(doors.IsBolted(door), Is.False);
+            Assert.That(doors.IsBolted(pinned), Is.True);
         });
     }
 
@@ -970,6 +1185,7 @@ public sealed partial class MalfAiTest : GameTest
             AssertDisplay(true);
             var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
             Assert.That(window.FindControl<Button>("Monitor").Disabled, Is.False);
+            Assert.That(window.FindControl<Button>("ToggleLink").Visible, Is.False);
             Assert.That(window.FindControl<RichTextLabel>("Balance").Text, Does.Contain("4 / 4"));
             var culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
             try

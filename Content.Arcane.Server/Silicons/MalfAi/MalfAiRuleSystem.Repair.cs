@@ -21,14 +21,39 @@ public sealed partial class MalfAiRuleSystem
     private void InitializeRepair()
     {
         SubscribeLocalEvent<MalfAiLinkedComponent, ExaminedEvent>(OnExamine);
+        SubscribeLocalEvent<MalfAiLockdownComponent, ExaminedEvent>(OnLockdownExamine);
         SubscribeLocalEvent<MalfAiLinkedComponent, GetVerbsEvent<AlternativeVerb>>(OnRepairVerb);
         SubscribeLocalEvent<MalfAiLinkedComponent, MalfAiRepairEvent>(OnRepair);
     }
 
     private void OnExamine(Entity<MalfAiLinkedComponent> ent, ref ExaminedEvent args)
     {
-        if (args.IsInDetailsRange)
+        using (args.PushGroup(nameof(MalfAiLinkedComponent)))
+        {
             args.PushMarkup(Loc.GetString("malf-ai-examine"));
+            if (IsFinaleLink(ent.Owner))
+                args.PushMarkup(Loc.GetString("malf-ai-examine-finale"));
+            if (args.IsInDetailsRange)
+                args.PushText(Loc.GetString("malf-ai-examine-details"));
+        }
+    }
+
+    private void OnLockdownExamine(Entity<MalfAiLockdownComponent> ent, ref ExaminedEvent args)
+    {
+        if (ent.Comp.Bolted && _doors.IsBolted(ent.Owner))
+            args.PushMarkup(Loc.GetString("malf-ai-lockdown-examine"));
+    }
+
+    private bool IsFinaleLink(EntityUid uid)
+    {
+        var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
+        while (rules.MoveNext(out _, out var rule, out _))
+        {
+            if (rule.Finalizing && rule.FinaleLinks.Contains(uid))
+                return true;
+        }
+
+        return false;
     }
 
     private bool CanRepair(EntityUid apc, EntityUid user, EntityUid tool) =>

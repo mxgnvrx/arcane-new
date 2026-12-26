@@ -28,6 +28,9 @@ public sealed partial class MalfAiRuleSystem
     internal void FillNetworkState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state)
     {
         state.Finalizing = rule.Finalizing;
+        state.FinaleCount = rule.FinaleLinks.Count;
+        state.FinaleLimit = rule.FinaleLimit;
+        state.RetryRemaining = SecondsLeft(rule.FinaleReady);
         state.Completed = role.Completed;
         state.LightsCost = rule.LightsCost;
         state.LockdownCost = rule.LockdownCost;
@@ -45,7 +48,7 @@ public sealed partial class MalfAiRuleSystem
         foreach (var (uid, sector) in rule.Sectors)
         {
             if (!IsRemoving(uid))
-                state.Sectors.Add(sector);
+                state.Sectors.Add(sector with { Selected = rule.FinaleLinks.Contains(uid) });
         }
     }
 
@@ -120,13 +123,14 @@ public sealed partial class MalfAiRuleSystem
                 if (!TryComp<AirlockComponent>(uid, out var airlock) || !airlock.Safety ||
                     !TryComp<DoorComponent>(uid, out var door) || !door.PerformCollisionCheck ||
                     !TryComp<DoorBoltComponent>(uid, out var bolt) || _doors.IsBolted(uid) ||
-                    HasComp<MalfAiLockdownComponent>(uid))
+                    HasComp<MalfAiLockdownComponent>(uid) || bolt.BoltWireCut || !_ai.IsMachineVisible(uid) ||
+                    rule.Brain is not { } brain || !_access.IsAllowed(brain, uid))
                     continue;
 
                 // Bolting during closing cancels the normal partial-close collision check.
                 var closed = door.State == DoorState.Closed;
-                if (closed ? !_doors.TrySetBoltDown((uid, bolt), true) :
-                    door.State != DoorState.Open || !_doors.TryClose(uid, door))
+                if (closed ? !_doors.TrySetBoltDown((uid, bolt), true, brain) :
+                    door.State != DoorState.Open || !_doors.TryClose(uid, door, brain))
                     continue;
 
                 var effect = AddComp<MalfAiLockdownComponent>(uid);
@@ -182,7 +186,8 @@ public sealed partial class MalfAiRuleSystem
     {
         if (rule.Window != null)
         {
-            var cooldown = SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) + SecondsLeft(role.CamerasReady);
+            var cooldown = SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
+                           SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady);
             if (rule.LastCooldown != cooldown)
                 rule.Window.StateDirty();
             rule.LastCooldown = cooldown;
@@ -198,7 +203,9 @@ public sealed partial class MalfAiRuleSystem
         {
             if (effect.Deleted || IsRemoving(uid) || Timing.CurTime >= effect.Until ||
                 !TryComp<ApcPowerReceiverComponent>(uid, out var receiver) || receiver.Provider?.Owner != effect.Apc ||
-                !_power.IsPoweredCalculate(receiver) || !TryComp<DoorComponent>(uid, out var door))
+                !_power.IsPoweredCalculate(receiver) || !TryComp<DoorComponent>(uid, out var door) ||
+                !TryComp<DoorBoltComponent>(uid, out var bolt) || bolt.BoltWireCut || !_ai.IsMachineVisible(uid) ||
+                (!effect.Bolted && _doors.IsBolted(uid, bolt)))
             {
                 EndLockdown(rule, uid, effect);
                 continue;
@@ -207,8 +214,8 @@ public sealed partial class MalfAiRuleSystem
             if (effect.Bolted || door.State == DoorState.Closing)
                 continue;
 
-            if (door.State == DoorState.Closed && TryComp<DoorBoltComponent>(uid, out var bolt) &&
-                _doors.TrySetBoltDown((uid, bolt), true))
+            if (door.State == DoorState.Closed && rule.Brain is { } brain && _access.IsAllowed(brain, uid) &&
+                _doors.TrySetBoltDown((uid, bolt), true, brain))
                 effect.Bolted = true;
             else
                 EndLockdown(rule, uid, effect);
@@ -222,7 +229,8 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         RemComp<MalfAiLockdownComponent>(uid);
-        if (effect.Bolted && TryComp<DoorBoltComponent>(uid, out var bolt))
+        // Cutting the bolt wire pins even already lowered bolts independently of the lockdown.
+        if (effect.Bolted && TryComp<DoorBoltComponent>(uid, out var bolt) && !bolt.BoltWireCut)
             _doors.TrySetBoltDown((uid, bolt), false, requirePower: false);
     }
 

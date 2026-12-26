@@ -10,7 +10,12 @@ malf-ai-network-finalizing = Takeover active · APCs { $count } / { $required } 
 malf-ai-complete = Directive fulfilled. Network control secured.
 malf-ai-finale-button = Start takeover protocol ({ $seconds } s)
 malf-ai-finale-running-button = Takeover in progress · { $seconds } s
+malf-ai-finale-retry = Takeover cooldown · { $seconds } s
 malf-ai-finale-done-button = Takeover complete
+malf-ai-finale-selection = Key APCs selected: { $count } · Need { $required }, max { $max }. Change the selection below. It locks when the takeover starts.
+malf-ai-finale-toggle = Add this APC to the takeover
+malf-ai-finale-remove = Remove this APC from the takeover
+malf-ai-finale-key = Key · { $name }
 malf-ai-idle = Target a powered APC through a working station camera.
 malf-ai-capturing = Linking in { $seconds } s. Target the same APC to cancel.
 malf-ai-cpu = CPU { $cpu } / { $capacity } · 1 per active APC every { $interval } s, up to { $limit } APCs
@@ -42,12 +47,20 @@ malf-ai-sector = APC #{ $number }
 malf-ai-backup = Core on backup power. APC links retained for { $seconds } s. Takeover and CPU income stopped.
 malf-ai-power-lost = Backup link timeout reached. APC links cleared.
 malf-ai-power-restored = External core power restored. APC links retained.
-malf-ai-finale-start = Unauthorized power grid takeover detected. Estimated completion in { $seconds } s. Check the station's APCs.
+malf-ai-finale-start =
+    Unauthorized power grid takeover detected. Estimated completion in { $seconds } s. { $needed ->
+        [one] Disconnect { $needed } key APC to abort.
+       *[other] Disconnect { $needed } key APCs to abort.
+    }
+malf-ai-finale-areas = Affected areas: { $areas }.
 malf-ai-finale-abort = Unauthorized grid firmware takeover interrupted. Station power control stabilized.
 malf-ai-finale-success = Warning: station power grid firmware override completed.
 malf-ai-ability-failed = Ability unavailable. Check CPU, cooldown, and valid targets in the selected sector.
 malf-ai-ability-used = Sector directive executed (-{ $cost } CPU).
-malf-ai-examine = [color=orange]An unexpected remote connection is active.[/color] Cut the AI wire or open the maintenance panel, hold a multitool and right-click the APC. Choose “Clear remote connection”.
+malf-ai-examine = [color=orange]An unexpected remote connection is active.[/color]
+malf-ai-examine-finale = [color=red]This APC is a key takeover node.[/color]
+malf-ai-examine-details = Cut the AI wire or open the maintenance panel, hold a multitool and right-click the APC. Choose “Clear remote connection”.
+malf-ai-lockdown-examine = [color=orange]The bolts are held remotely through this sector's APC.[/color] Clear the connection on the local APC to lift them early.
 malf-ai-repair = Clear remote connection
 malf-ai-restored = Connection cleared. Remote links blocked for { $seconds } s.
 malf-ai-protected = Local repair lockout. Try again in { $seconds } s.

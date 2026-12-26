@@ -12,6 +12,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     public event Action<MalfAiModule>? Purchase;
     public event Action? StartFinale;
+    public event Action<NetEntity, bool>? SelectLink;
     public event Action<MalfAiModule, NetEntity>? UseAbility;
 
     private MalfAiState? _state;
@@ -26,6 +27,11 @@ public sealed partial class MalfAiWindow : FancyWindow
         Monitor.OnPressed += _ => Purchase?.Invoke(MalfAiModule.WireMonitor);
         Accelerator.OnPressed += _ => Purchase?.Invoke(MalfAiModule.Accelerator);
         StartFinaleButton.OnPressed += _ => StartFinale?.Invoke();
+        ToggleLink.OnPressed += _ =>
+        {
+            if (_selectedApc is { } apc)
+                SelectLink?.Invoke(apc, !_sectors[SectorSelection.SelectedId].Selected);
+        };
         Lights.OnPressed += _ => InvokeAbility(MalfAiModule.Lights);
         Lockdown.OnPressed += _ => InvokeAbility(MalfAiModule.Lockdown);
         Cameras.OnPressed += _ => InvokeAbility(MalfAiModule.Cameras);
@@ -109,7 +115,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         var selectedIndex = 0;
         for (var i = 0; i < _sectors.Count; i++)
         {
-            SectorSelection.AddItem(_sectors[i].DisplayName(), i);
+            var name = _sectors[i].DisplayName();
+            SectorSelection.AddItem(_sectors[i].Selected ? Loc.GetString("malf-ai-finale-key", ("name", name)) : name, i);
             if (_selectedApc == _sectors[i].Apc)
                 selectedIndex = i;
         }
@@ -163,9 +170,9 @@ public sealed partial class MalfAiWindow : FancyWindow
         if (state.Completed)
             Network.Text = Loc.GetString("malf-ai-complete");
         else if (state.Finalizing)
-            Network.Text = Loc.GetString("malf-ai-network-finalizing", ("count", state.Links),
+            Network.Text = Loc.GetString("malf-ai-network-finalizing", ("count", state.FinaleCount),
                 ("required", state.Required), ("seconds", state.HoldRemaining));
-        else if (state.Links >= state.Required)
+        else if (state.FinaleCount >= state.Required)
             Network.Text = Loc.GetString("malf-ai-network-ready", ("count", state.Links),
                 ("required", state.Required), ("seconds", state.HoldRemaining));
         else
@@ -177,7 +184,13 @@ public sealed partial class MalfAiWindow : FancyWindow
             : state.Finalizing
                 ? Loc.GetString("malf-ai-finale-running-button", ("seconds", state.HoldRemaining))
                 : Loc.GetString("malf-ai-finale-button", ("seconds", state.HoldRemaining));
-        StartFinaleButton.Disabled = state.Completed || state.Finalizing || state.Links < state.Required;
+        if (state.RetryRemaining > 0)
+            StartFinaleButton.Text = Loc.GetString("malf-ai-finale-retry", ("seconds", state.RetryRemaining));
+        StartFinaleButton.Disabled = state.Completed || state.Finalizing || state.RetryRemaining > 0 ||
+                                     state.FinaleCount < state.Required;
+        SelectionHint.Visible = ToggleLink.Visible = !state.Completed && !state.Finalizing;
+        SelectionHint.Text = Loc.GetString("malf-ai-finale-selection", ("count", state.FinaleCount),
+            ("required", state.Required), ("max", state.FinaleLimit));
 
         Capture.Text = state.CaptureRemaining == 0
             ? Loc.GetString("malf-ai-idle")
@@ -199,6 +212,9 @@ public sealed partial class MalfAiWindow : FancyWindow
         if (Disposed || _state is not { } state)
             return;
 
+        var selected = _selectedApc != null && _sectors[SectorSelection.SelectedId].Selected;
+        ToggleLink.Text = Loc.GetString(selected ? "malf-ai-finale-remove" : "malf-ai-finale-toggle");
+        ToggleLink.Disabled = _selectedApc == null || state.FinaleCount >= state.FinaleLimit && !selected;
         Lights.Text = state.LightsRemaining > 0
             ? Loc.GetString("malf-ai-lights-cooldown", ("seconds", state.LightsRemaining))
             : Loc.GetString("malf-ai-lights", ("cost", state.LightsCost));

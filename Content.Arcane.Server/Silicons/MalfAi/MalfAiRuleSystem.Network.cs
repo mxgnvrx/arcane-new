@@ -155,27 +155,44 @@ public sealed partial class MalfAiRuleSystem
         _popup.PopupCursor(Loc.GetString("malf-ai-power-lost"), brain);
     }
 
+    internal void SelectFinaleLink(MalfAiRuleComponent rule, MalfAiSelectMessage msg)
+    {
+        if (rule.Finalizing || !TryGetEntity(msg.Apc, out var resolved) || resolved is not { } uid ||
+            !rule.Links.ContainsKey(uid) || !HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
+            return;
+
+        if (msg.Selected
+                ? rule.FinaleLinks.Count < rule.FinaleLimit && rule.FinaleLinks.Add(uid)
+                : rule.FinaleLinks.Remove(uid))
+            rule.Window?.StateDirty();
+    }
+
     internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain)
     {
         if (!TryActive(brain, out var current, out var role) || current != rule ||
-            rule.Finalizing || role.Completed || rule.Links.Count < rule.Required)
+            rule.Finalizing || role.Completed || Timing.CurTime < rule.FinaleReady ||
+            rule.FinaleLinks.Count < rule.Required || rule.FinaleLinks.Count > rule.FinaleLimit)
             return;
 
-        var online = 0;
-        foreach (var uid in rule.Links.Keys)
+        var areas = new List<string>(2);
+        foreach (var uid in rule.FinaleLinks)
         {
-            if (HasComp<MalfAiLinkedComponent>(uid) && Online(rule, uid))
-                online++;
-        }
+            if (!rule.Links.ContainsKey(uid) || !HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
+                return;
 
-        if (online < rule.Required)
-            return;
+            if (areas.Count < 2 && rule.Sectors.TryGetValue(uid, out var sector) &&
+                !string.IsNullOrWhiteSpace(sector.Beacon) && !areas.Contains(sector.Beacon))
+                areas.Add(sector.Beacon);
+        }
 
         rule.Finalizing = true;
         rule.Held = 0;
         rule.Window?.StateDirty();
-        _chat.DispatchStationAnnouncement(rule.Station,
-            Loc.GetString("malf-ai-finale-start", ("seconds", rule.HoldDuration)));
+        var announcement = Loc.GetString("malf-ai-finale-start", ("seconds", rule.HoldDuration),
+            ("needed", rule.FinaleLinks.Count - rule.Required + 1));
+        if (areas.Count > 0)
+            announcement += " " + Loc.GetString("malf-ai-finale-areas", ("areas", string.Join(", ", areas)));
+        _chat.DispatchStationAnnouncement(rule.Station, announcement);
     }
 
     private void AbortFinale(MalfAiRuleComponent rule)
@@ -184,6 +201,7 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.Finalizing = false;
+        rule.FinaleReady = Timing.CurTime + rule.FinaleRetry;
         rule.Held = 0;
         rule.Window?.StateDirty();
         if (GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
@@ -228,6 +246,7 @@ public sealed partial class MalfAiRuleSystem
             {
                 role.Completed = true;
                 rule.Finalizing = false;
+                rule.FinaleLinks.Clear();
                 _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-success"));
                 _popup.PopupCursor(Loc.GetString("malf-ai-complete"), brain);
             }
@@ -263,6 +282,8 @@ public sealed partial class MalfAiRuleSystem
         rule.Target = null;
         rule.Remaining = 0;
         rule.Links.Add(target, 0);
+        if (!rule.Finalizing && !role.Completed && rule.FinaleLinks.Count < rule.FinaleLimit)
+            rule.FinaleLinks.Add(target);
         var name = _nav.TryGetNearestBeacon(target, out var beacon, out _) ? beacon.Value.Comp.Text : null;
         rule.Sectors[target] = new MalfAiSector(GetNetEntity(target), name ?? string.Empty);
         EnsureComp<MalfAiLinkedComponent>(target);
@@ -279,7 +300,7 @@ public sealed partial class MalfAiRuleSystem
         ClearEffects(rule, uid);
         if (!TerminatingOrDeleted(uid))
             RemComp<MalfAiLinkedComponent>(uid);
-        if (rule.Links.Count < rule.Required)
+        if (rule.FinaleLinks.Remove(uid) && rule.FinaleLinks.Count < rule.Required)
             AbortFinale(rule);
         if (rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
             _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count), ("sector", sector.DisplayName())), brain);

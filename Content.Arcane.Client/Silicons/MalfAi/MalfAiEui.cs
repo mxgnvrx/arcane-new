@@ -13,6 +13,7 @@ public sealed class MalfAiEui : BaseEui
         _window.OnClose += RequestClose;
         _window.Purchase += Purchase;
         _window.StartFinale += StartFinale;
+        _window.SelectLink += SelectLink;
         _window.UseAbility += UseAbility;
         _window.OpenCentered();
     }
@@ -22,6 +23,8 @@ public sealed class MalfAiEui : BaseEui
     private void Purchase(MalfAiModule module) => SendMessage(new MalfAiPurchaseMessage(module));
 
     private void StartFinale() => SendMessage(new MalfAiStartMessage());
+
+    private void SelectLink(NetEntity apc, bool selected) => SendMessage(new MalfAiSelectMessage(apc, selected));
 
     private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
 
@@ -36,6 +39,7 @@ public sealed class MalfAiEui : BaseEui
         _window.OnClose -= RequestClose;
         _window.Purchase -= Purchase;
         _window.StartFinale -= StartFinale;
+        _window.SelectLink -= SelectLink;
         _window.UseAbility -= UseAbility;
         _window.Close();
         _window.Dispose();

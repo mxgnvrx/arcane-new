@@ -29,6 +29,13 @@ public enum MalfAiModule : byte
 public sealed class MalfAiStartMessage : EuiMessageBase;
 
 [Serializable, NetSerializable]
+public sealed class MalfAiSelectMessage(NetEntity apc, bool selected) : EuiMessageBase
+{
+    public readonly NetEntity Apc = apc;
+    public readonly bool Selected = selected;
+}
+
+[Serializable, NetSerializable]
 public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : EuiMessageBase
 {
     public readonly MalfAiModule Module = module;
@@ -36,7 +43,7 @@ public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : E
 }
 
 [Serializable, NetSerializable]
-public readonly record struct MalfAiSector(NetEntity Apc, string Beacon)
+public readonly record struct MalfAiSector(NetEntity Apc, string Beacon, bool Selected = false)
 {
     public string DisplayName()
     {
@@ -69,6 +76,9 @@ public sealed class MalfAiState : EuiStateBase
     public bool Monitor;
     public bool Accelerator;
     public bool Finalizing;
+    public int FinaleCount;
+    public int FinaleLimit;
+    public int RetryRemaining;
     public bool Completed;
     public List<MalfAiSector> Sectors = new();
     public int LightsCost;
