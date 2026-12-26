@@ -10,7 +10,8 @@
     itemIconStyle: NoItem
   - type: Sprite
     sprite: Interface/Actions/actions_ai.rsi
-    state: mass_scanner
+    layers:
+    - state: mass_scanner
   - type: InstantAction
     event: !type:MalfAiShopEvent
 
@@ -26,7 +27,8 @@
     itemIconStyle: NoItem
   - type: Sprite
     sprite: Interface/Actions/actions_ai.rsi
-    state: door_overcharge_on
+    layers:
+    - state: door_overcharge_on
   - type: TargetAction
     checkCanAccess: false
     range: 0
