@@ -1,0 +1,57 @@
+- type: antag
+  id: MalfAi
+  name: malf-ai-name
+  objective: malf-ai-preference
+  antagonist: true
+  setPreference: true
+
+- type: antagSpecifier
+  parent: BaseAntagSpecifier
+  id: MalfAi
+  prefRoles: [ MalfAi ]
+  jobWhitelist: [ StationAi ]
+  multiAntagSetting: None
+  allowNonHumans: true
+  whitelist:
+    components:
+    - StationAiHeld
+  mindRoles:
+  - MindRoleMalfAi
+  briefing:
+    text: malf-ai-briefing
+
+- type: entity
+  parent: BaseMindRoleAntag
+  id: MindRoleMalfAi
+  name: Malfunctioning AI
+  components:
+  - type: MindRole
+    antagPrototype: MalfAi
+    exclusiveAntag: true
+    roleType: SiliconAntagonist
+  - type: MalfAiRole
+
+# Manual only. The rule submits the installed AI after jobs, never a lobby or ghost pool.
+- type: entity
+  parent: BaseGameRule
+  id: MalfAi
+  components:
+  - type: MalfAiRule
+  - type: AntagSelection
+    selectionTime: Never
+    antags: []
+    agentName: malf-ai-name
+
+- type: entity
+  parent: BaseObjective
+  id: MalfAiHoldObjective
+  name: Maintain control of the station's APC network
+  description: Keep the required number of APCs linked continuously. Check your private console for the quota.
+  components:
+  - type: Objective
+    issuer: Unknown
+    difficulty: 1
+    icon:
+      sprite: Structures/Power/apc.rsi
+      state: base
+  - type: MalfAiHoldCondition

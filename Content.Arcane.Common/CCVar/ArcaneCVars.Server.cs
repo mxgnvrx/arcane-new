@@ -4,6 +4,10 @@ namespace Content.Arcane.Common.CCVar;
 
 public sealed partial class ArcaneCVars
 {
+    /// <summary>Allow the manually started MalfAi game rule.</summary>
+    public static readonly CVarDef<bool> MalfAiEnabled =
+        CVarDef.Create("arcane.malf_ai_enabled", false, CVar.SERVERONLY);
+
     /// <summary>
     /// Allows the new server to upgrade a restored copy of the old Arcane database.
     /// Enable only for the first isolated start after restoring the old database.

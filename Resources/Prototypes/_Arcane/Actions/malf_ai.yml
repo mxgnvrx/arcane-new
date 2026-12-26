@@ -1,0 +1,39 @@
+- type: entity
+  parent: BaseMentalAction
+  id: ActionMalfAiShop
+  name: Private diagnostics
+  description: Review directive zero, network progress and available upgrades.
+  components:
+  - type: Action
+    temporary: true
+    useDelay: 0.5
+    itemIconStyle: NoItem
+  - type: Sprite
+    sprite: Interface/Actions/actions_ai.rsi
+    state: mass_scanner
+  - type: InstantAction
+    event: !type:MalfAiShopEvent
+
+- type: entity
+  parent: BaseMentalAction
+  id: ActionMalfAiCapture
+  name: Link APC
+  description: Link a powered APC in view of a working station camera. Target it again to cancel.
+  components:
+  - type: Action
+    temporary: true
+    useDelay: 0.5
+    itemIconStyle: NoItem
+  - type: Sprite
+    sprite: Interface/Actions/actions_ai.rsi
+    state: door_overcharge_on
+  - type: TargetAction
+    checkCanAccess: false
+    range: 0
+  - type: EntityTargetAction
+    rotateOnUse: false
+    canTargetSelf: false
+    whitelist:
+      components:
+      - StationAiWhitelist
+    event: !type:MalfAiCaptureEvent

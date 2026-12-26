@@ -1,0 +1,668 @@
+#nullable enable
+using System.Linq;
+using Content.Arcane.Client.Silicons.MalfAi;
+using Content.Arcane.Common.CCVar;
+using Content.Arcane.Server.Silicons.Boris;
+using Content.Arcane.Server.Silicons.MalfAi;
+using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.IntegrationTests.Fixtures;
+using Content.Server.GameTicking;
+using Content.Server.Objectives;
+using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Silicons.Laws;
+using Content.Server.Silicons.StationAi;
+using Content.Server.Station.Systems;
+using Content.Server.Wires;
+using Content.Shared.Access.Components;
+using Content.Shared.Access.Systems;
+using Content.Shared.Actions;
+using Content.Shared.Actions.Components;
+using Content.Shared.CCVar;
+using Content.Shared.Containers.ItemSlots;
+using Content.Shared.GameTicking;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Lock;
+using Content.Shared.Mind;
+using Content.Shared.Mobs;
+using Content.Shared.Mobs.Systems;
+using Content.Shared.Objectives.Systems;
+using Content.Shared.Power.EntitySystems;
+using Content.Shared.Roles;
+using Content.Shared.Silicons.Laws;
+using Content.Shared.Silicons.StationAi;
+using Content.Shared.Station.Components;
+using Content.Shared.SurveillanceCamera;
+using Content.Shared.Verbs;
+using Content.Shared.Wires;
+using Content.Trauma.Common.Silicons.Borgs;
+using Robust.Client.GameObjects;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared;
+using Robust.Shared.Configuration;
+using Robust.Shared.Containers;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
+using Robust.Shared.Map;
+using Robust.Shared.Network;
+using Robust.Shared.Prototypes;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed class MalfAiTest : GameTest
+{
+    private static readonly EntProtoId Rule = "MalfAi";
+    public override PoolSettings PoolSettings => new() { Connected = true, DummyTicker = false, Dirty = true };
+
+    [TestPrototypes]
+    private const string Map = """
+        - type: gameMap
+          id: MalfAiTestMap
+          mapName: MalfAiTestMap
+          mapPath: /Maps/Test/empty.yml
+          minPlayers: 0
+          stations:
+            Empty:
+              stationProto: StandardNanotrasenStation
+              components:
+              - type: StationNameSetup
+                mapNameTemplate: "Malf AI test"
+              - type: StationTraits
+                rolls: 0
+                groups: {}
+              - type: StationJobs
+                availableJobs:
+                  Passenger: [-1, -1]
+        """;
+
+    private EntityUid _brain, _core, _mind, _apc, _camera, _borg, _ruleId;
+    private NetEntity _netApc;
+    private EntityCoordinates _center;
+    private MalfAiRuleComponent _rule = default!;
+    private MalfAiRoleComponent _role = default!;
+    private SharedActionsSystem Actions => SEntMan.System<SharedActionsSystem>();
+    private SharedRoleSystem Roles => SEntMan.System<SharedRoleSystem>();
+    private ServerGameTicker Ticker => SEntMan.System<ServerGameTicker>();
+    private IConfigurationManager Config => Server.ResolveDependency<IConfigurationManager>();
+
+    private async Task StartStation()
+    {
+        await Server.WaitPost(() =>
+        {
+            Config.SetCVar(CCVars.GameLobbyEnabled, true);
+            Config.SetCVar(CCVars.GameMap, "MalfAiTestMap");
+            Ticker.RestartRound();
+            Ticker.PauseStart();
+            Ticker.SetGamePreset("sandbox");
+            Ticker.StartRound(force: true);
+        });
+        await Pair.SetAntagPreference("MalfAi", true);
+        var map = await Pair.CreateTestMap();
+        _center = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
+            var station = SpawnAtCenter("TestStation");
+            SEntMan.System<ServerStationSystem>().AddGridToStation(station, map.Grid);
+            for (var x = 1; x <= 3; x++)
+                SEntMan.System<SharedMapSystem>().SetTile(map.Grid, new Vector2i(x, 0), map.Tile.Tile);
+            var jobs = SEntMan.System<ServerStationJobsSystem>();
+            var player = ServerSession!;
+            Assert.That(jobs.TrySetJobSlot(station, "StationAi", 1, createSlot: true), Is.True);
+            Assert.That(jobs.TryAssignJob(station, "StationAi", player.UserId), Is.True);
+            _core = SpawnAtCenter("PlayerStationAiEmpty");
+            _brain = SpawnAtCenter("StationAiBrain");
+            _apc = SpawnAtCenter("APCBasic");
+            _netApc = SEntMan.GetNetEntity(_apc);
+            _camera = SEntMan.SpawnAttachedTo("SurveillanceCameraEngineering", _center.Offset(new Vector2(3, 0)));
+            _borg = SpawnAtCenter("BorgChassisGeneric");
+            var power = SEntMan.System<SharedPowerReceiverSystem>();
+            power.SetNeedsPower(_core, false);
+            power.SetNeedsPower(_camera, false);
+            Insert(_core);
+            var minds = SEntMan.System<SharedMindSystem>();
+            if (minds.TryGetMind(player, out var current, out _))
+                minds.WipeMind(current);
+            _mind = minds.CreateMind(player.UserId, "Network AI").Owner;
+            minds.TransferTo(_mind, _brain);
+            Roles.MindAddJobRole(_mind, jobPrototype: "StationAi");
+            Assert.That(player.AttachedEntity, Is.EqualTo(_brain));
+            Assert.That(Config.GetCVar(ArcaneCVars.MalfAiEnabled), Is.False);
+        });
+        await RunTicksSync(5);
+    }
+
+    [Test]
+    public async Task IncomeLimitAndActiveRoundRestart()
+    {
+        await StartStation();
+        EntityUid second = default;
+        await Server.WaitAssertion(() =>
+        {
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
+            _rule.CaptureDuration = 0.3f;
+            _rule.IncomeInterval = 2;
+            _rule.IncomeLimit = 1;
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            _role = role!.Value.Comp2;
+            Capture();
+            Capture(second);
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+        });
+        await RunSeconds(0.6f);
+        await Server.WaitAssertion(() =>
+        {
+            Capture();
+            Assert.That(_rule.Target, Is.Null, "Already linked.");
+            Capture(second);
+        });
+        await RunSeconds(2.6f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Has.Count.EqualTo(2));
+            Assert.That(_role.Cpu, Is.EqualTo(1));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1.3f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(second));
+            Assert.That(_role.Cpu, Is.EqualTo(1), "A standby APC cannot bank income.");
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(2));
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(second), Is.False);
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
+            _rule.CaptureDuration = 0.3f;
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            Assert.That(role!.Value.Comp2.Cpu, Is.Zero);
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+            Capture(second);
+        });
+        await RunSeconds(0.6f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            Ticker.RestartRound();
+            Ticker.PauseStart();
+        });
+        await RunTicksSync(15);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(Ticker.IsGameRuleAdded<MalfAiRuleComponent>(), Is.False);
+            Assert.That(SEntMan.EntityQuery<MalfAiRoleComponent>().Any(), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task StationAiNetworkLifecycle()
+    {
+        await StartStation();
+        await Server.WaitAssertion(() => Assert.That(Ticker.StartGameRule(Rule), Is.True));
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+            Roles.MindAddJobRole(_mind, jobPrototype: "Passenger");
+            Assert.That(Ticker.StartGameRule(Rule), Is.True);
+        });
+        await RunTicksSync(2);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Roles.MindAddJobRole(_mind, jobPrototype: "StationAi");
+        });
+        await Pair.SetAntagPreference("MalfAi", false);
+        await Server.WaitAssertion(() => Assert.That(Ticker.StartGameRule(Rule), Is.True));
+        await RunTicksSync(3);
+        await Server.WaitAssertion(AssertNoRole);
+        await Pair.SetAntagPreference("MalfAi", true);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _ruleId = gameRule!.Value.Owner;
+            _rule = SComp<MalfAiRuleComponent>(_ruleId);
+            _rule.CaptureDuration = 1;
+            _rule.AcceleratedDuration = 0.5f;
+            _rule.IncomeInterval = 1;
+            _rule.HoldDuration = 3;
+            _rule.MonitorCost = 1;
+            _rule.AcceleratorCost = 2;
+            _rule.CpuCapacity = 4;
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Brain, Is.EqualTo(_brain));
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            _role = role!.Value.Comp2;
+            Assert.That(_rule.Required, Is.EqualTo(1));
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(ActionCount(_borg), Is.Zero);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Has.Count.EqualTo(1));
+            var foreign = new MalfAiShopEvent { Performer = _borg, Action = Actions.GetAction(_rule.Shop!.Value)!.Value };
+            SEntMan.EventBus.RaiseLocalEvent(_brain, foreign);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+            Assert.That(_rule.Window, Is.Not.Null);
+            _rule.Window!.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_role.Monitor, Is.False);
+            var laws = SEntMan.System<SiliconLawSystem>();
+            laws.SetLaws([new SiliconLaw { LawString = "Test upload", Order = 1 }], _brain);
+            Assert.That(laws.GetLaws(_brain).Laws.Single().LawString, Is.EqualTo("Test upload"));
+            Assert.That(_rule.Window.GetNewState(), Is.TypeOf<MalfAiState>());
+            Assert.That(Ticker.StartGameRule(Rule), Is.True);
+        });
+
+        await CheckCaptureAndShop();
+        await CheckRepair();
+        await CheckTransfers();
+        await CheckCorePower();
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.7f);
+        var balance = 0;
+        await Server.WaitAssertion(() =>
+        {
+            balance = _role.Cpu;
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            SEntMan.System<MobStateSystem>().ChangeMobState(_brain, MobState.Dead);
+            Assert.That(_rule.Brain, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(ActionCount(_brain), Is.Zero);
+        });
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(balance));
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+            Ticker.RestartRound();
+            Ticker.PauseStart();
+        });
+        await RunTicksSync(2);
+        await Server.WaitAssertion(() => Assert.That(Ticker.IsGameRuleAdded<MalfAiRuleComponent>(), Is.False));
+    }
+
+    private async Task CheckCaptureAndShop()
+    {
+        var accessCount = 0;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(WireDetection(), Is.False);
+            Assert.That(SComp<ApcComponent>(_apc).Net, Is.Not.Null);
+            var cameras = SEntMan.System<SharedSurveillanceCameraSystem>();
+            cameras.SetActive(_camera, false);
+            Capture();
+            Assert.That(_rule.Target, Is.Null, "The AI core alone cannot provide surveillance coverage.");
+            cameras.SetActive(_camera, true);
+            var wall = SEntMan.SpawnAttachedTo("WallSolid", _center.Offset(new Vector2(1, 0)));
+            Capture();
+            Assert.That(_rule.Target, Is.Null, "A machine behind an opaque wall is not visible to the camera.");
+            SEntMan.DeleteEntity(wall);
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            Capture();
+            SEntMan.System<SharedPowerReceiverSystem>().SetPowerDisabled(_camera, true);
+        });
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            SEntMan.System<SharedPowerReceiverSystem>().SetPowerDisabled(_camera, false);
+        });
+        await RunTicksSync(4);
+        await Server.WaitAssertion(() =>
+        {
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            SEntMan.System<AccessReaderSystem>().SetDenyTags((_apc, SComp<AccessReaderComponent>(_apc)), ["Engineering"]);
+        });
+        await RunSeconds(1.2f);
+        NetEntity capture = default;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Links, Is.Empty, "Access was revoked before the timer expired.");
+            SEntMan.System<AccessReaderSystem>().ClearDenyTags((_apc, SComp<AccessReaderComponent>(_apc)));
+            capture = SEntMan.GetNetEntity(_rule.Capture!.Value);
+        });
+        await Client.WaitAssertion(() =>
+        {
+            var action = CEntMan.GetEntity(capture);
+            var user = CEntMan.GetComponent<ActionComponent>(action).AttachedEntity!.Value;
+            Assert.That(CEntMan.System<SharedActionsSystem>().ValidateEntityTarget(user, CEntMan.GetEntity(_netApc),
+                (action, CComp<EntityTargetActionComponent>(action))), Is.True);
+            CEntMan.RaisePredictiveEvent(new RequestPerformActionEvent(capture, _netApc));
+        });
+        await RunTicksSync(8);
+        await Server.WaitAssertion(() => Assert.That(_rule.Target, Is.EqualTo(_apc)));
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.True);
+            Assert.That(_role.Cpu, Is.Zero);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1.1f);
+        await Client.WaitAssertion(() => AssertDisplay(false));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Held, Is.Zero);
+            Assert.That(_role.Cpu, Is.Zero);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+            accessCount = SComp<AccessReaderComponent>(_apc).AccessLog.Count;
+            Capture();
+        });
+        await RunSeconds(5.5f);
+        await Client.WaitAssertion(() =>
+        {
+            AssertDisplay(true);
+            var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+            Assert.That(window.FindControl<Button>("Monitor").Disabled, Is.False);
+            Assert.That(window.FindControl<RichTextLabel>("Balance").Text, Does.Contain("4 / 4"));
+            var culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
+            try
+            {
+                Client.CfgMan.SetCVar(CVars.LocCultureName, "en-US");
+                Assert.That(window.Title, Is.EqualTo("Private diagnostics"));
+                Client.CfgMan.SetCVar(CVars.LocCultureName, "ru-RU");
+                Assert.That(window.Title, Is.EqualTo("Закрытая диагностика"));
+                Assert.That(window.FindControl<RichTextLabel>("Balance").Text, Does.Contain("ЛКП"));
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                foreach (var id in new[] { "ActionMalfAiShop", "ActionMalfAiCapture", "MalfAiHoldObjective", "MindRoleMalfAi" })
+                {
+                    Assert.That(loc.GetEntityData(id).Name, Does.Match("[А-Яа-я]"), id);
+                    if (id != "MindRoleMalfAi")
+                        Assert.That(loc.GetEntityData(id).Desc, Does.Match("[А-Яа-я]"), id);
+                }
+            }
+            finally
+            {
+                Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
+            }
+        });
+        EntityUid engineer = default;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<AccessReaderComponent>(_apc).AccessLog.Count, Is.LessThanOrEqualTo(accessCount + 2));
+            Assert.That(_role.Cpu, Is.EqualTo(4));
+            var mind = SComp<MindComponent>(_mind);
+            Assert.That(SEntMan.System<SharedObjectivesSystem>().GetProgress(mind.Objectives.Single(), (_mind, mind)), Is.EqualTo(1));
+            var summary = new ObjectivesTextGetInfoEvent([], string.Empty);
+            SEntMan.EventBus.RaiseLocalEvent(_ruleId, ref summary);
+            Assert.That(summary.Minds.Single().Item1, Is.EqualTo(_mind));
+            Assert.That(summary.AgentName, Is.EqualTo(Loc.GetString("malf-ai-name")));
+            Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
+            var stale = _rule.Window!;
+            stale.Close();
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+            stale.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_role.Monitor, Is.False);
+            Assert.That(_role.Cpu, Is.EqualTo(4));
+            var shop = _rule.Window!;
+            shop.HandleMessage(new MalfAiPurchaseMessage((MalfAiModule) 99));
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_role.Cpu, Is.EqualTo(3));
+            Assert.That(_role.Monitor, Is.True);
+            Assert.That(WireDetection(), Is.True);
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+            Assert.That(_role.Cpu, Is.EqualTo(1));
+            engineer = SpawnAtCenter("MobHuman");
+            var wire = SEntMan.System<WiresSystem>().TryGetWires<AiInteractWireAction>(_apc).Single();
+            Assert.That(wire.Action!.Cut(engineer, wire), Is.True);
+        });
+        await RunTicksSync(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Is.Empty);
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            var wire = SEntMan.System<WiresSystem>().TryGetWires<AiInteractWireAction>(_apc).Single();
+            Assert.That(wire.Action!.Mend(engineer, wire), Is.True);
+            Capture();
+            Assert.That(_rule.Remaining, Is.EqualTo(0.5f));
+        });
+        await RunSeconds(0.7f);
+    }
+
+    private async Task CheckRepair()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            var user = SpawnAtCenter("MobHuman");
+            var tool = SpawnAtCenter("Multitool");
+            Assert.That(SEntMan.System<SharedHandsSystem>().TryPickupAnyHand(user, tool), Is.True);
+            var verbs = SEntMan.System<SharedVerbSystem>();
+            var label = Loc.GetString("malf-ai-repair");
+            Assert.That(verbs.GetLocalVerbs(_apc, user, typeof(AlternativeVerb)).Any(v => v.Text == label), Is.False);
+            Assert.That(SEntMan.System<SharedWiresSystem>().TogglePanel(_apc, SComp<WiresPanelComponent>(_apc), true), Is.True);
+            var verb = verbs.GetLocalVerbs(_apc, user, typeof(AlternativeVerb)).Single(v => v.Text == label);
+            verbs.ExecuteVerb(verb, user, _apc);
+        });
+        await RunSeconds(5);
+        await Client.WaitAssertion(() => AssertDisplay(false));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(SComp<PowerNetworkBatteryComponent>(_apc).NetworkBattery.CurrentStorage, Is.Positive);
+            Assert.That(_role.Completed, Is.True);
+            _rule.CpuCapacity = 12;
+            Capture();
+            Assert.That(_rule.Target, Is.Null, "A repair must protect this APC against immediate recapture.");
+        });
+        await RunSeconds(20);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(4));
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+        });
+        await RunSeconds(0.7f);
+    }
+
+    private async Task CheckTransfers()
+    {
+        EntityUid card = default;
+        var cpu = 0;
+        await Server.WaitAssertion(() =>
+        {
+            cpu = _role.Cpu;
+            var shop = _rule.Window!;
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            card = SpawnAtCenter("Intellicard");
+            Remove(_brain);
+            Insert(card);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+        });
+        await RunSeconds(1.2f);
+        await Client.WaitAssertion(() =>
+            Assert.That(Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>(), Is.Empty));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Remove(_brain);
+            Insert(_core);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.7f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            // Install a fresh shell on the same station, before physics can move it off the test tile.
+            _borg = SpawnAtCenter("BorgChassisGeneric");
+            var tracker = SEntMan.AddComponent<StationTrackerComponent>(_borg);
+            SEntMan.System<ServerStationSystem>().SetStation((_borg, tracker), _rule.Station);
+            SEntMan.System<LockSystem>().Unlock(_borg, null);
+            Assert.That(SEntMan.System<SharedWiresSystem>().TogglePanel(_borg, SComp<WiresPanelComponent>(_borg), true), Is.True);
+            Assert.That(SEntMan.System<ItemSlotsSystem>().TryInsert(_borg, "cell_slot", SpawnAtCenter("PowerCellHigh"), user: null), Is.True);
+            var board = SpawnAtCenter("AiRemoteBrain");
+            var install = new BorgChassisInteractAfterEvent(_borg, SpawnAtCenter("MobHuman"));
+            SEntMan.EventBus.RaiseLocalEvent(board, ref install);
+            Assert.That(install.Handled, Is.True);
+            Assert.That(SComp<StationAiCoreComponent>(_core).Remote, Is.True);
+            Assert.That(SEntMan.System<MobStateSystem>().IsIncapacitated(_borg), Is.False);
+            Assert.That(SEntMan.System<BorisSystem>().TryControl(_brain, _borg), Is.True);
+            Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(_borg));
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(ActionCount(_borg), Is.Zero);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Remove(board);
+            Assert.That(ServerSession.AttachedEntity, Is.EqualTo(_brain));
+        });
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+            Capture();
+        });
+        await RunSeconds(0.7f);
+        var name = ServerSession!.Name;
+        var net = Client.ResolveDependency<IClientNetManager>();
+        await Client.WaitPost(() => net.ClientDisconnect("Malf AI network test"));
+        await RunTicksSync(30);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Server.PlayerMan.PlayerCount, Is.Zero);
+            Assert.That(_rule.Brain, Is.Null);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Assert.That(ActionCount(_brain), Is.Zero);
+        });
+        Client.SetConnectTarget(Server);
+        await Client.WaitPost(() => net.ClientConnect(null!, 0, name));
+        await RunTicksSync(20);
+        await RunUntilSynced();
+        await Server.WaitAssertion(() => Assert.That(ActionCount(_brain), Is.EqualTo(2)));
+    }
+
+    private async Task CheckCorePower()
+    {
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.7f);
+        var balance = 0;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            balance = _role.Cpu;
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(_core, true);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<Content.Shared.Power.Components.ApcPowerReceiverBatteryComponent>(_core).Enabled, Is.True);
+            Assert.That(SEntMan.System<MobStateSystem>().IsAlive(_brain), Is.True);
+            Assert.That(_role.Cpu, Is.EqualTo(balance));
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(_core, false);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => Assert.That(ActionCount(_brain), Is.EqualTo(2)));
+    }
+
+    private bool WireDetection()
+    {
+        var ev = new StationAiSystem.StationAiWireDetectionEvent();
+        SEntMan.EventBus.RaiseLocalEvent(_brain, ref ev);
+        return ev.Enabled;
+    }
+
+    private void AssertDisplay(bool linked)
+    {
+        var apc = CEntMan.GetEntity(_netApc);
+        Assert.That(CEntMan.HasComponent<MalfAiLinkedComponent>(apc), Is.EqualTo(linked));
+        var sprites = CEntMan.System<SpriteSystem>();
+        Assert.That(sprites.TryGetLayer((apc, CComp<SpriteComponent>(apc)),
+            "malf-ai-link", out var layer, false), Is.EqualTo(linked));
+        if (linked)
+        {
+            Assert.That(layer!.Offset.Y, Is.Positive);
+            Assert.That(layer.ShaderPrototype, Is.EqualTo(SpriteSystem.UnshadedId));
+        }
+    }
+
+    private EntityUid SpawnAtCenter(string proto) => SEntMan.SpawnAttachedTo(proto, _center);
+
+    private void Insert(EntityUid holder) =>
+        Assert.That(SEntMan.System<ItemSlotsSystem>().TryInsert(holder, StationAiCoreComponent.Container, _brain, user: null), Is.True);
+
+    private void Remove(EntityUid item)
+    {
+        var containers = SEntMan.System<SharedContainerSystem>();
+        Assert.That(containers.TryGetContainingContainer(item, out var slot), Is.True);
+        Assert.That(containers.Remove(item, slot!), Is.True);
+    }
+
+    private void Capture() => Capture(_apc);
+
+    private void Capture(EntityUid target) =>
+        Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Capture!.Value)!.Value,
+            new MalfAiCaptureEvent { Target = target }, predicted: false), Is.True);
+
+    private int ActionCount(EntityUid user) =>
+        Actions.GetActions(user).Count(action => SComp<MetaDataComponent>(action).EntityPrototype?.ID
+            is "ActionMalfAiShop" or "ActionMalfAiCapture");
+
+    private void AssertNoRole()
+    {
+        Assert.That(WireDetection(), Is.False);
+        Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
+        Assert.That(ActionCount(_brain), Is.Zero);
+        Assert.That(ActionCount(_borg), Is.Zero);
+    }
+}

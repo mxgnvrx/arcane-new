@@ -1,0 +1,111 @@
+using System.Diagnostics.CodeAnalysis;
+using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.EUI;
+using Content.Shared.Eui;
+using Content.Shared.Silicons.StationAi;
+using Robust.Shared.Player;
+
+namespace Content.Arcane.Server.Silicons.MalfAi;
+
+public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule, EntityUid brain) : BaseEui
+{
+    public override void Opened() => StateDirty();
+
+    public override void Closed()
+    {
+        if (rule.Window == this)
+            rule.Window = null;
+    }
+
+    private bool Authorized([NotNullWhen(true)] out MalfAiRoleComponent? role)
+    {
+        role = null;
+        return !IsShutDown && rule.Window == this && Player.AttachedEntity == brain &&
+               system.CanUseShop(rule, brain, Player, out role);
+    }
+
+    public override EuiStateBase GetNewState()
+    {
+        if (!Authorized(out var role))
+            return new MalfAiState();
+
+        return new MalfAiState
+        {
+            Cpu = role.Cpu,
+            Capacity = rule.CpuCapacity,
+            Links = rule.Links.Count,
+            Required = rule.Required,
+            HoldRemaining = role.Completed ? 0 : (int) MathF.Ceiling(rule.HoldDuration - rule.Held),
+            CaptureRemaining = (int) MathF.Ceiling(rule.Remaining),
+            Monitor = role.Monitor,
+            Accelerator = role.Accelerator,
+            MonitorCost = rule.MonitorCost,
+            AcceleratorCost = rule.AcceleratorCost,
+            IncomeInterval = rule.IncomeInterval,
+            IncomeLimit = rule.IncomeLimit,
+            CaptureDuration = rule.CaptureDuration,
+            AcceleratedDuration = rule.AcceleratedDuration,
+        };
+    }
+
+    public override void HandleMessage(EuiMessageBase msg)
+    {
+        if (rule.Window != this || IsShutDown)
+            return;
+
+        if (msg is not MalfAiPurchaseMessage purchase)
+        {
+            base.HandleMessage(msg);
+            return;
+        }
+
+        if (!Authorized(out var role))
+        {
+            Close();
+            return;
+        }
+
+        switch (purchase.Module)
+        {
+            case MalfAiModule.WireMonitor when !role.Monitor && role.Cpu >= rule.MonitorCost:
+                role.Cpu -= rule.MonitorCost;
+                role.Monitor = true;
+                break;
+            case MalfAiModule.Accelerator when !role.Accelerator && role.Cpu >= rule.AcceleratorCost:
+                role.Cpu -= rule.AcceleratorCost;
+                role.Accelerator = true;
+                break;
+            default:
+                return;
+        }
+
+        StateDirty();
+    }
+}
+
+public sealed partial class MalfAiRuleSystem
+{
+    [Dependency] private EuiManager _eui = default!;
+
+    internal bool CanUseShop(MalfAiRuleComponent owner, EntityUid brain, ICommonSession player,
+        [NotNullWhen(true)] out MalfAiRoleComponent? role) =>
+        TryActive(brain, out var rule, out role) && rule == owner &&
+        TryComp<ActorComponent>(brain, out var actor) && actor.PlayerSession == player;
+
+    private void OnShop(Entity<StationAiHeldComponent> ent, ref MalfAiShopEvent args)
+    {
+        if (args.Handled || args.Performer != ent.Owner || !TryActive(ent.Owner, out var rule, out _) ||
+            rule.Shop != args.Action.Owner || !TryComp<ActorComponent>(ent, out var actor))
+            return;
+
+        args.Handled = true;
+        if (rule.Window != null)
+        {
+            rule.Window.Close();
+            return;
+        }
+
+        rule.Window = new MalfAiEui(this, rule, ent.Owner);
+        _eui.OpenEui(rule.Window, actor.PlayerSession);
+    }
+}

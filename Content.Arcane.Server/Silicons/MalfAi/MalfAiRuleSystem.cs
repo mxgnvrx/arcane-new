@@ -1,0 +1,266 @@
+using System.Diagnostics.CodeAnalysis;
+using Content.Arcane.Common.CCVar;
+using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Silicons.StationAi;
+using Content.Server.Station.Systems;
+using Content.Shared.Actions;
+using Content.Shared.Antag;
+using Content.Shared.Antag.Components;
+using Content.Shared.GameTicking;
+using Content.Shared.GameTicking.Components;
+using Content.Shared.GameTicking.Rules;
+using Content.Shared.Mind;
+using Content.Shared.Mobs;
+using Content.Shared.Mobs.Systems;
+using Content.Shared.Objectives.Components;
+using Content.Shared.Roles;
+using Content.Shared.Roles.Jobs;
+using Content.Shared.Silicons.StationAi;
+using Robust.Shared.Configuration;
+using Robust.Shared.Enums;
+using Robust.Shared.Player;
+
+namespace Content.Arcane.Server.Silicons.MalfAi;
+
+public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponent>
+{
+    [Dependency] private IConfigurationManager _config = default!;
+    [Dependency] private AntagSelectionSystem _selection = default!;
+    [Dependency] private SharedJobSystem _jobs = default!;
+    [Dependency] private SharedRoleSystem _roles = default!;
+    [Dependency] private SharedMindSystem _minds = default!;
+    [Dependency] private MobStateSystem _mobs = default!;
+    [Dependency] private StationAiSystem _ai = default!;
+    [Dependency] private ServerStationSystem _stations = default!;
+    [Dependency] private ServerStationJobsSystem _assignments = default!;
+    [Dependency] private SharedActionsSystem _actions = default!;
+    [Dependency] private PowerNetSystem _power = default!;
+
+    private static readonly ProtoId<AntagSpecifierPrototype> Specifier = "MalfAi";
+    private static readonly ProtoId<JobPrototype> AiJob = "StationAi";
+    private static readonly EntProtoId Objective = "MalfAiHoldObjective";
+
+    public override void Initialize()
+    {
+        base.Initialize();
+        UpdatesAfter.Add(typeof(ApcSystem));
+        UpdatesAfter.Add(typeof(PowerNetSystem));
+        SubscribeLocalEvent<StationAiHeldComponent, ComponentShutdown>(OnRemoved);
+        SubscribeLocalEvent<StationAiHeldComponent, PlayerDetachedEvent>(OnDetached);
+        SubscribeLocalEvent<StationAiHeldComponent, MobStateChangedEvent>(OnMobState);
+        SubscribeLocalEvent<StationAiHeldComponent, StationAiSystem.StationAiWireDetectionEvent>(OnWireDetection);
+        SubscribeLocalEvent<StationAiHeldComponent, MalfAiShopEvent>(OnShop);
+        SubscribeLocalEvent<StationAiHeldComponent, MalfAiCaptureEvent>(OnCapture);
+        SubscribeLocalEvent<MalfAiHoldConditionComponent, ObjectiveGetProgressEvent>(OnProgress);
+        SubscribeLocalEvent<MalfAiRuleComponent, ComponentShutdown>(OnShutdown);
+        InitializeRepair();
+    }
+
+    protected override void ActiveTick(EntityUid uid, MalfAiRuleComponent rule, GameRuleComponent gameRule, float frameTime)
+    {
+        if (!_config.GetCVar(ArcaneCVars.MalfAiEnabled))
+        {
+            GameTicker.EndGameRule((uid, gameRule));
+            return;
+        }
+
+        if (GameTicker.RunLevel != GameRunLevel.InRound)
+        {
+            Release(rule);
+            return;
+        }
+
+        // A manual start gets exactly one selection attempt, after job assignment.
+        if (rule.Mind == null ? !TrySelect(uid, rule) : TerminatingOrDeleted(rule.Role))
+        {
+            GameTicker.EndGameRule((uid, gameRule));
+            return;
+        }
+
+        if (!TryController(rule, out var brain, out var core, out var role))
+        {
+            Release(rule);
+            return;
+        }
+
+        if (rule.Brain != brain || rule.Core != core)
+        {
+            Release(rule);
+            rule.Brain = brain;
+            rule.Core = core;
+            rule.Shop = _actions.AddAction(brain, rule.ShopAction);
+            rule.Capture = _actions.AddAction(brain, rule.CaptureAction);
+        }
+
+        TickNetwork(rule, role, brain, frameTime);
+    }
+
+    private bool TrySelect(EntityUid uid, MalfAiRuleComponent rule)
+    {
+        var existing = AllEntityQuery<MalfAiRoleComponent>();
+        if (existing.MoveNext(out _, out _))
+            return false;
+
+        var selection = Comp<AntagSelectionComponent>(uid);
+        var candidates = EntityQueryEnumerator<StationAiHeldComponent, ActorComponent>();
+        while (candidates.MoveNext(out var brain, out _, out var actor))
+        {
+            var player = actor.PlayerSession;
+            if (!_minds.TryGetMind(player, out var mind, out var data) ||
+                !TryInstallation(mind, data, brain, player, out var core, out var station) ||
+                _roles.MindIsAntagonist(mind))
+                continue;
+
+            var count = CountTargets(core, station);
+            if (count == 0 || !_selection.TryMakeAntag((uid, selection), Specifier, player, checkPref: true))
+                continue;
+
+            if (!_roles.MindHasRole<MalfAiRoleComponent>(mind, out var role) ||
+                !_minds.TryAddObjective(mind, data, Objective))
+            {
+                _roles.MindRemoveRole<MalfAiRoleComponent>(mind);
+                return false;
+            }
+
+            rule.Mind = mind;
+            rule.User = player.UserId;
+            rule.Role = role.Value.Owner;
+            rule.Station = station;
+            rule.Required = Math.Clamp((count + 9) / 10, 1, 8);
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryInstallation(EntityUid mind, MindComponent data, EntityUid brain, ICommonSession player,
+        out EntityUid core, out EntityUid station)
+    {
+        core = station = default;
+        if (player.Status != SessionStatus.InGame || player.AttachedEntity != brain ||
+            data.UserId != player.UserId || data.IsVisitingEntity || data.CurrentEntity != brain ||
+            data.OwnedEntity != brain || TerminatingOrDeleted(brain) || Paused(brain) ||
+            !HasComp<StationAiHeldComponent>(brain) || !_mobs.IsAlive(brain) ||
+            !_minds.TryGetMind(brain, out var current, out _) || current != mind ||
+            !_jobs.MindTryGetJobId(mind, out var job) || job != AiJob ||
+            !_ai.TryGetCore(brain, out var holder) || TerminatingOrDeleted(holder.Owner) ||
+            !_ai.TryGetHeld(holder, out var held) || held != brain ||
+            !Transform(holder.Owner).Anchored || Paused(holder.Owner) ||
+            !TryComp<ApcPowerReceiverComponent>(holder.Owner, out var receiver) || !_power.IsPoweredCalculate(receiver) ||
+            _stations.GetOwningStation(holder.Owner) is not { } owner ||
+            !_assignments.TryGetPlayerJobs(owner, player.UserId, out var jobs) || !jobs.Contains(AiJob))
+            return false;
+
+        core = holder.Owner;
+        station = owner;
+        return true;
+    }
+
+    private bool TryController(MalfAiRuleComponent rule, out EntityUid brain, out EntityUid core,
+        [NotNullWhen(true)] out MalfAiRoleComponent? role)
+    {
+        brain = core = default;
+        role = null;
+        if (rule.Mind is not { } mind || !TryComp<MindComponent>(mind, out var data) ||
+            data.UserId != rule.User || data.OwnedEntity is not { } body ||
+            !TryComp<ActorComponent>(body, out var actor) ||
+            !_minds.TryGetMind(actor.PlayerSession, out var active, out _) || active != mind ||
+            !_roles.MindHasRole<MalfAiRoleComponent>(mind, out var found) || found.Value.Owner != rule.Role ||
+            !TryInstallation(mind, data, body, actor.PlayerSession, out core, out var station) || station != rule.Station)
+            return false;
+
+        brain = body;
+        role = found.Value.Comp2;
+        return true;
+    }
+
+    private MalfAiRuleComponent? FindRule(EntityUid brain)
+    {
+        var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
+        while (rules.MoveNext(out _, out var rule, out _))
+        {
+            if (rule.Brain == brain)
+                return rule;
+        }
+
+        return null;
+    }
+
+    private bool TryActive(EntityUid brain, [NotNullWhen(true)] out MalfAiRuleComponent? rule,
+        [NotNullWhen(true)] out MalfAiRoleComponent? role)
+    {
+        rule = FindRule(brain);
+        role = null;
+        return rule != null && GameTicker.RunLevel == GameRunLevel.InRound &&
+               _config.GetCVar(ArcaneCVars.MalfAiEnabled) &&
+               TryController(rule, out var current, out var core, out role) && current == brain && core == rule.Core;
+    }
+
+    private void OnWireDetection(Entity<StationAiHeldComponent> ent, ref StationAiSystem.StationAiWireDetectionEvent args)
+    {
+        if (TryActive(ent.Owner, out _, out var role) && role.Monitor)
+            args.Enabled = true;
+    }
+
+    private void OnProgress(Entity<MalfAiHoldConditionComponent> ent, ref ObjectiveGetProgressEvent args)
+    {
+        args.Progress = _roles.MindHasRole<MalfAiRoleComponent>(args.MindId, out var role) &&
+                        role.Value.Comp2.Completed ? 1f : 0f;
+    }
+
+    private void OnRemoved(Entity<StationAiHeldComponent> ent, ref ComponentShutdown args) =>
+        Release(FindRule(ent.Owner));
+
+    private void OnDetached(Entity<StationAiHeldComponent> ent, ref PlayerDetachedEvent args) =>
+        Release(FindRule(ent.Owner));
+
+    private void OnMobState(Entity<StationAiHeldComponent> ent, ref MobStateChangedEvent args)
+    {
+        if (args.NewMobState != MobState.Alive)
+            Release(FindRule(ent.Owner));
+    }
+
+    private void Release(MalfAiRuleComponent? rule)
+    {
+        if (rule?.Brain == null)
+            return;
+
+        rule.Brain = null;
+        rule.Window?.Close();
+        _actions.RemoveAction(rule.Shop);
+        _actions.RemoveAction(rule.Capture);
+        rule.Shop = rule.Capture = rule.Target = null;
+        rule.Held = rule.Remaining = 0;
+        foreach (var target in rule.Links.Keys)
+        {
+            if (!TerminatingOrDeleted(target))
+                RemComp<MalfAiLinkedComponent>(target);
+        }
+
+        rule.Links.Clear();
+    }
+
+    private void OnShutdown(Entity<MalfAiRuleComponent> ent, ref ComponentShutdown args) => ClearRule(ent.Comp);
+
+    protected override void Ended(Entity<MalfAiRuleComponent> ent, ref GameRuleEndedEvent args) => ClearRule(ent.Comp);
+
+    private void ClearRule(MalfAiRuleComponent rule)
+    {
+        Release(rule);
+        rule.ProtectedUntil.Clear();
+        if (rule.Mind is not { } mind)
+            return;
+
+        rule.Mind = null;
+        if (EntityManager.ShuttingDown || TerminatingOrDeleted(mind) || !TryComp<MindComponent>(mind, out var data))
+            return;
+
+        var index = data.Objectives.FindIndex(HasComp<MalfAiHoldConditionComponent>);
+        if (index >= 0)
+            _minds.TryRemoveObjective(mind, data, index);
+        if (_roles.MindHasRole<MalfAiRoleComponent>(mind, out var role) && role.Value.Owner == rule.Role)
+            _roles.MindRemoveRole<MalfAiRoleComponent>(mind);
+    }
+}

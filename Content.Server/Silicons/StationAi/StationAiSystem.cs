@@ -461,13 +461,17 @@ public sealed partial class StationAiSystem : SharedStationAiSystem
 
     private bool StationAiCanDetectWireSnipping(EntityUid uid)
     {
-        // TODO: The ability to detect snipped AI interaction wires
-        // should be a MALF ability and/or a purchased upgrade rather
-        // than something available to the station AI by default.
-        // When these systems are added, add the appropriate checks here.
-
-        return false;
+        // Arcane-Edit-Start
+        var ev = new StationAiWireDetectionEvent();
+        RaiseLocalEvent(uid, ref ev);
+        return ev.Enabled;
+        // Arcane-Edit-End
     }
+
+    // Arcane-Start
+    [ByRefEvent]
+    public record struct StationAiWireDetectionEvent(bool Enabled);
+    // Arcane-End
 
     public HashSet<EntityUid> GetStationAIs(EntityUid gridUid)
     {

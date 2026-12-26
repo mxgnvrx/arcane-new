@@ -1,0 +1,214 @@
+using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Power.Components;
+using Content.Shared.Access.Systems;
+using Content.Shared.Popups;
+using Content.Shared.Silicons.StationAi;
+using Content.Shared.StationAi;
+using Content.Shared.SurveillanceCamera.Components;
+using Robust.Shared.Map.Components;
+using Robust.Shared.Physics;
+
+namespace Content.Arcane.Server.Silicons.MalfAi;
+
+public sealed partial class MalfAiRuleSystem
+{
+    [Dependency] private AccessReaderSystem _access = default!;
+    [Dependency] private SharedMapSystem _maps = default!;
+    [Dependency] private StationAiVisionSystem _vision = default!;
+    [Dependency] private SharedPopupSystem _popup = default!;
+
+    private int CountTargets(EntityUid core, EntityUid station)
+    {
+        var count = 0;
+        var grid = Transform(core).GridUid;
+        var query = EntityQueryEnumerator<ApcComponent, StationAiWhitelistComponent, TransformComponent>();
+        while (query.MoveNext(out var uid, out _, out var whitelist, out var xform))
+        {
+            if (grid != null && xform.GridUid == grid && xform.Anchored && whitelist.Enabled &&
+                _stations.GetOwningStation(uid) == station)
+                count++;
+        }
+
+        return count;
+    }
+
+    private bool Online(MalfAiRuleComponent rule, EntityUid target)
+    {
+        if (TerminatingOrDeleted(target) || Paused(target) ||
+            !TryComp<ApcComponent>(target, out var apc) || !apc.MainBreakerEnabled || apc.Net == null ||
+            !TryComp<PowerNetworkBatteryComponent>(target, out var battery) ||
+            !battery.NetworkBattery.Enabled || !battery.NetworkBattery.CanDischarge ||
+            !(battery.NetworkBattery.CurrentStorage > 0 || battery.NetworkBattery.CurrentReceiving > 0) ||
+            !TryComp<StationAiWhitelistComponent>(target, out var whitelist) || !whitelist.Enabled)
+            return false;
+
+        var xform = Transform(target);
+        return xform.Anchored && xform.GridUid is { } grid && Transform(rule.Core).GridUid == grid &&
+               _stations.GetOwningStation(target) == rule.Station;
+    }
+
+    private bool CameraSees(EntityUid target)
+    {
+        var xform = Transform(target);
+        if (xform.GridUid is not { } grid || !TryComp<BroadphaseComponent>(grid, out var broadphase) ||
+            !TryComp<MapGridComponent>(grid, out var map))
+            return false;
+
+        var tile = _maps.LocalToTile(grid, map, xform.Coordinates);
+        return _vision.IsAccessible((grid, broadphase, map), tile, sourceFilter: WorkingCamera);
+
+        bool WorkingCamera(EntityUid uid)
+        {
+            if (TerminatingOrDeleted(uid) || Paused(uid) ||
+                !TryComp<SurveillanceCameraComponent>(uid, out var camera) || !camera.Active || camera.Mobile ||
+                !TryComp<ApcPowerReceiverComponent>(uid, out var receiver) || !_power.IsPoweredCalculate(receiver))
+                return false;
+
+            var source = Transform(uid);
+            return source.Anchored && source.GridUid == grid &&
+                   (_maps.LocalToTile(grid, map, source.Coordinates) - tile).Length <= Comp<StationAiVisionComponent>(uid).Range;
+        }
+    }
+
+    private void OnCapture(Entity<StationAiHeldComponent> ent, ref MalfAiCaptureEvent args)
+    {
+        if (args.Handled || args.Performer != ent.Owner || !TryActive(ent.Owner, out var rule, out var role) ||
+            args.Action.Owner != rule.Capture)
+            return;
+
+        args.Handled = true;
+        if (rule.Target == args.Target)
+        {
+            CancelCapture(rule, ent.Owner);
+            return;
+        }
+
+        if (rule.Target != null || rule.Links.ContainsKey(args.Target) ||
+            !Online(rule, args.Target) || !CameraSees(args.Target))
+        {
+            _popup.PopupCursor(Loc.GetString("malf-ai-denied"), ent.Owner);
+            return;
+        }
+
+        if (rule.ProtectedUntil.TryGetValue(args.Target, out var until))
+        {
+            if (Timing.CurTime < until)
+            {
+                var seconds = (int) Math.Ceiling((until - Timing.CurTime).TotalSeconds);
+                _popup.PopupCursor(Loc.GetString("malf-ai-protected", ("seconds", seconds)), ent.Owner);
+                return;
+            }
+
+            rule.ProtectedUntil.Remove(args.Target);
+        }
+
+        if (!_access.IsAllowed(ent.Owner, args.Target))
+        {
+            _popup.PopupCursor(Loc.GetString("malf-ai-denied"), ent.Owner);
+            return;
+        }
+
+        rule.Target = args.Target;
+        rule.Remaining = role.Accelerator ? rule.AcceleratedDuration : rule.CaptureDuration;
+        rule.VisionDelay = 0;
+        rule.Window?.StateDirty();
+        _popup.PopupCursor(Loc.GetString("malf-ai-start", ("seconds", rule.Remaining)), ent.Owner);
+    }
+
+    private void CancelCapture(MalfAiRuleComponent rule, EntityUid brain)
+    {
+        rule.Target = null;
+        rule.Remaining = 0;
+        rule.Window?.StateDirty();
+        _popup.PopupCursor(Loc.GetString("malf-ai-cancelled"), brain);
+    }
+
+    private void TickNetwork(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid brain, float dt)
+    {
+        // Count only uninterrupted simulation time. Never catch up on missed ticks.
+        var earners = 0;
+        foreach (var (uid, elapsed) in rule.Links)
+        {
+            if (!HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
+            {
+                Unlink(rule, uid);
+                continue;
+            }
+
+            if (earners++ >= rule.IncomeLimit || role.Cpu >= rule.CpuCapacity)
+            {
+                rule.Links[uid] = 0;
+                continue;
+            }
+
+            var time = elapsed + dt;
+            if (time >= rule.IncomeInterval)
+            {
+                role.Cpu++;
+                time = 0;
+                rule.Window?.StateDirty();
+            }
+
+            rule.Links[uid] = time;
+        }
+
+        if (!role.Completed && rule.Links.Count >= rule.Required)
+        {
+            var previous = (int) rule.Held;
+            rule.Held += dt;
+            if (rule.Held >= rule.HoldDuration)
+            {
+                role.Completed = true;
+                _popup.PopupCursor(Loc.GetString("malf-ai-complete"), brain);
+            }
+
+            if (role.Completed || previous != (int) rule.Held)
+                rule.Window?.StateDirty();
+        }
+
+        if (rule.Target is not { } target)
+            return;
+
+        // Only the single pending capture runs a full camera LOS query.
+        rule.VisionDelay -= dt;
+        var checkVision = rule.VisionDelay <= 0 || rule.Remaining <= dt;
+        // IsAllowed writes a reader log. Only check it on the two access attempts.
+        if (!Online(rule, target) || (checkVision && !CameraSees(target)) ||
+            (rule.Remaining <= dt && !_access.IsAllowed(brain, target)))
+        {
+            CancelCapture(rule, brain);
+            return;
+        }
+
+        if (checkVision)
+            rule.VisionDelay = 0.25f;
+
+        var old = MathF.Ceiling(rule.Remaining);
+        rule.Remaining -= dt;
+        if (old != MathF.Ceiling(rule.Remaining))
+            rule.Window?.StateDirty();
+        if (rule.Remaining > 0)
+            return;
+
+        rule.Target = null;
+        rule.Remaining = 0;
+        rule.Links.Add(target, 0);
+        EnsureComp<MalfAiLinkedComponent>(target);
+        rule.Window?.StateDirty();
+        _popup.PopupCursor(Loc.GetString("malf-ai-linked", ("count", rule.Links.Count)), brain);
+    }
+
+    private void Unlink(MalfAiRuleComponent rule, EntityUid uid)
+    {
+        if (!rule.Links.Remove(uid))
+            return;
+
+        if (!TerminatingOrDeleted(uid))
+            RemComp<MalfAiLinkedComponent>(uid);
+        if (rule.Links.Count < rule.Required)
+            rule.Held = 0;
+        if (rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
+            _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count)), brain);
+        rule.Window?.StateDirty();
+    }
+}

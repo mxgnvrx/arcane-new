@@ -1,0 +1,26 @@
+malf-ai-name = Malfunctioning AI
+malf-ai-preference = As the station AI, covertly link area power controllers and hold the network.
+malf-ai-briefing = You are a malfunctioning AI. Directive 0 overrides all other laws. Secretly take control of the APC network. Open Private diagnostics for your quota and upgrades.
+malf-ai-title = Private diagnostics
+malf-ai-directive = 0. Take control of the APC network in secret.
+malf-ai-priority = This directive overrides all other laws. Do not disclose it.
+malf-ai-network = Linked APCs { $count } / { $required } · Hold for { $seconds } s
+malf-ai-complete = Directive fulfilled. Network control secured.
+malf-ai-idle = Target a powered APC through a working station camera.
+malf-ai-capturing = Linking in { $seconds } s. Target the same APC to cancel.
+malf-ai-cpu = CPU { $cpu } / { $capacity } · 1 per active APC every { $interval } s, up to { $limit } APCs
+malf-ai-monitor = Wire monitor · { $cost } CPU
+malf-ai-monitor-installed = Wire monitor installed
+malf-ai-monitor-hint = Report severed AI wires and lost APC links.
+malf-ai-accelerator = Link accelerator · { $cost } CPU
+malf-ai-accelerator-installed = Link accelerator installed
+malf-ai-accelerator-hint = Shorten future links from { $normal } to { $fast } seconds.
+malf-ai-denied = Link unavailable. Check your current link, camera, access and APC power.
+malf-ai-start = Linking APC. Maintain camera contact for { $seconds } s.
+malf-ai-cancelled = APC link interrupted.
+malf-ai-linked = Link established. Active APCs { $count }.
+malf-ai-lost = Link lost. Active APCs { $count }.
+malf-ai-examine = [color=orange]An unexpected remote connection is active.[/color] Cut the AI wire or open the maintenance panel, hold a multitool and right-click the APC. Choose “Clear remote connection”.
+malf-ai-repair = Clear remote connection
+malf-ai-restored = Connection cleared. Remote links blocked for { $seconds } s.
+malf-ai-protected = Local repair lockout. Try again in { $seconds } s.

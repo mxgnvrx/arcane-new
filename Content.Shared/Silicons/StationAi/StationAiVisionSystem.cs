@@ -62,7 +62,10 @@ public sealed partial class StationAiVisionSystem : EntitySystem
     /// <summary>
     /// Returns whether a tile is accessible based on vision.
     /// </summary>
-    public bool IsAccessible(Entity<BroadphaseComponent, MapGridComponent> grid, Vector2i tile, float expansionSize = 8.5f, bool fastPath = false)
+    // Arcane-Edit-Start
+    public bool IsAccessible(Entity<BroadphaseComponent, MapGridComponent> grid, Vector2i tile,
+        float expansionSize = 8.5f, bool fastPath = false, Predicate<EntityUid>? sourceFilter = null)
+    // Arcane-Edit-End
     {
         // <Trauma> - lock all this because BUI checks are multithreaded and this isn't thread safe at all
         lock (_viewportTiles)
@@ -85,6 +88,11 @@ public sealed partial class StationAiVisionSystem : EntitySystem
             if (!seed.Comp.Enabled)
                 continue;
 
+            // Arcane-Start
+            if (sourceFilter != null && !sourceFilter(seed.Owner))
+                continue;
+            // Arcane-End
+
             if (seed.Comp.NeedsPower && !Paused(seed.Owner) && !_power.IsPowered(seed.Owner)) // Trauma - ignore power check if paused
                 continue;
 
@@ -94,7 +102,7 @@ public sealed partial class StationAiVisionSystem : EntitySystem
             _job.Data.Add(seed);
         }
 
-        if (_seeds.Count == 0)
+        if (_job.Data.Count == 0) // Arcane-Edit: _seeds.Count > _job.Data.Count
             return false;
 
         // Skip occluders step if we're just doing range checks.

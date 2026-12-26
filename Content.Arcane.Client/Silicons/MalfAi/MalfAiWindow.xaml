@@ -1,0 +1,17 @@
+<ui:FancyWindow xmlns="https://spacestation14.io"
+                xmlns:ui="clr-namespace:Content.Client.UserInterface.Controls;assembly=Content.Client"
+                MinSize="470 312">
+    <BoxContainer Orientation="Vertical" Margin="12" SeparationOverride="8">
+        <Label Name="Directive" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
+        <RichTextLabel Name="Priority" MaxWidth="440"/>
+        <Control MinHeight="4"/>
+        <Label Name="Network" StyleClasses="LabelHeading"/>
+        <RichTextLabel Name="Capture" MaxWidth="440"/>
+        <RichTextLabel Name="Balance" MaxWidth="440" Modulate="#9befff"/>
+        <Control MinHeight="4"/>
+        <Button Name="Monitor" Disabled="True"/>
+        <RichTextLabel Name="MonitorHint" MaxWidth="440"/>
+        <Button Name="Accelerator" Disabled="True"/>
+        <RichTextLabel Name="AcceleratorHint" MaxWidth="440"/>
+    </BoxContainer>
+</ui:FancyWindow>
