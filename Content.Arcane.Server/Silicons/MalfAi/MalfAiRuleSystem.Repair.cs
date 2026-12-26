@@ -21,6 +21,8 @@ public sealed partial class MalfAiRuleSystem
     private void InitializeRepair()
     {
         SubscribeLocalEvent<MalfAiLinkedComponent, ExaminedEvent>(OnExamine);
+        SubscribeLocalEvent<MalfAiDecoyComponent, ExaminedEvent>(OnDecoyExamine);
+        SubscribeLocalEvent<MalfAiSpoofComponent, ExaminedEvent>(OnSpoofExamine);
         SubscribeLocalEvent<MalfAiLockdownComponent, ExaminedEvent>(OnLockdownExamine);
         SubscribeLocalEvent<MalfAiLinkedComponent, GetVerbsEvent<AlternativeVerb>>(OnRepairVerb);
         SubscribeLocalEvent<MalfAiLinkedComponent, MalfAiRepairEvent>(OnRepair);
@@ -28,6 +30,9 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnExamine(Entity<MalfAiLinkedComponent> ent, ref ExaminedEvent args)
     {
+        if (!args.IsInDetailsRange && HasComp<MalfAiMaskedComponent>(ent.Owner))
+            return;
+
         using (args.PushGroup(nameof(MalfAiLinkedComponent)))
         {
             args.PushMarkup(Loc.GetString("malf-ai-examine"));
@@ -36,6 +41,18 @@ public sealed partial class MalfAiRuleSystem
             if (args.IsInDetailsRange)
                 args.PushText(Loc.GetString("malf-ai-examine-details"));
         }
+    }
+
+    private void OnDecoyExamine(Entity<MalfAiDecoyComponent> ent, ref ExaminedEvent args)
+    {
+        if (args.IsInDetailsRange)
+            args.PushText(Loc.GetString("malf-ai-decoy-examine"));
+    }
+
+    private void OnSpoofExamine(Entity<MalfAiSpoofComponent> ent, ref ExaminedEvent args)
+    {
+        if (args.IsInDetailsRange)
+            args.PushText(Loc.GetString("malf-ai-spoof-examine"));
     }
 
     private void OnLockdownExamine(Entity<MalfAiLockdownComponent> ent, ref ExaminedEvent args)

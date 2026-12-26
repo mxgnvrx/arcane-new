@@ -61,6 +61,12 @@
                 <RichTextLabel Name="LockdownHint" MaxWidth="460"/>
                 <Button Name="Cameras" Disabled="True"/>
                 <RichTextLabel Name="CamerasHint" MaxWidth="460"/>
+                <Button Name="Decoy" Disabled="True"/>
+                <RichTextLabel Name="DecoyHint" MaxWidth="460"/>
+                <Button Name="Mask" Disabled="True"/>
+                <RichTextLabel Name="MaskHint" MaxWidth="460"/>
+                <Button Name="Spoof" Disabled="True"/>
+                <RichTextLabel Name="SpoofHint" MaxWidth="460"/>
             </BoxContainer>
         </BoxContainer>
     </ScrollContainer>

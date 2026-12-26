@@ -69,6 +69,18 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(Load(Read(false), _apc), Is.EqualTo(Load(baseline, _apc)).Within(0.01));
+            _role.Cpu = 40;
+            UseDeception(MalfAiModule.Decoy);
+        });
+        await RunSeconds(1.3f);
+        await Server.WaitAssertion(() =>
+        {
+            var decoy = Read(false);
+            Assert.That(Load(decoy, _apc), Is.EqualTo(Load(baseline, _apc)).Within(0.01));
+            Assert.That(Load(decoy, second), Is.EqualTo(Load(baseline, second) + 2500).Within(0.01));
+            Assert.That(decoy.TotalLoads, Is.EqualTo(baseline.TotalLoads + 2500).Within(0.01));
+            Assert.That(SComp<PowerNetworkBatteryComponent>(second).CurrentSupply, Is.LessThan(2500));
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(second), Is.False);
             Capture(second);
         });
         await RunSeconds(1.6f);
@@ -81,12 +93,22 @@ public sealed partial class MalfAiTest
                 Assert.That(SComp<PowerNetworkBatteryComponent>(uid).CurrentSupply, Is.LessThan(2500));
             }
             Assert.That(linked.TotalLoads, Is.EqualTo(baseline.TotalLoads + 5000).Within(0.01));
-            StartFinale();
+            UseDeception(MalfAiModule.Mask);
         });
         await RunSeconds(1.3f);
         await Server.WaitAssertion(() =>
         {
-            Read(true);
+            var masked = Read(false);
+            Assert.That(Load(masked, _apc), Is.EqualTo(Load(baseline, _apc)).Within(0.01));
+            Assert.That(Load(masked, second), Is.EqualTo(Load(baseline, second) + 2500).Within(0.01));
+            Assert.That(masked.TotalLoads, Is.EqualTo(baseline.TotalLoads + 2500).Within(0.01));
+            StartFinale();
+            Assert.That(DeceptionState().Sectors.Single(s => s.Apc == _netApc).Masked, Is.False);
+        });
+        await RunSeconds(1.3f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Load(Read(true), _apc), Is.EqualTo(Load(baseline, _apc) + 2500).Within(0.01));
             SEntMan.System<ApcSystem>().ApcToggleBreaker(second);
             SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
         });

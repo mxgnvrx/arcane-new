@@ -8,6 +8,8 @@ using Content.Shared.Doors.Components;
 using Content.Shared.Doors.Systems;
 using Content.Shared.Emp;
 using Content.Shared.Light.Components;
+using Content.Shared.Power;
+using Content.Shared.Station.Components;
 using Content.Shared.StationAi;
 using Content.Shared.SurveillanceCamera.Components;
 
@@ -35,20 +37,32 @@ public sealed partial class MalfAiRuleSystem
         state.LightsCost = rule.LightsCost;
         state.LockdownCost = rule.LockdownCost;
         state.CamerasCost = rule.CamerasCost;
+        state.DecoyCost = rule.DecoyCost;
+        state.MaskCost = rule.MaskCost;
+        state.SpoofCost = rule.SpoofCost;
         state.LightsRemaining = SecondsLeft(role.LightsReady);
         state.LockdownRemaining = SecondsLeft(role.LockdownReady);
         state.CamerasRemaining = SecondsLeft(role.CamerasReady);
+        state.DecoyRemaining = SecondsLeft(role.DecoyReady);
+        state.MaskRemaining = SecondsLeft(role.MaskReady);
+        state.SpoofRemaining = SecondsLeft(role.SpoofReady);
         state.LightsDuration = rule.LightsDuration.TotalSeconds;
         state.LightsCooldown = EffectiveCooldown(rule.LightsCooldown, role).TotalSeconds;
         state.LockdownDuration = rule.LockdownDuration.TotalSeconds;
         state.LockdownCooldown = EffectiveCooldown(rule.LockdownCooldown, role).TotalSeconds;
         state.CamerasCooldown = EffectiveCooldown(rule.CamerasCooldown, role).TotalSeconds;
+        state.DecoyCooldown = EffectiveCooldown(rule.DecoyCooldown, role).TotalSeconds;
+        state.MaskCooldown = EffectiveCooldown(rule.MaskCooldown, role).TotalSeconds;
+        state.SpoofCooldown = EffectiveCooldown(rule.SpoofCooldown, role).TotalSeconds;
+        state.DecoyDuration = rule.DecoyDuration.TotalSeconds;
+        state.MaskDuration = rule.MaskDuration.TotalSeconds;
+        state.SpoofDuration = rule.SpoofDuration.TotalSeconds;
         state.CameraLimit = rule.CameraLimit;
         state.CameraRadius = rule.CameraRadius;
         foreach (var (uid, sector) in rule.Sectors)
         {
             if (!IsRemoving(uid))
-                state.Sectors.Add(sector with { Selected = rule.FinaleLinks.Contains(uid) });
+                state.Sectors.Add(sector with { Selected = rule.FinaleLinks.Contains(uid), Masked = rule.Mask?.Apc == uid });
         }
     }
 
@@ -67,6 +81,7 @@ public sealed partial class MalfAiRuleSystem
 
         var now = Timing.CurTime;
         int cost;
+        string? feedback = null;
         switch (module)
         {
             case MalfAiModule.Lights when role.Cpu >= rule.LightsCost && now >= role.LightsReady &&
@@ -85,6 +100,35 @@ public sealed partial class MalfAiRuleSystem
                 role.CamerasReady = now + EffectiveCooldown(rule.CamerasCooldown, role);
                 cost = rule.CamerasCost;
                 break;
+            case MalfAiModule.Decoy when role.Cpu >= rule.DecoyCost && now >= role.DecoyReady &&
+                                         rule.Decoy == null && TryChooseLure(rule, target, false, out var decoy, out var decoyArea):
+                rule.Decoy = (target, decoy, now + rule.DecoyDuration);
+                EnsureComp<MalfAiDecoyComponent>(decoy);
+                role.DecoyReady = now + EffectiveCooldown(rule.DecoyCooldown, role);
+                cost = rule.DecoyCost;
+                feedback = Loc.GetString("malf-ai-decoy-used", ("cost", cost),
+                    ("sector", new MalfAiSector(GetNetEntity(decoy), decoyArea).DisplayName()));
+                break;
+            case MalfAiModule.Mask when role.Cpu >= rule.MaskCost && now >= role.MaskReady && rule.Mask == null &&
+                                        !(rule.Finalizing && rule.FinaleLinks.Contains(target)):
+                rule.Mask = (target, now + rule.MaskDuration);
+                rule.Links[target] = 0;
+                EnsureComp<MalfAiMaskedComponent>(target);
+                role.MaskReady = now + EffectiveCooldown(rule.MaskCooldown, role);
+                cost = rule.MaskCost;
+                break;
+            case MalfAiModule.Spoof when role.Cpu >= rule.SpoofCost && now >= role.SpoofReady &&
+                                         rule.Spoof == null && TryChooseLure(rule, target, true, out var spoof, out var spoofArea):
+                rule.Spoof = (target, spoof, now + rule.SpoofDuration);
+                EnsureComp<MalfAiSpoofComponent>(spoof);
+                role.SpoofReady = now + EffectiveCooldown(rule.SpoofCooldown, role);
+                cost = rule.SpoofCost;
+                _chat.DispatchCompactStationAnnouncement(rule.Station,
+                    Loc.GetString("malf-ai-spoof-message", ("sector", spoofArea)),
+                    Loc.GetString("malf-ai-spoof-sender"), playDefaultSound: false);
+                feedback = Loc.GetString("malf-ai-spoof-used", ("cost", cost),
+                    ("sector", new MalfAiSector(GetNetEntity(spoof), spoofArea).DisplayName()));
+                break;
             default:
                 _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
                 return;
@@ -92,7 +136,62 @@ public sealed partial class MalfAiRuleSystem
 
         role.Cpu -= cost;
         rule.Window?.StateDirty();
-        _popup.PopupCursor(Loc.GetString("malf-ai-ability-used", ("cost", cost)), brain);
+        _popup.PopupCursor(feedback ?? Loc.GetString("malf-ai-ability-used", ("cost", cost)), brain);
+    }
+
+    private bool CanLure(MalfAiRuleComponent rule, EntityUid uid, bool spoof) =>
+        !rule.Links.ContainsKey(uid) && !HasComp<MalfAiLinkedComponent>(uid) &&
+        (spoof || TryComp<PowerMonitoringDeviceComponent>(uid, out var device) && device.Group == PowerMonitoringConsoleGroup.APC) &&
+        Online(rule, uid);
+
+    private string? StockArea(EntityUid apc)
+    {
+        // The nearest beacon can be on a passing shuttle or have a player-supplied label.
+        if (!_nav.TryGetNearestBeacon(apc, out var beacon, out _) || IsRemoving(beacon.Value.Owner) ||
+            Transform(beacon.Value.Owner).GridUid != Transform(apc).GridUid ||
+            beacon.Value.Comp.DefaultText is not { } label || label.Id == "station-beacon-general" ||
+            !Loc.TryGetString(label, out var area) || string.IsNullOrWhiteSpace(area) || area != beacon.Value.Comp.Text)
+            return null;
+
+        return area;
+    }
+
+    private bool TryChooseLure(MalfAiRuleComponent rule, EntityUid source, bool spoof, out EntityUid target, out string area)
+    {
+        target = default;
+        area = string.Empty;
+        var sourceArea = StockArea(source);
+        if (spoof && (sourceArea == null || IsRemoving(rule.Station) || !HasComp<StationDataComponent>(rule.Station)))
+            return false;
+
+        var preferred = false;
+        var count = 0;
+        var query = EntityQueryEnumerator<ApcComponent>();
+        while (query.MoveNext(out var uid, out _))
+        {
+            if (!CanLure(rule, uid, spoof))
+                continue;
+
+            var candidateArea = StockArea(uid);
+            var different = sourceArea != null && candidateArea != null && candidateArea != sourceArea;
+            if (!different && (spoof || preferred))
+                continue;
+
+            // Reservoir sampling gives each APC in the best available group equal odds.
+            if (different && !preferred)
+            {
+                preferred = true;
+                count = 0;
+            }
+
+            if (++count > 1 && RobustRandom.Next(count) != 0)
+                continue;
+
+            target = uid;
+            area = candidateArea ?? string.Empty;
+        }
+
+        return count > 0;
     }
 
     private bool AffectReceivers(MalfAiRuleComponent rule, EntityUid apc, bool lights)
@@ -189,11 +288,20 @@ public sealed partial class MalfAiRuleSystem
         if (rule.Window != null)
         {
             var cooldown = SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
-                           SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady);
+                           SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
+                           SecondsLeft(role.DecoyReady) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady);
             if (rule.LastCooldown != cooldown)
                 rule.Window.StateDirty();
             rule.LastCooldown = cooldown;
         }
+
+        var now = Timing.CurTime;
+        if (rule.Decoy is { } decoy && (now >= decoy.Until || !CanLure(rule, decoy.Target, false)))
+            EndDecoy(rule);
+        if (rule.Mask is { } mask && now >= mask.Until)
+            EndMask(rule);
+        if (rule.Spoof is { } spoof && (now >= spoof.Until || !CanLure(rule, spoof.Target, true)))
+            EndSpoof(rule);
 
         foreach (var (uid, effect) in rule.Lights)
         {
@@ -236,8 +344,40 @@ public sealed partial class MalfAiRuleSystem
             _doors.TrySetBoltDown((uid, bolt), false, requirePower: false);
     }
 
+    private void EndDecoy(MalfAiRuleComponent rule)
+    {
+        if (rule.Decoy is { } decoy && !TerminatingOrDeleted(decoy.Target))
+            RemComp<MalfAiDecoyComponent>(decoy.Target);
+        rule.Decoy = null;
+    }
+
+    private void EndSpoof(MalfAiRuleComponent rule)
+    {
+        if (rule.Spoof is { } spoof && !TerminatingOrDeleted(spoof.Target))
+            RemComp<MalfAiSpoofComponent>(spoof.Target);
+        rule.Spoof = null;
+    }
+
+    private void EndMask(MalfAiRuleComponent rule)
+    {
+        if (rule.Mask is not { } mask)
+            return;
+
+        rule.Mask = null;
+        if (!TerminatingOrDeleted(mask.Apc))
+            RemComp<MalfAiMaskedComponent>(mask.Apc);
+        rule.Window?.StateDirty();
+    }
+
     private void ClearEffects(MalfAiRuleComponent rule, EntityUid? apc = null)
     {
+        if (apc == null || rule.Decoy?.Source == apc)
+            EndDecoy(rule);
+        if (apc == null || rule.Mask?.Apc == apc)
+            EndMask(rule);
+        if (apc == null || rule.Spoof?.Source == apc)
+            EndSpoof(rule);
+
         foreach (var (uid, effect) in rule.Doors)
         {
             if (apc == null || effect.Apc == apc)

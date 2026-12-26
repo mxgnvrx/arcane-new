@@ -15,6 +15,9 @@ public sealed partial class MalfAiRepairEvent : SimpleDoAfterEvent;
 [RegisterComponent, NetworkedComponent]
 public sealed partial class MalfAiLinkedComponent : Component;
 
+[RegisterComponent, NetworkedComponent]
+public sealed partial class MalfAiMaskedComponent : Component;
+
 [Serializable, NetSerializable]
 public enum MalfAiModule : byte
 {
@@ -23,6 +26,9 @@ public enum MalfAiModule : byte
     Lights,
     Lockdown,
     Cameras,
+    Decoy,
+    Mask,
+    Spoof,
 }
 
 [Serializable, NetSerializable]
@@ -58,7 +64,7 @@ public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : E
 }
 
 [Serializable, NetSerializable]
-public readonly record struct MalfAiSector(NetEntity Apc, string Beacon, bool Selected = false)
+public readonly record struct MalfAiSector(NetEntity Apc, string Beacon, bool Selected = false, bool Masked = false)
 {
     public string DisplayName()
     {
@@ -112,4 +118,16 @@ public sealed class MalfAiState : EuiStateBase
     public double CamerasCooldown;
     public int CameraLimit;
     public float CameraRadius;
+    public int DecoyCost;
+    public int MaskCost;
+    public int SpoofCost;
+    public int DecoyRemaining;
+    public int MaskRemaining;
+    public int SpoofRemaining;
+    public double DecoyCooldown;
+    public double MaskCooldown;
+    public double SpoofCooldown;
+    public double DecoyDuration;
+    public double MaskDuration;
+    public double SpoofDuration;
 }

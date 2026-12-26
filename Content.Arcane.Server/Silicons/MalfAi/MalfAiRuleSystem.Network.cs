@@ -206,6 +206,8 @@ public sealed partial class MalfAiRuleSystem
                 areas.Add(sector.Beacon);
         }
 
+        if (rule.Mask is { } mask && rule.FinaleLinks.Contains(mask.Apc))
+            EndMask(rule);
         rule.Finalizing = true;
         rule.Held = 0;
         rule.Window?.StateDirty();
@@ -243,7 +245,7 @@ public sealed partial class MalfAiRuleSystem
                 continue;
             }
 
-            if (earners++ >= rule.IncomeLimit || role.Cpu >= rule.CpuCapacity)
+            if (rule.Mask?.Apc == uid || earners++ >= rule.IncomeLimit || role.Cpu >= rule.CpuCapacity)
             {
                 rule.Links[uid] = 0;
                 continue;
@@ -303,6 +305,10 @@ public sealed partial class MalfAiRuleSystem
 
         rule.Target = null;
         rule.Remaining = 0;
+        if (rule.Decoy?.Target == target)
+            EndDecoy(rule);
+        if (rule.Spoof?.Target == target)
+            EndSpoof(rule);
         rule.Links.Add(target, 0);
         if (!rule.Finalizing && !role.Completed && rule.FinaleLinks.Count < rule.FinaleLimit)
             rule.FinaleLinks.Add(target);

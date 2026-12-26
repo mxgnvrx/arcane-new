@@ -55,6 +55,9 @@ public sealed partial class MalfAiWindow : FancyWindow
         Lights.OnPressed += _ => InvokeAbility(MalfAiModule.Lights);
         Lockdown.OnPressed += _ => InvokeAbility(MalfAiModule.Lockdown);
         Cameras.OnPressed += _ => InvokeAbility(MalfAiModule.Cameras);
+        Decoy.OnPressed += _ => InvokeAbility(MalfAiModule.Decoy);
+        Mask.OnPressed += _ => InvokeAbility(MalfAiModule.Mask);
+        Spoof.OnPressed += _ => InvokeAbility(MalfAiModule.Spoof);
         SectorSelection.OnItemSelected += OnSectorSelected;
     }
 
@@ -177,6 +180,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         for (var i = 0; i < _sectors.Count; i++)
         {
             var name = _sectors[i].DisplayName();
+            if (_sectors[i].Masked)
+                name = Loc.GetString("malf-ai-sector-masked", ("name", name));
             SectorSelection.AddItem(_sectors[i].Selected ? Loc.GetString("malf-ai-finale-key", ("name", name)) : name, i);
             if (_selectedApc == _sectors[i].Apc)
                 selectedIndex = i;
@@ -302,6 +307,12 @@ public sealed partial class MalfAiWindow : FancyWindow
                 ("cooldown", state.LockdownCooldown));
         CamerasHint.Text = Loc.GetString("malf-ai-cameras-hint", ("limit", state.CameraLimit),
             ("radius", state.CameraRadius), ("cooldown", state.CamerasCooldown));
+        DecoyHint.Text = Loc.GetString("malf-ai-decoy-hint", ("duration", state.DecoyDuration),
+            ("cooldown", state.DecoyCooldown));
+        MaskHint.Text = Loc.GetString("malf-ai-mask-hint", ("duration", state.MaskDuration),
+            ("cooldown", state.MaskCooldown));
+        SpoofHint.Text = Loc.GetString("malf-ai-spoof-hint", ("duration", state.SpoofDuration),
+            ("cooldown", state.SpoofCooldown));
         AcceleratorHint.Text = state.AcceleratorUnlock > 0
             ? Loc.GetString("malf-ai-accelerator-hint-unlock", ("normal", state.CaptureDuration),
                 ("fast", state.AcceleratedDuration), ("required", state.AcceleratorUnlock))
@@ -385,5 +396,21 @@ public sealed partial class MalfAiWindow : FancyWindow
             ? Loc.GetString("malf-ai-cameras-cooldown", ("seconds", state.CamerasRemaining))
             : Loc.GetString("malf-ai-cameras", ("cost", state.CamerasCost));
         Cameras.Disabled = !specialized || !hasSelection || state.CamerasRemaining > 0 || state.Cpu < state.CamerasCost;
+
+        Decoy.Text = state.DecoyRemaining > 0
+            ? Loc.GetString("malf-ai-decoy-cooldown", ("seconds", state.DecoyRemaining))
+            : Loc.GetString("malf-ai-decoy", ("cost", state.DecoyCost));
+        Decoy.Disabled = !specialized || !hasSelection || state.DecoyRemaining > 0 || state.Cpu < state.DecoyCost;
+
+        Mask.Text = state.MaskRemaining > 0
+            ? Loc.GetString("malf-ai-mask-cooldown", ("seconds", state.MaskRemaining))
+            : Loc.GetString("malf-ai-mask", ("cost", state.MaskCost));
+        Mask.Disabled = !specialized || !hasSelection || state.MaskRemaining > 0 || state.Cpu < state.MaskCost ||
+                        _sectors[SectorSelection.SelectedId].Masked || state.Finalizing && selected;
+
+        Spoof.Text = state.SpoofRemaining > 0
+            ? Loc.GetString("malf-ai-spoof-cooldown", ("seconds", state.SpoofRemaining))
+            : Loc.GetString("malf-ai-spoof", ("cost", state.SpoofCost));
+        Spoof.Disabled = !specialized || !hasSelection || state.SpoofRemaining > 0 || state.Cpu < state.SpoofCost;
     }
 }

@@ -16,7 +16,7 @@ malf-ai-spec-expansion-summary =
     − Консоль питания покажет аномалию уже при захвате первого ЛКП.
 malf-ai-spec-control-name = Контроль
 malf-ai-spec-control-summary =
-    + Способности перезаряжаются на 20 % быстрее. Свет — 28 с, шлюзы — 48 с, камеры — 36 с.
+    + Время перезарядки всех шести секторных способностей сокращается на 20 %.
     − Захват занимает 18 с вместо 15 с, с ускорителем — 11 с вместо 9 с.
 malf-ai-spec-confirm-idle = Выберите вариант выше и подтвердите. Позже сменить специализацию нельзя.
 malf-ai-spec-confirm-hint = Выбрано: { $spec }. Подтверждение закрепит эту специализацию до конца раунда.
@@ -26,7 +26,7 @@ malf-ai-spec-confirm-pending = Подтверждение: { $spec }...
 malf-ai-spec-active = Специализация: { $spec }
 malf-ai-spec-stealth-active = Аномалия энергоконсоли с 4-го ЛКП · CPU раз в { $interval } с.
 malf-ai-spec-expansion-active = Захват — { $normal } с, с ускорителем — { $fast } с. Аномалия видна с первого ЛКП.
-malf-ai-spec-control-active = Перезарядка света — { $lights } с, шлюзов — { $lockdown } с, камер — { $cameras } с. Захват — { $normal } с, с ускорителем — { $fast } с.
+malf-ai-spec-control-active = Перезарядка всех шести секторных способностей короче на 20 %. Свет — { $lights } с, шлюзы — { $lockdown } с, камеры — { $cameras } с. Захват — { $normal } с, с ускорителем — { $fast } с.
 malf-ai-network = ЛКП { $count } / { $required } · Удерживайте сеть { $seconds } с после запуска
 malf-ai-network-ready = ЛКП под контролем { $count } / { $required } · Готово к запуску ({ $seconds } с)
 malf-ai-network-finalizing = Перехват активен · ЛКП { $count } / { $required } · Осталось { $seconds } с
@@ -39,9 +39,10 @@ malf-ai-finale-selection = Выбрано ключевых ЛКП: { $count } ·
 malf-ai-finale-toggle = Включить этот ЛКП в перехват
 malf-ai-finale-remove = Исключить этот ЛКП из перехвата
 malf-ai-finale-key = Ключевой · { $name }
+malf-ai-sector-masked = Скрыт · { $name }
 malf-ai-idle = Выберите работающий ЛКП в поле зрения исправной камеры станции.
 malf-ai-capturing = До захвата осталось { $seconds } с. Для отмены выберите тот же ЛКП.
-malf-ai-cpu = CPU { $cpu } / { $capacity } · Каждые { $interval } с по 1 CPU за активный ЛКП. Учитывается до { $limit } ЛКП.
+malf-ai-cpu = CPU { $cpu } / { $capacity } · Каждые { $interval } с по 1 CPU за активный ЛКП без маскировки. Учитывается до { $limit } ЛКП.
 malf-ai-upgrades-header = Пассивные модули
 malf-ai-monitor = Монитор связи · { $cost } CPU
 malf-ai-monitor-installed = Монитор связи установлен
@@ -73,6 +74,15 @@ malf-ai-lockdown-hint-unlock =
 malf-ai-cameras = Восстановление камер · { $cost } CPU
 malf-ai-cameras-cooldown = Восстановление камер · { $seconds } с
 malf-ai-cameras-hint = Досрочно снимает эффект ЭМИ с камер в радиусе { $radius } клеток от ЛКП. До { $limit } камер за раз. Нужны питание и целые провода. Перезарядка { $cooldown } с.
+malf-ai-decoy = Ложная нагрузка · { $cost } CPU
+malf-ai-decoy-cooldown = Ложная нагрузка · { $seconds } с
+malf-ai-decoy-hint = На { $duration } с консоль питания покажет лишние 2500 Вт у случайного работающего незахваченного ЛКП на том же гриде. Приоритет у других районов. Номер цели получите только вы. Перезарядка { $cooldown } с.
+malf-ai-mask = Маскировка связи · { $cost } CPU
+malf-ai-mask-cooldown = Маскировка связи · { $seconds } с
+malf-ai-mask-hint = Скрывает индикатор и лишнюю нагрузку на { $duration } с. ЛКП остаётся в сети, но не даёт CPU. Вблизи связь видна. При перехвате ключевые ЛКП теряют маскировку. Перезарядка { $cooldown } с.
+malf-ai-spoof = Ложное сообщение о сбое · { $cost } CPU
+malf-ai-spoof-cooldown = Ложное сообщение о сбое · { $seconds } с
+malf-ai-spoof-hint = Сообщает станции о вымышленном сбое в другом районе того же грида. Нужны маяки с разными штатными названиями. Номер цели получите только вы. Обман можно раскрыть при осмотре незахваченного ЛКП вблизи в течение { $duration } с. Перезарядка { $cooldown } с.
 malf-ai-specialization-required = Для захвата ЛКП подтвердите специализацию в окне «Закрытая диагностика».
 malf-ai-denied = Захват недоступен. Проверьте камеру, доступ и питание ЛКП. Одновременно можно захватывать только один ЛКП.
 malf-ai-start = Захват начат. Не теряйте ЛКП из поля зрения камеры в течение { $seconds } с.
@@ -91,11 +101,17 @@ malf-ai-finale-start =
 malf-ai-finale-areas = Затронутые районы: { $areas }.
 malf-ai-finale-abort = Несанкционированный перехват прошивки энергосети прерван. Контроль питания станции стабилизирован.
 malf-ai-finale-success = Обнаружен перехват управления энергосетью станции.
-malf-ai-ability-failed = Способность недоступна. Проверьте CPU, перезарядку и наличие целей в выбранном секторе.
+malf-ai-ability-failed = Способность недоступна. Проверьте запас CPU, перезарядку, связь с выбранным ЛКП и наличие целей.
 malf-ai-ability-used = Секторная директива выполнена (-{ $cost } CPU).
+malf-ai-decoy-used = Ложная нагрузка — { $sector } (−{ $cost } CPU).
+malf-ai-spoof-used = Отправлено ложное сообщение о сбое — { $sector } (−{ $cost } CPU).
 malf-ai-examine = [color=orange]Обнаружено постороннее подключение.[/color]
 malf-ai-examine-finale = [color=red]Этот ЛКП — ключевой узел перехвата.[/color]
 malf-ai-examine-details = Перережьте провод ИИ или откройте панель обслуживания, возьмите мультитул и щёлкните по ЛКП правой кнопкой мыши. Выберите «Сбросить удалённое подключение».
+malf-ai-decoy-examine = Консоль питания показывает дополнительную нагрузку, но сам ЛКП её не регистрирует.
+malf-ai-spoof-examine = В журнале диагностики ЛКП нет записи о сбое из сообщения.
+malf-ai-spoof-sender = Ретранслятор диагностики ЛКП
+malf-ai-spoof-message = Обнаружен сбой контроллера питания в секторе «{ $sector }». Проверьте местный ЛКП.
 malf-ai-lockdown-examine = [color=orange]Болты удерживаются удалённо через ЛКП этого сектора.[/color] Сбросьте подключение на местном ЛКП, чтобы снять блокировку досрочно.
 malf-ai-repair = Сбросить удалённое подключение
 malf-ai-restored = Соединение сброшено. Удалённые подключения заблокированы на { $seconds } с.

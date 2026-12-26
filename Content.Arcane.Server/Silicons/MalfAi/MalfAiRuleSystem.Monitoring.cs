@@ -34,24 +34,30 @@ public sealed class MalfAiMonitoringSystem : EntitySystem
 
     private void OnDeviceLoad(ref PowerMonitoringDeviceLoadEvent args)
     {
-        if (!HasComp<MalfAiLinkedComponent>(args.Device))
+        var linked = HasComp<MalfAiLinkedComponent>(args.Device);
+        if ((!linked && !HasComp<MalfAiDecoyComponent>(args.Device)) || HasComp<MalfAiMaskedComponent>(args.Device))
             return;
 
         var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
         while (rules.MoveNext(out _, out var rule, out _))
         {
-            var specialization = MalfAiSpecialization.None;
-            if (rule.Role.IsValid() && !TerminatingOrDeleted(rule.Role) &&
-                TryComp<MalfAiRoleComponent>(rule.Role, out var role))
-                specialization = role.Specialization;
+            var showLoad = linked ? ShowsLinkedLoad(rule, args.Device) : rule.Decoy?.Target == args.Device;
+            if (!showLoad || !RuleMatchesGrid(rule, args.Grid))
+                continue;
 
-            if (rule.Links.Count >= ThresholdFor(specialization) && rule.Links.ContainsKey(args.Device) &&
-                RuleMatchesGrid(rule, args.Grid))
-            {
-                args.ExtraLoad += ParasiticLoadWatts;
-                return;
-            }
+            args.ExtraLoad += ParasiticLoadWatts;
+            return;
         }
+    }
+
+    private bool ShowsLinkedLoad(MalfAiRuleComponent rule, EntityUid device)
+    {
+        var specialization = MalfAiSpecialization.None;
+        if (rule.Role.IsValid() && !TerminatingOrDeleted(rule.Role) &&
+            TryComp<MalfAiRoleComponent>(rule.Role, out var role))
+            specialization = role.Specialization;
+
+        return rule.Links.Count >= ThresholdFor(specialization) && rule.Links.ContainsKey(device);
     }
 
     private static int ThresholdFor(MalfAiSpecialization specialization) => specialization switch

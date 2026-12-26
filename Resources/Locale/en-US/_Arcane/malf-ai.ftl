@@ -16,7 +16,7 @@ malf-ai-spec-expansion-summary =
     - Power monitoring anomaly starts at the 1st linked APC instead of the 2nd.
 malf-ai-spec-control-name = Control
 malf-ai-spec-control-summary =
-    + Sector ability cooldowns ×0.8 (28 / 48 / 36 s instead of 35 / 60 / 45 s).
+    + All six sector abilities have 20% shorter cooldowns.
     - Linking takes 18 s (11 s accelerated) instead of 15 s (9 s).
 malf-ai-spec-confirm-idle = Select a specialization above, then confirm. You cannot change it later.
 malf-ai-spec-confirm-hint = Selected: { $spec }. Confirming locks this specialization for the round.
@@ -26,7 +26,7 @@ malf-ai-spec-confirm-pending = Confirming { $spec }...
 malf-ai-spec-active = Specialization: { $spec }
 malf-ai-spec-stealth-active = Power anomaly from 4th linked APC · CPU every { $interval } s.
 malf-ai-spec-expansion-active = Linking { $normal } s ({ $fast } s accelerated) · Power anomaly from 1st linked APC.
-malf-ai-spec-control-active = Ability cooldowns { $lights } / { $lockdown } / { $cameras } s · Linking { $normal } s ({ $fast } s accelerated).
+malf-ai-spec-control-active = All six sector abilities have 20% shorter cooldowns. Lights { $lights } s, lockdown { $lockdown } s, cameras { $cameras } s. Linking { $normal } s ({ $fast } s accelerated).
 malf-ai-network = Linked APCs { $count } / { $required } · Takeover protocol requires { $seconds } s
 malf-ai-network-ready = Linked APCs { $count } / { $required } · Ready to start ({ $seconds } s hold)
 malf-ai-network-finalizing = Takeover active · APCs { $count } / { $required } · { $seconds } s left
@@ -39,9 +39,10 @@ malf-ai-finale-selection = Key APCs selected: { $count } · Need { $required }, 
 malf-ai-finale-toggle = Add this APC to the takeover
 malf-ai-finale-remove = Remove this APC from the takeover
 malf-ai-finale-key = Key · { $name }
+malf-ai-sector-masked = Masked · { $name }
 malf-ai-idle = Target a powered APC through a working station camera.
 malf-ai-capturing = Linking in { $seconds } s. Target the same APC to cancel.
-malf-ai-cpu = CPU { $cpu } / { $capacity } · 1 per active APC every { $interval } s, up to { $limit } APCs
+malf-ai-cpu = CPU { $cpu } / { $capacity } · 1 per active, unmasked APC every { $interval } s, up to { $limit } APCs
 malf-ai-upgrades-header = Passive upgrades
 malf-ai-monitor = Wire monitor · { $cost } CPU
 malf-ai-monitor-installed = Wire monitor installed
@@ -73,6 +74,15 @@ malf-ai-lockdown-hint-unlock =
 malf-ai-cameras = Camera restore · { $cost } CPU
 malf-ai-cameras-cooldown = Camera restore · { $seconds } s
 malf-ai-cameras-hint = Clear EMP effects early on up to { $limit } powered cameras within { $radius } tiles of the APC. Cut wires block recovery. Cooldown { $cooldown } s.
+malf-ai-decoy = False load · { $cost } CPU
+malf-ai-decoy-cooldown = False load · { $seconds } s
+malf-ai-decoy-hint = For { $duration } s, the power console shows an extra 2500 W on a random working, unlinked APC on this grid. Another area is preferred. Only you receive the target APC number. Cooldown { $cooldown } s.
+malf-ai-mask = Mask link · { $cost } CPU
+malf-ai-mask-cooldown = Mask link · { $seconds } s
+malf-ai-mask-hint = Hide the indicator and extra load for { $duration } s. The link still counts but earns no CPU and is visible up close. Key APCs lose masking during takeover. Cooldown { $cooldown } s.
+malf-ai-spoof = False fault report · { $cost } CPU
+malf-ai-spoof-cooldown = False fault report · { $seconds } s
+malf-ai-spoof-hint = Report a false fault in another area on this grid. Both areas need distinct stock beacon names. Only you receive the target APC number. Close inspection of that unlinked APC reveals the lie for { $duration } s. Cooldown { $cooldown } s.
 malf-ai-specialization-required = Choose a specialization in Private diagnostics before linking APCs.
 malf-ai-denied = Link unavailable. Check your current link, camera, access and APC power.
 malf-ai-start = Linking APC. Maintain camera contact for { $seconds } s.
@@ -91,11 +101,17 @@ malf-ai-finale-start =
 malf-ai-finale-areas = Affected areas: { $areas }.
 malf-ai-finale-abort = Unauthorized grid firmware takeover interrupted. Station power control stabilized.
 malf-ai-finale-success = Warning: station power grid firmware override completed.
-malf-ai-ability-failed = Ability unavailable. Check CPU, cooldown, and valid targets in the selected sector.
+malf-ai-ability-failed = Ability unavailable. Check CPU, cooldown, the selected link and available targets.
 malf-ai-ability-used = Sector directive executed (-{ $cost } CPU).
+malf-ai-decoy-used = False load on { $sector } (-{ $cost } CPU).
+malf-ai-spoof-used = False fault reported at { $sector } (-{ $cost } CPU).
 malf-ai-examine = [color=orange]An unexpected remote connection is active.[/color]
 malf-ai-examine-finale = [color=red]This APC is a key takeover node.[/color]
 malf-ai-examine-details = Cut the AI wire or open the maintenance panel, hold a multitool and right-click the APC. Choose “Clear remote connection”.
+malf-ai-decoy-examine = Local readings do not show the extra load reported by the power console.
+malf-ai-spoof-examine = Local diagnostics show no record of the reported fault.
+malf-ai-spoof-sender = APC diagnostics relay
+malf-ai-spoof-message = Power controller fault detected in { $sector }. Check the local APC.
 malf-ai-lockdown-examine = [color=orange]The bolts are held remotely through this sector's APC.[/color] Clear the connection on the local APC to lift them early.
 malf-ai-repair = Clear remote connection
 malf-ai-restored = Connection cleared. Remote links blocked for { $seconds } s.

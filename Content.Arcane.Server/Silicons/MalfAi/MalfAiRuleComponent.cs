@@ -31,6 +31,51 @@ public sealed partial class MalfAiRuleComponent : Component
     [DataField] public int CameraLimit = 6;
     [DataField] public TimeSpan RepairProtection = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// CPU spent when another APC can display a false load.
+    /// </summary>
+    [DataField] public int DecoyCost = 10;
+
+    /// <summary>
+    /// CPU spent to conceal a link and suspend its income.
+    /// </summary>
+    [DataField] public int MaskCost = 20;
+
+    /// <summary>
+    /// CPU spent to broadcast a false equipment fault.
+    /// </summary>
+    [DataField] public int SpoofCost = 25;
+
+    /// <summary>
+    /// Base delay between false loads before specialization bonuses.
+    /// </summary>
+    [DataField] public TimeSpan DecoyCooldown = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Base delay between link masks before specialization bonuses.
+    /// </summary>
+    [DataField] public TimeSpan MaskCooldown = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Base delay between false reports before specialization bonuses.
+    /// </summary>
+    [DataField] public TimeSpan SpoofCooldown = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// How long the power monitor displays the false load.
+    /// </summary>
+    [DataField] public TimeSpan DecoyDuration = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long a concealed link forfeits CPU income.
+    /// </summary>
+    [DataField] public TimeSpan MaskDuration = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long a close inspection can disprove the report.
+    /// </summary>
+    [DataField] public TimeSpan SpoofDuration = TimeSpan.FromSeconds(45);
+
     [ViewVariables] public EntityUid? Mind;
     [ViewVariables] public NetUserId User;
     [ViewVariables] public EntityUid Role;
@@ -61,7 +106,16 @@ public sealed partial class MalfAiRuleComponent : Component
     public readonly Dictionary<EntityUid, MalfAiSector> Sectors = new();
     public readonly Dictionary<EntityUid, (EntityUid Apc, BlinkingPoweredLightComponent Blink)> Lights = new();
     public readonly Dictionary<EntityUid, MalfAiLockdownComponent> Doors = new();
+    public (EntityUid Source, EntityUid Target, TimeSpan Until)? Decoy;
+    public (EntityUid Apc, TimeSpan Until)? Mask;
+    public (EntityUid Source, EntityUid Target, TimeSpan Until)? Spoof;
 }
+
+[RegisterComponent]
+public sealed partial class MalfAiDecoyComponent : Component;
+
+[RegisterComponent]
+public sealed partial class MalfAiSpoofComponent : Component;
 
 [RegisterComponent]
 public sealed partial class MalfAiLockdownComponent : Component

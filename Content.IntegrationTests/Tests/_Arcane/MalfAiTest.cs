@@ -1628,10 +1628,11 @@ public sealed partial class MalfAiTest : GameTest
         return ev.Enabled;
     }
 
-    private void AssertDisplay(bool linked, NetEntity? target = null)
+    private void AssertDisplay(bool linked, NetEntity? target = null, bool masked = false)
     {
         var apc = CEntMan.GetEntity(target ?? _netApc);
         Assert.That(CEntMan.HasComponent<MalfAiLinkedComponent>(apc), Is.EqualTo(linked));
+        Assert.That(CEntMan.HasComponent<MalfAiMaskedComponent>(apc), Is.EqualTo(masked));
         var sprites = CEntMan.System<SpriteSystem>();
         Assert.That(sprites.TryGetLayer((apc, CComp<SpriteComponent>(apc)),
             "malf-ai-link", out var layer, false), Is.EqualTo(linked));
@@ -1639,6 +1640,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             Assert.That(layer!.Offset.Y, Is.Positive);
             Assert.That(layer.ShaderPrototype, Is.EqualTo(SpriteSystem.UnshadedId));
+            Assert.That(layer.Visible, Is.EqualTo(!masked));
         }
     }
 

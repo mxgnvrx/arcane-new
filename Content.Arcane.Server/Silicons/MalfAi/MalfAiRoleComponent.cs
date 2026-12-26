@@ -14,6 +14,9 @@ public sealed partial class MalfAiRoleComponent : Component
     [ViewVariables] public TimeSpan LightsReady;
     [ViewVariables] public TimeSpan LockdownReady;
     [ViewVariables] public TimeSpan CamerasReady;
+    [ViewVariables] public TimeSpan DecoyReady;
+    [ViewVariables] public TimeSpan MaskReady;
+    [ViewVariables] public TimeSpan SpoofReady;
 }
 
 [RegisterComponent]
