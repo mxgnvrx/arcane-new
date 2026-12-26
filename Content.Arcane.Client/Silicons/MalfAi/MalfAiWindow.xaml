@@ -73,6 +73,12 @@
                 <RichTextLabel Name="SensorHint" MaxWidth="460"/>
                 <Button Name="Overload" Disabled="True"/>
                 <RichTextLabel Name="OverloadHint" MaxWidth="460"/>
+                <Control MinHeight="4"/>
+                <Label Name="BorgHeader" StyleClasses="LabelSubText"/>
+                <RichTextLabel Name="BorgStatus" MaxWidth="460" Modulate="#9befff"/>
+                <Button Name="BorgInvite" Disabled="True"/>
+                <Button Name="BorgCancel" Disabled="True" Visible="False"/>
+                <RichTextLabel Name="BorgHint" MaxWidth="460"/>
             </BoxContainer>
         </BoxContainer>
     </ScrollContainer>

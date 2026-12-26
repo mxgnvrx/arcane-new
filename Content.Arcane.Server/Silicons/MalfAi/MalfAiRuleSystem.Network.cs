@@ -336,6 +336,7 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.Sectors.Remove(uid, out var sector);
+        OnBorgLinkLost(rule, uid, sector);
         ClearEffects(rule, uid);
         if (!TerminatingOrDeleted(uid))
             RemComp<MalfAiLinkedComponent>(uid);

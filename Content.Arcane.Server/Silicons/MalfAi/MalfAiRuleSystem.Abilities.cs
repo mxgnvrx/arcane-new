@@ -40,6 +40,9 @@ public sealed partial class MalfAiRuleSystem
         state.FinaleLimit = rule.FinaleLimit;
         state.RetryRemaining = SecondsLeft(rule.FinaleReady);
         state.Completed = role.Completed;
+        state.BorgPending = rule.Borg is { Linked: false };
+        state.BorgLinked = rule.Borg is { Linked: true };
+        state.BorgRemaining = SecondsLeft(rule.BorgReady);
         state.LightsCost = rule.LightsCost;
         state.LockdownCost = rule.LockdownCost;
         state.CamerasCost = rule.CamerasCost;
@@ -320,7 +323,8 @@ public sealed partial class MalfAiRuleSystem
     {
         if (rule.Window != null)
         {
-            var cooldown = SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
+            var cooldown = SecondsLeft(rule.BorgReady) +
+                           SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
                            SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
                            SecondsLeft(role.DecoyReady) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
                            SecondsLeft(role.ScoutReady) + SecondsLeft(role.SensorReady) + SecondsLeft(role.OverloadReady);

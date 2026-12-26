@@ -104,6 +104,10 @@ public sealed partial class MalfAiRuleComponent : Component
     public int LockdownUnlock => Math.Min(2, Required);
     [ViewVariables] public TimeSpan? BackupUntil;
     public int LastCooldown;
+    internal TimeSpan BorgReady;
+    internal readonly HashSet<NetUserId> BorgRefusals = new();
+    internal MalfAiBorgConnection? Borg;
+    internal MalfAiBorgEui? BorgWindow => Borg?.Window;
     [ViewVariables] public readonly Dictionary<EntityUid, TimeSpan> ProtectedUntil = new();
 
     // All of these belong to one uninterrupted installation.

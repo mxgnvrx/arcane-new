@@ -16,6 +16,8 @@ public sealed class MalfAiEui : BaseEui
         _window.StartFinale += StartFinale;
         _window.SelectLink += SelectLink;
         _window.UseAbility += UseAbility;
+        _window.InviteBorg += InviteBorg;
+        _window.CancelBorg += CancelBorg;
         _window.OpenCentered();
     }
 
@@ -31,6 +33,10 @@ public sealed class MalfAiEui : BaseEui
 
     private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
 
+    private void InviteBorg(NetEntity apc) => SendMessage(new MalfAiBorgInviteMessage(apc));
+
+    private void CancelBorg() => SendMessage(new MalfAiBorgCancelMessage());
+
     public override void HandleState(EuiStateBase state)
     {
         if (state is MalfAiState { Capacity: > 0 } data)
@@ -45,6 +51,8 @@ public sealed class MalfAiEui : BaseEui
         _window.StartFinale -= StartFinale;
         _window.SelectLink -= SelectLink;
         _window.UseAbility -= UseAbility;
+        _window.InviteBorg -= InviteBorg;
+        _window.CancelBorg -= CancelBorg;
         _window.Close();
         _window.Dispose();
     }

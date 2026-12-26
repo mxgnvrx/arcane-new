@@ -15,6 +15,8 @@ public sealed partial class MalfAiWindow : FancyWindow
     public event Action? StartFinale;
     public event Action<NetEntity, bool>? SelectLink;
     public event Action<MalfAiModule, NetEntity>? UseAbility;
+    public event Action<NetEntity>? InviteBorg;
+    public event Action? CancelBorg;
 
     private MalfAiState? _state;
     private readonly List<MalfAiSector> _sectors = new();
@@ -61,6 +63,17 @@ public sealed partial class MalfAiWindow : FancyWindow
         Scout.OnPressed += _ => InvokeAbility(MalfAiModule.Scout);
         Sensor.OnPressed += _ => InvokeAbility(MalfAiModule.Sensor);
         Overload.OnPressed += _ => InvokeAbility(MalfAiModule.Overload);
+        BorgInvite.OnPressed += _ =>
+        {
+            if (IsSpecialized() && _state is { BorgPending: false, BorgLinked: false, BorgRemaining: <= 0 } &&
+                _selectedApc is { } apc)
+                InviteBorg?.Invoke(apc);
+        };
+        BorgCancel.OnPressed += _ =>
+        {
+            if (IsSpecialized() && _state is { } state && (state.BorgPending || state.BorgLinked))
+                CancelBorg?.Invoke();
+        };
         SectorSelection.OnItemSelected += OnSectorSelected;
     }
 
@@ -291,6 +304,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         MonitorHint.Text = Loc.GetString("malf-ai-monitor-hint");
         AbilitiesHeader.Text = Loc.GetString("malf-ai-abilities-header");
         SectorLabel.Text = Loc.GetString("malf-ai-sector-label");
+        BorgHeader.Text = Loc.GetString("malf-ai-borg-header");
+        BorgHint.Text = Loc.GetString("malf-ai-borg-hint");
 
         RefreshSpecialization();
 
@@ -436,5 +451,25 @@ public sealed partial class MalfAiWindow : FancyWindow
             ? Loc.GetString("malf-ai-overload-cooldown", ("seconds", state.OverloadRemaining))
             : Loc.GetString("malf-ai-overload", ("cost", state.OverloadCost));
         Overload.Disabled = !specialized || !hasSelection || state.OverloadRemaining > 0 || state.Cpu < state.OverloadCost;
+
+        BorgStatus.Text = state.BorgLinked
+            ? Loc.GetString("malf-ai-borg-status-linked")
+            : state.BorgPending
+                ? Loc.GetString("malf-ai-borg-status-pending")
+                : state.BorgRemaining > 0
+                    ? Loc.GetString("malf-ai-borg-status-cooldown", ("seconds", state.BorgRemaining))
+                    : Loc.GetString("malf-ai-borg-status-idle");
+        BorgInvite.Text = state.BorgLinked
+            ? Loc.GetString("malf-ai-borg-invite-linked")
+            : state.BorgPending
+                ? Loc.GetString("malf-ai-borg-invite-pending")
+                : state.BorgRemaining > 0
+                    ? Loc.GetString("malf-ai-borg-invite-cooldown", ("seconds", state.BorgRemaining))
+                    : Loc.GetString("malf-ai-borg-invite");
+        BorgInvite.Disabled = !specialized || !hasSelection || state.BorgPending || state.BorgLinked ||
+                              state.BorgRemaining > 0;
+        BorgCancel.Visible = specialized && (state.BorgPending || state.BorgLinked);
+        BorgCancel.Text = Loc.GetString(state.BorgLinked ? "malf-ai-borg-break" : "malf-ai-borg-cancel");
+        BorgCancel.Disabled = !specialized || !(state.BorgPending || state.BorgLinked);
     }
 }

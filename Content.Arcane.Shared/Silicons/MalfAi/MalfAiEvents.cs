@@ -83,6 +83,32 @@ public sealed class MalfAiPurchaseMessage(MalfAiModule module) : EuiMessageBase
 }
 
 [Serializable, NetSerializable]
+public sealed class MalfAiBorgInviteMessage(NetEntity apc) : EuiMessageBase
+{
+    public readonly NetEntity Apc = apc;
+}
+
+[Serializable, NetSerializable]
+public sealed class MalfAiBorgCancelMessage : EuiMessageBase;
+
+[Serializable, NetSerializable]
+public sealed class MalfAiBorgResponseMessage(bool accept, bool linked, int revision) : EuiMessageBase
+{
+    public readonly bool Accept = accept;
+    public readonly bool Linked = linked;
+    public readonly int Revision = revision;
+}
+
+[Serializable, NetSerializable]
+public sealed class MalfAiBorgState : EuiStateBase
+{
+    public bool Valid;
+    public bool Linked;
+    public int Remaining;
+    public int Revision;
+}
+
+[Serializable, NetSerializable]
 public sealed class MalfAiState : EuiStateBase
 {
     public int Cpu;
@@ -145,4 +171,7 @@ public sealed class MalfAiState : EuiStateBase
     public double ScoutDuration;
     public double SensorDuration;
     public double OverloadDuration;
+    public bool BorgPending;
+    public bool BorgLinked;
+    public int BorgRemaining;
 }

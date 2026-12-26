@@ -59,7 +59,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             return;
 
         if (msg is not (MalfAiSpecializeMessage or MalfAiPurchaseMessage or MalfAiStartMessage or
-            MalfAiAbilityMessage or MalfAiSelectMessage))
+            MalfAiAbilityMessage or MalfAiSelectMessage or MalfAiBorgInviteMessage or MalfAiBorgCancelMessage))
         {
             base.HandleMessage(msg);
             return;
@@ -82,6 +82,12 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 
         switch (msg)
         {
+            case MalfAiBorgInviteMessage invite:
+                system.InviteBorg(rule, brain, Player, invite.Apc);
+                return;
+            case MalfAiBorgCancelMessage:
+                system.CancelBorg(rule, brain, Player);
+                return;
             case MalfAiSelectMessage select when !role.Completed:
                 system.SelectFinaleLink(rule, select);
                 return;

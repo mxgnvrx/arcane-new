@@ -20,6 +20,7 @@ using Content.Shared.Objectives.Systems;
 using Content.Shared.Power.Components;
 using Content.Shared.Roles;
 using Content.Shared.Roles.Jobs;
+using Content.Shared.Silicons.Borgs.Components;
 using Content.Shared.Silicons.StationAi;
 using Robust.Shared.Configuration;
 using Robust.Shared.Enums;
@@ -65,6 +66,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         InitializeAbilities();
         InitializeSabotage();
         InitializeDiagnostics();
+        InitializeBorgRecovery();
     }
 
     private void OnEnabledChanged(bool enabled)
@@ -79,6 +81,9 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void OnBeforeMindRemoved(Entity<MindContainerComponent> ent, ref BeforeMindRemovedMessage args)
     {
+        if (HasComp<BorgChassisComponent>(ent.Owner))
+            DisconnectBorg(ent.Owner);
+
         // WipeMind clears OwnedEntity before UserId. Remove the role while it still has a body.
         // Body deletion can still transfer the mind to a ghost.
         if (args.TransferEntity != null || TerminatingOrDeleted(ent.Owner) || EntityManager.ShuttingDown)
@@ -161,6 +166,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         }
 
         TickNetwork(rule, role, brain, frameTime);
+        TickBorg(rule, role);
     }
 
     internal void TrySpecialize(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiSpecialization specialization)
@@ -333,6 +339,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void Suspend(MalfAiRuleComponent rule, bool cleanup = false)
     {
+        EndBorg(rule, notify: !cleanup);
         AbortFinale(rule, cleanup);
         rule.Window?.Close();
         _actions.RemoveAction(rule.Shop);
@@ -370,6 +377,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     {
         Release(rule, cleanup: true);
         AbortFinale(rule, cleanup: true);
+        rule.BorgRefusals.Clear();
+        rule.BorgReady = TimeSpan.Zero;
         rule.ProtectedUntil.Clear();
         rule.FinaleReady = TimeSpan.Zero;
         rule.FinaleStage = 0;
