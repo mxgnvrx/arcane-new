@@ -9,7 +9,6 @@ using Content.Shared.Doors.Systems;
 using Content.Shared.Emp;
 using Content.Shared.Light.Components;
 using Content.Shared.StationAi;
-using Content.Shared.SurveillanceCamera;
 using Content.Shared.SurveillanceCamera.Components;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
@@ -18,7 +17,6 @@ public sealed partial class MalfAiRuleSystem
 {
     [Dependency] private SharedDoorSystem _doors = default!;
     [Dependency] private EntityLookupSystem _lookup = default!;
-    [Dependency] private SharedSurveillanceCameraSystem _cameras = default!;
 
     private void InitializeAbilities()
     {
@@ -44,19 +42,24 @@ public sealed partial class MalfAiRuleSystem
         state.CamerasCooldown = rule.CamerasCooldown.TotalSeconds;
         state.CameraLimit = rule.CameraLimit;
         state.CameraRadius = rule.CameraRadius;
-        foreach (var (uid, name) in rule.Sectors)
+        foreach (var (uid, sector) in rule.Sectors)
         {
             if (!IsRemoving(uid))
-                state.Sectors.Add(new MalfAiSector(GetNetEntity(uid), name));
+                state.Sectors.Add(sector);
         }
     }
 
     internal void TryUseAbility(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity apc)
     {
-        if (!TryActive(brain, out var current, out var role) || current != rule ||
-            !TryGetEntity(apc, out var resolved) || resolved is not { } target ||
-            !rule.Links.ContainsKey(target) || !HasComp<MalfAiLinkedComponent>(target) || !Online(rule, target))
+        if (!TryActive(brain, out var current, out var role) || current != rule)
             return;
+
+        if (!TryGetEntity(apc, out var resolved) || resolved is not { } target ||
+            !rule.Links.ContainsKey(target) || !HasComp<MalfAiLinkedComponent>(target) || !Online(rule, target))
+        {
+            _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
+            return;
+        }
 
         var now = Timing.CurTime;
         int cost;
@@ -147,8 +150,8 @@ public sealed partial class MalfAiRuleSystem
         var count = 0;
         foreach (var (uid, camera) in _lookup.GetEntitiesInRange<SurveillanceCameraComponent>(origin.Coordinates, rule.CameraRadius))
         {
-            if (camera.Mobile || IsRemoving(uid) || Paused(uid) || HasComp<EmpDisabledComponent>(uid) ||
-                !TryComp<StationAiVisionComponent>(uid, out var vision) || camera.Active && vision.Enabled ||
+            if (camera.Mobile || camera.Active || IsRemoving(uid) || Paused(uid) || !HasComp<EmpDisabledComponent>(uid) ||
+                !TryComp<StationAiVisionComponent>(uid, out var vision) || !vision.Enabled ||
                 !TryComp<ApcPowerReceiverComponent>(uid, out var receiver) || !_power.IsPoweredCalculate(receiver) ||
                 TryComp<WiresComponent>(uid, out var wires) &&
                 wires.WiresList.Exists(w => w.IsCut && w.Action is AiVisionWireAction or PowerWireAction))
@@ -159,11 +162,9 @@ public sealed partial class MalfAiRuleSystem
                 (xform.LocalPosition - origin.LocalPosition).LengthSquared() > rule.CameraRadius * rule.CameraRadius)
                 continue;
 
-            _cameras.SetActive(uid, true, camera);
-            if (!camera.Active)
-                continue;
-            _ai.SetVisionEnabled((uid, vision), true);
-            if (vision.Enabled && ++count >= rule.CameraLimit)
+            // Use the normal EMP expiry event. Never force vision or bypass the camera's activation checks.
+            RemComp<EmpDisabledComponent>(uid);
+            if (++count >= rule.CameraLimit)
                 break;
         }
 

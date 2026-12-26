@@ -1,3 +1,4 @@
+using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.Light.Components;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
@@ -49,7 +50,7 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public float Remaining;
     public float VisionDelay;
     [ViewVariables] public readonly Dictionary<EntityUid, float> Links = new();
-    public readonly Dictionary<EntityUid, string> Sectors = new();
+    public readonly Dictionary<EntityUid, MalfAiSector> Sectors = new();
     public readonly Dictionary<EntityUid, (EntityUid Apc, BlinkingPoweredLightComponent Blink)> Lights = new();
     public readonly Dictionary<EntityUid, MalfAiLockdownComponent> Doors = new();
 }

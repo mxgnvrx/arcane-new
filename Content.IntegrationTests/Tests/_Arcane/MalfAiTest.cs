@@ -319,12 +319,15 @@ public sealed partial class MalfAiTest : GameTest
     }
 
     [Test]
-    public async Task CameraRecoveryRejectsCutWiresEmpAndRepeatedRequests()
+    public async Task CameraRecoveryClearsSixEmpEffectsAndRespectsPowerAndWires()
     {
         await StartNetwork();
         await Server.WaitAssertion(Capture);
         await RunSeconds(0.5f);
-        var cameras = SEntMan.System<SharedSurveillanceCameraSystem>();
+        var emp = SEntMan.System<SharedEmpSystem>();
+        var power = SEntMan.System<SharedPowerReceiverSystem>();
+        var duration = TimeSpan.FromSeconds(60);
+        EntityUid distant = default, unpowered = default;
         var nearby = new List<EntityUid>();
         await Server.WaitAssertion(() =>
         {
@@ -333,32 +336,42 @@ public sealed partial class MalfAiTest : GameTest
             var restore = new MalfAiAbilityMessage(MalfAiModule.Cameras, _netApc);
             _role.Cpu = 80;
             window.HandleMessage(restore);
-            Assert.That(_role.Cpu, Is.EqualTo(80), "No inactive cameras.");
+            Assert.That(_role.Cpu, Is.EqualTo(80), "No cameras affected by EMP.");
             var wire = SEntMan.System<WiresSystem>().TryGetWires<AiVisionWireAction>(_camera).Single();
             var engineer = SpawnAtCenter("MobHuman");
             Assert.That(wire.Action!.Cut(engineer, wire), Is.True);
             wire.IsCut = true;
+            Assert.That(emp.TryEmpEffects(_camera, 0, duration), Is.True);
             window.HandleMessage(restore);
             Assert.That(SComp<StationAiVisionComponent>(_camera).Enabled, Is.False);
             Assert.That(_role.Cpu, Is.EqualTo(80));
-            Assert.That(wire.Action.Mend(engineer, wire), Is.True);
-            wire.IsCut = false;
-            Assert.That(SEntMan.System<SharedEmpSystem>().TryEmpEffects(_camera, 0, TimeSpan.FromSeconds(3)), Is.True);
-            window.HandleMessage(restore);
-            Assert.That(SComp<SurveillanceCameraComponent>(_camera).Active, Is.False);
-            Assert.That(_role.Cpu, Is.EqualTo(80));
+
+            var grid = SComp<TransformComponent>(_apc).GridUid!.Value;
+            var maps = SEntMan.System<SharedMapSystem>();
+            var mapGrid = SComp<MapGridComponent>(grid);
+            var tile = maps.GetTileRef(grid, mapGrid, Vector2i.Zero).Tile;
+            for (var x = 4; x <= 15; x++)
+                maps.SetTile((grid, mapGrid), new Vector2i(x, 0), tile);
+            distant = SEntMan.SpawnAttachedTo("SurveillanceCameraEngineering", _center.Offset(new Vector2(15, 0)));
+            unpowered = SpawnAtCenter("SurveillanceCameraEngineering");
+            power.SetNeedsPower(distant, false);
+            power.SetNeedsPower(unpowered, false);
             for (var i = 0; i < 7; i++)
             {
                 var camera = SpawnAtCenter("SurveillanceCameraEngineering");
                 nearby.Add(camera);
-                SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(camera, false);
+                power.SetNeedsPower(camera, false);
             }
         });
         await RunTicksSync(5);
         await Server.WaitAssertion(() =>
         {
-            foreach (var camera in nearby)
-                cameras.SetActive(camera, false);
+            foreach (var camera in nearby.Append(distant).Append(unpowered))
+            {
+                Assert.That(emp.TryEmpEffects(camera, 0, duration), Is.True);
+                Assert.That(SComp<SurveillanceCameraComponent>(camera).Active, Is.False);
+            }
+            power.SetPowerDisabled(unpowered, true);
             var window = _rule.Window!;
             var restore = new MalfAiAbilityMessage(MalfAiModule.Cameras, _netApc);
             window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Cameras, SEntMan.GetNetEntity(_core)));
@@ -367,6 +380,12 @@ public sealed partial class MalfAiTest : GameTest
             window.HandleMessage(restore);
             window.HandleMessage(restore);
             Assert.That(nearby.Count(c => SComp<SurveillanceCameraComponent>(c).Active), Is.EqualTo(6));
+            Assert.That(nearby.Count(c => SEntMan.HasComponent<EmpDisabledComponent>(c)), Is.EqualTo(1));
+            foreach (var excluded in new[] { _camera, distant, unpowered })
+            {
+                Assert.That(SEntMan.HasComponent<EmpDisabledComponent>(excluded), Is.True);
+                Assert.That(SComp<SurveillanceCameraComponent>(excluded).Active, Is.False);
+            }
             Assert.That(_role.Cpu, Is.EqualTo(65));
             var state = (MalfAiState) window.GetNewState();
             Assert.That(state.CamerasRemaining, Is.EqualTo(45));

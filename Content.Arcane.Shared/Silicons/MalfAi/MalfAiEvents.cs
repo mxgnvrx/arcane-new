@@ -36,7 +36,14 @@ public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : E
 }
 
 [Serializable, NetSerializable]
-public readonly record struct MalfAiSector(NetEntity Apc, string Name);
+public readonly record struct MalfAiSector(NetEntity Apc, string Beacon)
+{
+    public string DisplayName()
+    {
+        var number = Loc.GetString("malf-ai-sector", ("number", Apc.ToString()));
+        return string.IsNullOrEmpty(Beacon) ? number : $"{Beacon} · {number}";
+    }
+}
 
 [Serializable, NetSerializable]
 public sealed class MalfAiPurchaseMessage(MalfAiModule module) : EuiMessageBase

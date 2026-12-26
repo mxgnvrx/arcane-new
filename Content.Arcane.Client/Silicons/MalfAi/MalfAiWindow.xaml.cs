@@ -67,6 +67,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
 
         _showingEmptyPlaceholder = false;
+        _sectors.Clear();
         Refresh();
     }
 
@@ -108,7 +109,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         var selectedIndex = 0;
         for (var i = 0; i < _sectors.Count; i++)
         {
-            SectorSelection.AddItem(_sectors[i].Name, i);
+            SectorSelection.AddItem(_sectors[i].DisplayName(), i);
             if (_selectedApc == _sectors[i].Apc)
                 selectedIndex = i;
         }

@@ -136,6 +136,10 @@ public sealed partial class MalfAiTest
                 foreach (var language in new[] { "en-US", "ru-RU" })
                 {
                     Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(sectors.SelectedId, Is.EqualTo(1));
+                    var selected = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
+                    Assert.That(selected.Text, Does.Contain(language == "ru-RU" ? "ЛКП №" : "APC #"));
+                    Assert.That(selected.Text, Does.Contain("Engineering"));
                     Assert.That(window.FindControl<Label>("Network").Text, Is.EqualTo(loc.GetString("malf-ai-complete")));
                     foreach (var control in new[] { "StartFinaleButton", "Monitor", "Accelerator", "Lights", "Lockdown", "Cameras" })
                         Assert.That(window.FindControl<Button>(control).Text, Does.Not.Contain("malf-ai-"), control);

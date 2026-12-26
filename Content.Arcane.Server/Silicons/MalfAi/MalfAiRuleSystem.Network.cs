@@ -263,11 +263,8 @@ public sealed partial class MalfAiRuleSystem
         rule.Target = null;
         rule.Remaining = 0;
         rule.Links.Add(target, 0);
-        var number = Loc.GetString("malf-ai-sector", ("number", GetNetEntity(target).ToString()));
-        rule.Sectors[target] = _nav.TryGetNearestBeacon(target, out var beacon, out _) &&
-                               beacon.Value.Comp.Text is { Length: > 0 } name
-            ? $"{name} · {number}"
-            : number;
+        var name = _nav.TryGetNearestBeacon(target, out var beacon, out _) ? beacon.Value.Comp.Text : null;
+        rule.Sectors[target] = new MalfAiSector(GetNetEntity(target), name ?? string.Empty);
         EnsureComp<MalfAiLinkedComponent>(target);
         rule.Window?.StateDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-linked", ("count", rule.Links.Count)), brain);
@@ -285,7 +282,7 @@ public sealed partial class MalfAiRuleSystem
         if (rule.Links.Count < rule.Required)
             AbortFinale(rule);
         if (rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
-            _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count), ("sector", sector ?? string.Empty)), brain);
+            _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count), ("sector", sector.DisplayName())), brain);
         rule.Window?.StateDirty();
     }
 }
