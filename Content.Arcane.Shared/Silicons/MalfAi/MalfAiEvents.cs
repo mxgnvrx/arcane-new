@@ -20,7 +20,23 @@ public enum MalfAiModule : byte
 {
     WireMonitor,
     Accelerator,
+    Lights,
+    Lockdown,
+    Cameras,
 }
+
+[Serializable, NetSerializable]
+public sealed class MalfAiStartMessage : EuiMessageBase;
+
+[Serializable, NetSerializable]
+public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : EuiMessageBase
+{
+    public readonly MalfAiModule Module = module;
+    public readonly NetEntity Apc = apc;
+}
+
+[Serializable, NetSerializable]
+public readonly record struct MalfAiSector(NetEntity Apc, string Name);
 
 [Serializable, NetSerializable]
 public sealed class MalfAiPurchaseMessage(MalfAiModule module) : EuiMessageBase
@@ -45,4 +61,20 @@ public sealed class MalfAiState : EuiStateBase
     public float AcceleratedDuration;
     public bool Monitor;
     public bool Accelerator;
+    public bool Finalizing;
+    public bool Completed;
+    public List<MalfAiSector> Sectors = new();
+    public int LightsCost;
+    public int LockdownCost;
+    public int CamerasCost;
+    public int LightsRemaining;
+    public int LockdownRemaining;
+    public int CamerasRemaining;
+    public double LightsDuration;
+    public double LightsCooldown;
+    public double LockdownDuration;
+    public double LockdownCooldown;
+    public double CamerasCooldown;
+    public int CameraLimit;
+    public float CameraRadius;
 }

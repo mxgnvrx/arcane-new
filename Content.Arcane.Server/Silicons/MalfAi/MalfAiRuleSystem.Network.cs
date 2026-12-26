@@ -1,10 +1,14 @@
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Chat.Systems;
+using Content.Server.Pinpointer;
 using Content.Server.Power.Components;
 using Content.Shared.Access.Systems;
+using Content.Shared.GameTicking;
 using Content.Shared.Popups;
 using Content.Shared.Silicons.StationAi;
 using Content.Shared.StationAi;
 using Content.Shared.SurveillanceCamera.Components;
+using Content.Trauma.Common.Effects;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics;
 
@@ -16,6 +20,9 @@ public sealed partial class MalfAiRuleSystem
     [Dependency] private SharedMapSystem _maps = default!;
     [Dependency] private StationAiVisionSystem _vision = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
+    [Dependency] private ChatSystem _chat = default!;
+    [Dependency] private NavMapSystem _nav = default!;
+    [Dependency] private CommonSparksSystem _sparks = default!;
 
     private int CountTargets(EntityUid core, EntityUid station)
     {
@@ -25,7 +32,7 @@ public sealed partial class MalfAiRuleSystem
         while (query.MoveNext(out var uid, out _, out var whitelist, out var xform))
         {
             if (grid != null && xform.GridUid == grid && xform.Anchored && whitelist.Enabled && !IsRemoving(uid) &&
-                _stations.GetOwningStation(uid) == station)
+                _stations.GetOwningStation(uid) == station && CameraSees(uid))
                 count++;
         }
 
@@ -90,16 +97,11 @@ public sealed partial class MalfAiRuleSystem
             return;
         }
 
-        if (rule.ProtectedUntil.TryGetValue(args.Target, out var until))
+        if (rule.ProtectedUntil.TryGetValue(args.Target, out var until) && Timing.CurTime < until)
         {
-            if (Timing.CurTime < until)
-            {
-                var seconds = (int) Math.Ceiling((until - Timing.CurTime).TotalSeconds);
-                _popup.PopupCursor(Loc.GetString("malf-ai-protected", ("seconds", seconds)), ent.Owner);
-                return;
-            }
-
-            rule.ProtectedUntil.Remove(args.Target);
+            var seconds = (int) Math.Ceiling((until - Timing.CurTime).TotalSeconds);
+            _popup.PopupCursor(Loc.GetString("malf-ai-protected", ("seconds", seconds)), ent.Owner);
+            return;
         }
 
         if (!_access.IsAllowed(ent.Owner, args.Target))
@@ -109,6 +111,7 @@ public sealed partial class MalfAiRuleSystem
         }
 
         rule.Target = args.Target;
+        _sparks.DoSparks(args.Target, maxSparks: 2);
         rule.Remaining = role.Accelerator ? rule.AcceleratedDuration : rule.CaptureDuration;
         rule.VisionDelay = 0;
         rule.Window?.StateDirty();
@@ -123,8 +126,73 @@ public sealed partial class MalfAiRuleSystem
         _popup.PopupCursor(Loc.GetString("malf-ai-cancelled"), brain);
     }
 
+    private void TickBackup(MalfAiRuleComponent rule, EntityUid brain)
+    {
+        if (rule.BackupUntil == null)
+        {
+            Suspend(rule);
+            rule.BackupUntil = Timing.CurTime + rule.BackupGrace;
+            _popup.PopupCursor(Loc.GetString("malf-ai-backup", ("seconds", rule.BackupGrace.TotalSeconds)), brain);
+        }
+
+        if (Timing.CurTime >= rule.BackupUntil)
+        {
+            ExpireBackup(rule, brain);
+            return;
+        }
+
+        // A working APC keeps its partial interval, but engineers can still remove links.
+        foreach (var uid in rule.Links.Keys)
+        {
+            if (!HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
+                Unlink(rule, uid);
+        }
+    }
+
+    private void ExpireBackup(MalfAiRuleComponent rule, EntityUid brain)
+    {
+        Release(rule);
+        _popup.PopupCursor(Loc.GetString("malf-ai-power-lost"), brain);
+    }
+
+    internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain)
+    {
+        if (!TryActive(brain, out var current, out var role) || current != rule ||
+            rule.Finalizing || role.Completed || rule.Links.Count < rule.Required)
+            return;
+
+        var online = 0;
+        foreach (var uid in rule.Links.Keys)
+        {
+            if (HasComp<MalfAiLinkedComponent>(uid) && Online(rule, uid))
+                online++;
+        }
+
+        if (online < rule.Required)
+            return;
+
+        rule.Finalizing = true;
+        rule.Held = 0;
+        rule.Window?.StateDirty();
+        _chat.DispatchStationAnnouncement(rule.Station,
+            Loc.GetString("malf-ai-finale-start", ("seconds", rule.HoldDuration)));
+    }
+
+    private void AbortFinale(MalfAiRuleComponent rule)
+    {
+        if (!rule.Finalizing)
+            return;
+
+        rule.Finalizing = false;
+        rule.Held = 0;
+        rule.Window?.StateDirty();
+        if (GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
+            _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-abort"));
+    }
+
     private void TickNetwork(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid brain, float dt)
     {
+        TickAbilities(rule, role);
         // Count only uninterrupted simulation time. Never catch up on missed ticks.
         var earners = 0;
         foreach (var (uid, elapsed) in rule.Links)
@@ -152,13 +220,15 @@ public sealed partial class MalfAiRuleSystem
             rule.Links[uid] = time;
         }
 
-        if (!role.Completed && rule.Links.Count >= rule.Required)
+        if (rule.Finalizing)
         {
             var previous = (int) rule.Held;
             rule.Held += dt;
             if (rule.Held >= rule.HoldDuration)
             {
                 role.Completed = true;
+                rule.Finalizing = false;
+                _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-success"));
                 _popup.PopupCursor(Loc.GetString("malf-ai-complete"), brain);
             }
 
@@ -193,6 +263,11 @@ public sealed partial class MalfAiRuleSystem
         rule.Target = null;
         rule.Remaining = 0;
         rule.Links.Add(target, 0);
+        var number = Loc.GetString("malf-ai-sector", ("number", GetNetEntity(target).ToString()));
+        rule.Sectors[target] = _nav.TryGetNearestBeacon(target, out var beacon, out _) &&
+                               beacon.Value.Comp.Text is { Length: > 0 } name
+            ? $"{name} · {number}"
+            : number;
         EnsureComp<MalfAiLinkedComponent>(target);
         rule.Window?.StateDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-linked", ("count", rule.Links.Count)), brain);
@@ -203,12 +278,14 @@ public sealed partial class MalfAiRuleSystem
         if (!rule.Links.Remove(uid))
             return;
 
+        rule.Sectors.Remove(uid, out var sector);
+        ClearEffects(rule, uid);
         if (!TerminatingOrDeleted(uid))
             RemComp<MalfAiLinkedComponent>(uid);
         if (rule.Links.Count < rule.Required)
-            rule.Held = 0;
+            AbortFinale(rule);
         if (rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
-            _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count)), brain);
+            _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count), ("sector", sector ?? string.Empty)), brain);
         rule.Window?.StateDirty();
     }
 }

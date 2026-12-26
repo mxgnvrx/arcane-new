@@ -16,6 +16,8 @@ using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Objectives.Components;
+using Content.Shared.Objectives.Systems;
+using Content.Shared.Power.Components;
 using Content.Shared.Roles;
 using Content.Shared.Roles.Jobs;
 using Content.Shared.Silicons.StationAi;
@@ -32,6 +34,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     [Dependency] private SharedJobSystem _jobs = default!;
     [Dependency] private SharedRoleSystem _roles = default!;
     [Dependency] private SharedMindSystem _minds = default!;
+    [Dependency] private SharedObjectivesSystem _objectives = default!;
     [Dependency] private MobStateSystem _mobs = default!;
     [Dependency] private StationAiSystem _ai = default!;
     [Dependency] private ServerStationSystem _stations = default!;
@@ -59,6 +62,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         SubscribeLocalEvent<MalfAiHoldConditionComponent, ObjectiveGetProgressEvent>(OnProgress);
         SubscribeLocalEvent<MalfAiRuleComponent, ComponentShutdown>(OnShutdown);
         InitializeRepair();
+        InitializeAbilities();
     }
 
     private void OnEnabledChanged(bool enabled)
@@ -103,11 +107,19 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         // A manual start gets exactly one selection attempt, after job assignment.
         if (rule.Mind == null ? !TrySelect(uid, rule) : TerminatingOrDeleted(rule.Role))
         {
+            if (rule.Mind == null)
+                Log.Info("MalfAi ended without assigning an eligible station AI.");
             GameTicker.EndGameRule((uid, gameRule));
             return;
         }
 
-        if (!TryController(rule, out var brain, out var core, out var role))
+        foreach (var (uidToCheck, until) in rule.ProtectedUntil)
+        {
+            if (Timing.CurTime >= until || IsRemoving(uidToCheck))
+                rule.ProtectedUntil.Remove(uidToCheck);
+        }
+
+        if (!TryController(rule, out var brain, out var core, out var role, allowBackup: true))
         {
             // A disconnect keeps the mind's owner. A wiped or reassigned mind cannot resume this rule.
             if (!TryComp<MindComponent>(rule.Mind, out var mind) || mind.UserId != rule.User)
@@ -118,8 +130,28 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         }
 
         if (rule.Brain != brain || rule.Core != core)
-        {
             Release(rule);
+
+        if (!_power.IsPoweredCalculate(Comp<ApcPowerReceiverComponent>(core)))
+        {
+            if (rule.Brain != null)
+                TickBackup(rule, brain);
+            return;
+        }
+
+        if (rule.BackupUntil is { } deadline)
+        {
+            if (Timing.CurTime >= deadline)
+                ExpireBackup(rule, brain);
+            else
+            {
+                rule.BackupUntil = null;
+                _popup.PopupCursor(Loc.GetString("malf-ai-power-restored"), brain);
+            }
+        }
+
+        if (rule.Shop == null)
+        {
             rule.Brain = brain;
             rule.Core = core;
             rule.Shop = _actions.AddAction(brain, rule.ShopAction);
@@ -142,25 +174,28 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             var player = actor.PlayerSession;
             if (!_minds.TryGetMind(player, out var mind, out var data) ||
                 !TryInstallation(mind, data, brain, player, out var core, out var station) ||
-                _roles.MindIsAntagonist(mind))
+                _roles.MindIsAntagonist(mind) ||
+                _minds.TryGetObjectiveComp<MalfAiHoldConditionComponent>(mind, out _, data))
                 continue;
 
             var count = CountTargets(core, station);
-            if (count == 0 || !_selection.TryMakeAntag((uid, selection), Specifier, player, checkPref: true))
+            if (count == 0 || !_objectives.TryCreateObjective((mind, data), Objective, out var objective))
                 continue;
 
-            if (!_roles.MindHasRole<MalfAiRoleComponent>(mind, out var role) ||
-                !_minds.TryAddObjective(mind, data, Objective))
+            // Selection sends the briefing and records the antagonist, so prepare the objective first.
+            if (!_selection.TryMakeAntag((uid, selection), Specifier, player, checkPref: true) ||
+                !_roles.MindHasRole<MalfAiRoleComponent>(mind, out var role))
             {
-                _roles.MindRemoveRole<MalfAiRoleComponent>(mind);
-                return false;
+                Del(objective.Value);
+                continue;
             }
 
+            _minds.AddObjective(mind, data, objective.Value);
             rule.Mind = mind;
             rule.User = player.UserId;
             rule.Role = role.Value.Owner;
             rule.Station = station;
-            rule.Required = Math.Clamp((count + 9) / 10, 1, 8);
+            rule.Required = Math.Min(count, Math.Clamp((count * 15 + 99) / 100, 4, 14));
             return true;
         }
 
@@ -171,7 +206,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     private bool IsRemoving(EntityUid uid) => TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid);
 
     private bool TryInstallation(EntityUid mind, MindComponent data, EntityUid brain, ICommonSession player,
-        out EntityUid core, out EntityUid station)
+        out EntityUid core, out EntityUid station, bool allowBackup = false)
     {
         core = station = default;
         if (player.Status != SessionStatus.InGame || player.AttachedEntity != brain ||
@@ -183,7 +218,9 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             !_ai.TryGetCore(brain, out var holder) || IsRemoving(holder.Owner) ||
             !_ai.TryGetHeld(holder, out var held) || held != brain ||
             !Transform(holder.Owner).Anchored || Paused(holder.Owner) ||
-            !TryComp<ApcPowerReceiverComponent>(holder.Owner, out var receiver) || !_power.IsPoweredCalculate(receiver) ||
+            !TryComp<ApcPowerReceiverComponent>(holder.Owner, out var receiver) ||
+            (!_power.IsPoweredCalculate(receiver) && !(allowBackup && receiver.Powered &&
+                TryComp<ApcPowerReceiverBatteryComponent>(holder.Owner, out var battery) && battery.Enabled)) ||
             _stations.GetOwningStation(holder.Owner) is not { } owner ||
             !_assignments.TryGetPlayerJobs(owner, player.UserId, out var jobs) || !jobs.Contains(AiJob))
             return false;
@@ -194,7 +231,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     }
 
     private bool TryController(MalfAiRuleComponent rule, out EntityUid brain, out EntityUid core,
-        [NotNullWhen(true)] out MalfAiRoleComponent? role)
+        [NotNullWhen(true)] out MalfAiRoleComponent? role, bool allowBackup = false)
     {
         brain = core = default;
         role = null;
@@ -203,7 +240,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             !TryComp<ActorComponent>(body, out var actor) ||
             !_minds.TryGetMind(actor.PlayerSession, out var active, out _) || active != mind ||
             !_roles.MindHasRole<MalfAiRoleComponent>(mind, out var found) || found.Value.Owner != rule.Role ||
-            !TryInstallation(mind, data, body, actor.PlayerSession, out core, out var station) || station != rule.Station)
+            !TryInstallation(mind, data, body, actor.PlayerSession, out core, out var station, allowBackup) || station != rule.Station)
             return false;
 
         brain = body;
@@ -228,7 +265,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     {
         rule = FindRule(brain);
         role = null;
-        return rule != null && GameTicker.RunLevel == GameRunLevel.InRound &&
+        return rule != null && rule.BackupUntil == null && GameTicker.RunLevel == GameRunLevel.InRound &&
                _config.GetCVar(ArcaneCVars.MalfAiEnabled) &&
                TryController(rule, out var current, out var core, out role) && current == brain && core == rule.Core;
     }
@@ -257,17 +294,25 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             Release(FindRule(ent.Owner));
     }
 
-    private void Release(MalfAiRuleComponent? rule)
+    private void Suspend(MalfAiRuleComponent rule)
     {
-        if (rule?.Brain == null)
-            return;
-
-        rule.Brain = null;
+        AbortFinale(rule);
         rule.Window?.Close();
         _actions.RemoveAction(rule.Shop);
         _actions.RemoveAction(rule.Capture);
         rule.Shop = rule.Capture = rule.Target = null;
         rule.Held = rule.Remaining = 0;
+        ClearEffects(rule);
+    }
+
+    private void Release(MalfAiRuleComponent? rule)
+    {
+        if (rule?.Brain == null)
+            return;
+
+        Suspend(rule);
+        rule.Brain = null;
+        rule.BackupUntil = null;
         foreach (var target in rule.Links.Keys)
         {
             if (!TerminatingOrDeleted(target))
@@ -275,6 +320,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         }
 
         rule.Links.Clear();
+        rule.Sectors.Clear();
     }
 
     private void OnShutdown(Entity<MalfAiRuleComponent> ent, ref ComponentShutdown args) => ClearRule(ent.Comp);

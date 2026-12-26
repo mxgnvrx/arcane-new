@@ -12,12 +12,18 @@ public sealed class MalfAiEui : BaseEui
     {
         _window.OnClose += RequestClose;
         _window.Purchase += Purchase;
+        _window.StartFinale += StartFinale;
+        _window.UseAbility += UseAbility;
         _window.OpenCentered();
     }
 
     private void RequestClose() => SendMessage(new CloseEuiMessage());
 
     private void Purchase(MalfAiModule module) => SendMessage(new MalfAiPurchaseMessage(module));
+
+    private void StartFinale() => SendMessage(new MalfAiStartMessage());
+
+    private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
 
     public override void HandleState(EuiStateBase state)
     {
@@ -29,6 +35,8 @@ public sealed class MalfAiEui : BaseEui
     {
         _window.OnClose -= RequestClose;
         _window.Purchase -= Purchase;
+        _window.StartFinale -= StartFinale;
+        _window.UseAbility -= UseAbility;
         _window.Close();
         _window.Dispose();
     }

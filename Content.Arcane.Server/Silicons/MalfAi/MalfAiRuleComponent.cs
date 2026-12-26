@@ -1,3 +1,5 @@
+using Content.Shared.Light.Components;
+
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
 [RegisterComponent]
@@ -5,14 +7,25 @@ public sealed partial class MalfAiRuleComponent : Component
 {
     [DataField] public EntProtoId ShopAction = "ActionMalfAiShop";
     [DataField] public EntProtoId CaptureAction = "ActionMalfAiCapture";
-    [DataField] public int CpuCapacity = 60;
-    [DataField] public int IncomeLimit = 4;
-    [DataField] public int MonitorCost = 8;
-    [DataField] public int AcceleratorCost = 16;
-    [DataField] public float IncomeInterval = 10;
+    [DataField] public int CpuCapacity = 80;
+    [DataField] public int IncomeLimit = 5;
+    [DataField] public int MonitorCost = 10;
+    [DataField] public int AcceleratorCost = 18;
+    [DataField] public float IncomeInterval = 15;
     [DataField] public float CaptureDuration = 15;
     [DataField] public float AcceleratedDuration = 9;
-    [DataField] public float HoldDuration = 120;
+    [DataField] public float HoldDuration = 180;
+    [DataField] public TimeSpan BackupGrace = TimeSpan.FromSeconds(20);
+    [DataField] public int LightsCost = 12;
+    [DataField] public int LockdownCost = 20;
+    [DataField] public int CamerasCost = 15;
+    [DataField] public TimeSpan LightsCooldown = TimeSpan.FromSeconds(35);
+    [DataField] public TimeSpan LockdownCooldown = TimeSpan.FromSeconds(60);
+    [DataField] public TimeSpan CamerasCooldown = TimeSpan.FromSeconds(45);
+    [DataField] public TimeSpan LightsDuration = TimeSpan.FromSeconds(18);
+    [DataField] public TimeSpan LockdownDuration = TimeSpan.FromSeconds(20);
+    [DataField] public float CameraRadius = 14;
+    [DataField] public int CameraLimit = 6;
     [DataField] public TimeSpan RepairProtection = TimeSpan.FromSeconds(20);
 
     [ViewVariables] public EntityUid? Mind;
@@ -21,6 +34,9 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public EntityUid Station;
     [ViewVariables] public int Required;
     [ViewVariables] public float Held;
+    [ViewVariables] public bool Finalizing;
+    [ViewVariables] public TimeSpan? BackupUntil;
+    public int LastCooldown;
     [ViewVariables] public readonly Dictionary<EntityUid, TimeSpan> ProtectedUntil = new();
 
     // All of these belong to one uninterrupted installation.
@@ -33,4 +49,15 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public float Remaining;
     public float VisionDelay;
     [ViewVariables] public readonly Dictionary<EntityUid, float> Links = new();
+    public readonly Dictionary<EntityUid, string> Sectors = new();
+    public readonly Dictionary<EntityUid, (EntityUid Apc, BlinkingPoweredLightComponent Blink)> Lights = new();
+    public readonly Dictionary<EntityUid, MalfAiLockdownComponent> Doors = new();
+}
+
+[RegisterComponent]
+public sealed partial class MalfAiLockdownComponent : Component
+{
+    public EntityUid Apc;
+    public TimeSpan Until;
+    public bool Bolted;
 }

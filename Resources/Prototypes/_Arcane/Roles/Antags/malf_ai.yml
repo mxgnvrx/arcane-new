@@ -46,7 +46,7 @@
   parent: BaseObjective
   id: MalfAiHoldObjective
   name: Maintain control of the station's APC network
-  description: Keep the required number of APCs linked continuously. Check your private console for the quota.
+  description: Start the takeover from your private console and keep the required number of APCs linked until it finishes.
   components:
   - type: Objective
     issuer: Unknown

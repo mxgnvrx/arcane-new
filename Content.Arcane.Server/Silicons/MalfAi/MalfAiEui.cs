@@ -29,7 +29,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
         if (!Authorized(out var role))
             return new MalfAiState();
 
-        return new MalfAiState
+        var state = new MalfAiState
         {
             Cpu = role.Cpu,
             Capacity = rule.CpuCapacity,
@@ -46,6 +46,8 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             CaptureDuration = rule.CaptureDuration,
             AcceleratedDuration = rule.AcceleratedDuration,
         };
+        system.FillNetworkState(rule, role, state);
+        return state;
     }
 
     public override void HandleMessage(EuiMessageBase msg)
@@ -53,7 +55,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
         if (rule.Window != this || IsShutDown)
             return;
 
-        if (msg is not MalfAiPurchaseMessage purchase)
+        if (msg is not (MalfAiPurchaseMessage or MalfAiStartMessage or MalfAiAbilityMessage))
         {
             base.HandleMessage(msg);
             return;
@@ -65,13 +67,19 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             return;
         }
 
-        switch (purchase.Module)
+        switch (msg)
         {
-            case MalfAiModule.WireMonitor when !role.Monitor && role.Cpu >= rule.MonitorCost:
+            case MalfAiStartMessage:
+                system.TryStartFinale(rule, brain);
+                return;
+            case MalfAiAbilityMessage ability:
+                system.TryUseAbility(rule, brain, ability.Module, ability.Apc);
+                return;
+            case MalfAiPurchaseMessage { Module: MalfAiModule.WireMonitor } when !role.Monitor && role.Cpu >= rule.MonitorCost:
                 role.Cpu -= rule.MonitorCost;
                 role.Monitor = true;
                 break;
-            case MalfAiModule.Accelerator when !role.Accelerator && role.Cpu >= rule.AcceleratorCost:
+            case MalfAiPurchaseMessage { Module: MalfAiModule.Accelerator } when !role.Accelerator && role.Cpu >= rule.AcceleratorCost:
                 role.Cpu -= rule.AcceleratorCost;
                 role.Accelerator = true;
                 break;

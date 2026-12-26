@@ -8,6 +8,9 @@ public sealed partial class MalfAiRoleComponent : Component
     [ViewVariables] public bool Monitor;
     [ViewVariables] public bool Accelerator;
     [ViewVariables] public bool Completed;
+    [ViewVariables] public TimeSpan LightsReady;
+    [ViewVariables] public TimeSpan LockdownReady;
+    [ViewVariables] public TimeSpan CamerasReady;
 }
 
 [RegisterComponent]

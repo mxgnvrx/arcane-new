@@ -428,6 +428,13 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
             totalLoads += powerConsumer.DrawRate;
         }
 
+        // Arcane-Start
+        var anomalyEv = new PowerMonitoringGridAnomalyEvent(gridUid);
+        RaiseLocalEvent(ref anomalyEv);
+        if (anomalyEv.RogueConsumer)
+            component.Flags |= PowerMonitoringFlags.RoguePowerConsumer;
+        // Arcane-End
+
         if (component.Flags != flags)
             Dirty(uid, component);
 
@@ -568,6 +575,19 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
                     stats.PowerUsage += battery.NetworkBattery.LoadingNetworkDemand;
                 }
             }
+
+            // Arcane-Start
+            if (device.Group == PowerMonitoringConsoleGroup.APC && Transform(uid).GridUid is { } grid)
+            {
+                var extraEv = new PowerMonitoringDeviceLoadEvent(grid, uid);
+                RaiseLocalEvent(ref extraEv);
+                if (extraEv.ExtraLoad > 0d)
+                {
+                    stats.PowerValue += extraEv.ExtraLoad;
+                    stats.PowerUsage += extraEv.ExtraLoad;
+                }
+            }
+            // Arcane-End
         }
 
         // Master devices add the power values from all entities they represent (if applicable)
@@ -1116,3 +1136,11 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
         public float? BatteryLevel { get; set; }
     }
 }
+
+// Arcane-Start
+[ByRefEvent]
+public record struct PowerMonitoringGridAnomalyEvent(EntityUid Grid, bool RogueConsumer = false);
+
+[ByRefEvent]
+public record struct PowerMonitoringDeviceLoadEvent(EntityUid Grid, EntityUid Device, double ExtraLoad = 0d);
+// Arcane-End

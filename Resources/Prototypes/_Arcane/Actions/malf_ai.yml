@@ -2,7 +2,7 @@
   parent: BaseMentalAction
   id: ActionMalfAiShop
   name: Private diagnostics
-  description: Review directive zero, network progress and available upgrades.
+  description: Review directive zero, start the network takeover, install upgrades and use sector abilities.
   components:
   - type: Action
     temporary: true

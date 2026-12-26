@@ -1,17 +1,32 @@
 <ui:FancyWindow xmlns="https://spacestation14.io"
                 xmlns:ui="clr-namespace:Content.Client.UserInterface.Controls;assembly=Content.Client"
-                MinSize="470 312">
-    <BoxContainer Orientation="Vertical" Margin="12" SeparationOverride="8">
-        <Label Name="Directive" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
-        <RichTextLabel Name="Priority" MaxWidth="440"/>
-        <Control MinHeight="4"/>
-        <Label Name="Network" StyleClasses="LabelHeading"/>
-        <RichTextLabel Name="Capture" MaxWidth="440"/>
-        <RichTextLabel Name="Balance" MaxWidth="440" Modulate="#9befff"/>
-        <Control MinHeight="4"/>
-        <Button Name="Monitor" Disabled="True"/>
-        <RichTextLabel Name="MonitorHint" MaxWidth="440"/>
-        <Button Name="Accelerator" Disabled="True"/>
-        <RichTextLabel Name="AcceleratorHint" MaxWidth="440"/>
-    </BoxContainer>
+                MinSize="500 540"
+                SetSize="520 580">
+    <ScrollContainer HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
+        <BoxContainer Orientation="Vertical" Margin="12" SeparationOverride="6" HorizontalExpand="True">
+            <Label Name="Directive" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
+            <RichTextLabel Name="Priority" MaxWidth="460"/>
+            <Control MinHeight="4"/>
+            <Label Name="Network" StyleClasses="LabelHeading"/>
+            <Button Name="StartFinaleButton" Disabled="True"/>
+            <RichTextLabel Name="Capture" MaxWidth="460"/>
+            <RichTextLabel Name="Balance" MaxWidth="460" Modulate="#9befff"/>
+            <Control MinHeight="4"/>
+            <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
+            <Button Name="Monitor" Disabled="True"/>
+            <RichTextLabel Name="MonitorHint" MaxWidth="460"/>
+            <Button Name="Accelerator" Disabled="True"/>
+            <RichTextLabel Name="AcceleratorHint" MaxWidth="460"/>
+            <Control MinHeight="4"/>
+            <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
+            <Label Name="SectorLabel"/>
+            <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
+            <Button Name="Lights" Disabled="True"/>
+            <RichTextLabel Name="LightsHint" MaxWidth="460"/>
+            <Button Name="Lockdown" Disabled="True"/>
+            <RichTextLabel Name="LockdownHint" MaxWidth="460"/>
+            <Button Name="Cameras" Disabled="True"/>
+            <RichTextLabel Name="CamerasHint" MaxWidth="460"/>
+        </BoxContainer>
+    </ScrollContainer>
 </ui:FancyWindow>
