@@ -25,8 +25,11 @@ malf-ai-spec-confirm-button = Подтвердить: { $spec } (необрат�
 malf-ai-spec-confirm-pending = Подтверждение: { $spec }...
 malf-ai-spec-active = Специализация: { $spec }
 malf-ai-spec-stealth-active = Аномалия энергоконсоли с 4-го ЛКП · CPU раз в { $interval } с.
+malf-ai-spec-stealth-active-protocol = Аномалия энергоконсоли с 4-го ЛКП · CPU раз в { $interval } с · Маскировка — { $duration } с, перезарядка — { $cooldown } с.
 malf-ai-spec-expansion-active = Захват — { $normal } с, с ускорителем — { $fast } с. Аномалия видна с первого ЛКП.
+malf-ai-spec-expansion-active-protocol = Захват — { $normal } с, с ускорителем — { $fast } с · CPU раз в { $interval } с · Аномалия видна с первого ЛКП.
 malf-ai-spec-control-active = Перезарядка всех секторных способностей короче на 20 %. Свет — { $lights } с, шлюзы — { $lockdown } с, камеры — { $cameras } с. Захват — { $normal } с, с ускорителем — { $fast } с.
+malf-ai-spec-control-active-protocol = Перезарядка остальных секторных способностей короче на 20 % (свет — { $lights } с, камеры — { $cameras } с). Шлюзы — { $lockdownDuration } с, перезарядка — { $lockdown } с. Захват — { $normal } с, с ускорителем — { $fast } с.
 malf-ai-network = ЛКП { $count } / { $required } · Удерживайте сеть { $seconds } с после запуска
 malf-ai-network-ready = ЛКП под контролем { $count } / { $required } · Готово к запуску ({ $seconds } с)
 malf-ai-network-finalizing = Перехват активен · ЛКП { $count } / { $required } · Осталось { $seconds } с
@@ -56,6 +59,61 @@ malf-ai-accelerator-hint-unlock =
         [one] Для покупки нужен { $required } действующий ЛКП.
        *[other] Для покупки нужны { $required } действующих ЛКП.
     } Ускоритель останется у вас даже при потере связи.
+malf-ai-protocol-stealth-name = Протокол скрытности
+malf-ai-protocol-expansion-name = Протокол экспансии
+malf-ai-protocol-control-name = Протокол контроля
+malf-ai-protocol = { $protocol } · { $cost } CPU (необратимо)
+malf-ai-protocol-locked = { $protocol } · { $cost } CPU · ЛКП { $count } / { $required }
+malf-ai-protocol-installed = { $protocol } установлен
+malf-ai-protocol-stealth-hint =
+    Необязательное необратимое улучшение для специализации «Скрытность».
+    + Стоимость применения снижается с { $costBefore } до { $costAfter } CPU.
+    + Перезарядка «Маскировки связи» сокращается с { $cooldownBefore } до { $cooldownAfter } с.
+    − Длительность «Маскировки связи» сокращается с { $durationBefore } до { $durationAfter } с.
+    Недоступно во время захвата ЛКП, при активном или завершённом перехвате, а также пока «Маскировка связи» действует или перезаряжается.
+malf-ai-protocol-stealth-hint-unlock =
+    Необязательное необратимое улучшение для специализации «Скрытность».
+    + Стоимость применения снижается с { $costBefore } до { $costAfter } CPU.
+    + Перезарядка «Маскировки связи» сокращается с { $cooldownBefore } до { $cooldownAfter } с.
+    − Длительность «Маскировки связи» сокращается с { $durationBefore } до { $durationAfter } с.
+    { $required ->
+        [one] Для покупки нужен { $required } действующий ЛКП.
+        [few] Для покупки нужны { $required } действующих ЛКП.
+       *[other] Для покупки нужно { $required } действующих ЛКП.
+    } Недоступно во время захвата ЛКП, при активном или завершённом перехвате, а также пока «Маскировка связи» действует или перезаряжается.
+malf-ai-protocol-stealth-installed-hint = Установлено навсегда. Стоимость применения — { $cost } CPU. «Маскировка связи» теперь действует { $duration } с, перезарядка — { $cooldown } с.
+malf-ai-protocol-expansion-hint =
+    Необязательное необратимое улучшение для специализации «Экспансия».
+    + Захват ускоряется с { $normalBefore } с ({ $fastBefore } с с ускорителем) до { $normalAfter } с ({ $fastAfter } с с ускорителем).
+    − Интервал получения CPU увеличивается с { $intervalBefore } до { $intervalAfter } с.
+    Недоступно во время захвата ЛКП, а также при активном или завершённом перехвате.
+malf-ai-protocol-expansion-hint-unlock =
+    Необязательное необратимое улучшение для специализации «Экспансия».
+    + Захват ускоряется с { $normalBefore } с ({ $fastBefore } с с ускорителем) до { $normalAfter } с ({ $fastAfter } с с ускорителем).
+    − Интервал получения CPU увеличивается с { $intervalBefore } до { $intervalAfter } с.
+    { $required ->
+        [one] Для покупки нужен { $required } действующий ЛКП.
+        [few] Для покупки нужны { $required } действующих ЛКП.
+       *[other] Для покупки нужно { $required } действующих ЛКП.
+    } Недоступно во время захвата ЛКП, а также при активном или завершённом перехвате.
+malf-ai-protocol-expansion-installed-hint = Установлено (необратимо). Захват теперь занимает { $normal } с ({ $fast } с с ускорителем), а CPU начисляется раз в { $interval } с.
+malf-ai-protocol-control-hint =
+    Необязательное необратимое улучшение для специализации «Контроль».
+    + Стоимость применения снижается с { $costBefore } до { $costAfter } CPU.
+    + Перезарядка «Блокировки шлюзов» сокращается с { $cooldownBefore } до { $cooldownAfter } с (остальные способности без изменений).
+    − Длительность «Блокировки шлюзов» сокращается с { $durationBefore } до { $durationAfter } с.
+    Недоступно во время захвата ЛКП, при активном или завершённом перехвате, а также пока «Блокировка шлюзов» действует или перезаряжается.
+malf-ai-protocol-control-hint-unlock =
+    Необязательное необратимое улучшение для специализации «Контроль».
+    + Стоимость применения снижается с { $costBefore } до { $costAfter } CPU.
+    + Перезарядка «Блокировки шлюзов» сокращается с { $cooldownBefore } до { $cooldownAfter } с (остальные способности без изменений).
+    − Длительность «Блокировки шлюзов» сокращается с { $durationBefore } до { $durationAfter } с.
+    { $required ->
+        [one] Для покупки нужен { $required } действующий ЛКП.
+        [few] Для покупки нужны { $required } действующих ЛКП.
+       *[other] Для покупки нужно { $required } действующих ЛКП.
+    } Недоступно во время захвата ЛКП, при активном или завершённом перехвате, а также пока «Блокировка шлюзов» действует или перезаряжается.
+malf-ai-protocol-control-installed-hint = Установлено навсегда. Стоимость применения — { $cost } CPU. «Блокировка шлюзов» теперь действует { $duration } с, перезарядка — { $cooldown } с. Остальные секторные способности без изменений.
 malf-ai-abilities-header = Секторные способности
 malf-ai-sector-label = Целевой захваченный ЛКП
 malf-ai-no-sectors = Нет захваченных ЛКП

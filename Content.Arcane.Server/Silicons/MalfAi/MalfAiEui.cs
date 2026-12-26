@@ -38,6 +38,10 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             HoldRemaining = role.Completed ? 0 : (int) MathF.Ceiling(rule.HoldDuration - rule.Held),
             CaptureRemaining = (int) MathF.Ceiling(rule.Remaining),
             Specialization = role.Specialization,
+            Protocol = role.Protocol,
+            CanBuyProtocol = system.CanBuyProtocol(rule, role),
+            ProtocolCost = rule.ProtocolCost,
+            ProtocolUnlock = rule.ProtocolUnlock,
             AcceleratorUnlock = rule.AcceleratorUnlock,
             LockdownUnlock = rule.LockdownUnlock,
             Monitor = role.Monitor,
@@ -105,6 +109,10 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 system.ActiveLinks(rule) >= rule.AcceleratorUnlock && role.Cpu >= rule.AcceleratorCost:
                 MalfAiRuleSystem.SpendCpu(rule, role, rule.AcceleratorCost);
                 role.Accelerator = true;
+                break;
+            case MalfAiPurchaseMessage { Module: MalfAiModule.Protocol } when system.CanBuyProtocol(rule, role):
+                MalfAiRuleSystem.SpendCpu(rule, role, rule.ProtocolCost);
+                role.Protocol = true;
                 break;
             default:
                 return;

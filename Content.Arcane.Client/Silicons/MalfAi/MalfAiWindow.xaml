@@ -50,6 +50,8 @@
                 <RichTextLabel Name="MonitorHint" MaxWidth="460"/>
                 <Button Name="Accelerator" Disabled="True"/>
                 <RichTextLabel Name="AcceleratorHint" MaxWidth="460"/>
+                <Button Name="Protocol" Disabled="True"/>
+                <RichTextLabel Name="ProtocolHint" MaxWidth="460"/>
                 <Control MinHeight="4"/>
                 <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
                 <Label Name="SectorLabel"/>

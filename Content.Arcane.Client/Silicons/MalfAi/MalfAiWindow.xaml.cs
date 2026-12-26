@@ -43,6 +43,11 @@ public sealed partial class MalfAiWindow : FancyWindow
             if (IsSpecialized())
                 Purchase?.Invoke(MalfAiModule.Accelerator);
         };
+        Protocol.OnPressed += _ =>
+        {
+            if (IsSpecialized() && _state is { Protocol: false, CanBuyProtocol: true })
+                Purchase?.Invoke(MalfAiModule.Protocol);
+        };
         StartFinaleButton.OnPressed += _ =>
         {
             if (IsSpecialized())
@@ -89,6 +94,14 @@ public sealed partial class MalfAiWindow : FancyWindow
         MalfAiSpecialization.Stealth => "malf-ai-spec-stealth-name",
         MalfAiSpecialization.Expansion => "malf-ai-spec-expansion-name",
         MalfAiSpecialization.Control => "malf-ai-spec-control-name",
+        _ => throw new ArgumentOutOfRangeException(nameof(specialization), specialization, null),
+    };
+
+    private static string ProtocolNameKey(MalfAiSpecialization specialization) => specialization switch
+    {
+        MalfAiSpecialization.Stealth => "malf-ai-protocol-stealth-name",
+        MalfAiSpecialization.Expansion => "malf-ai-protocol-expansion-name",
+        MalfAiSpecialization.Control => "malf-ai-protocol-control-name",
         _ => throw new ArgumentOutOfRangeException(nameof(specialization), specialization, null),
     };
 
@@ -280,14 +293,27 @@ public sealed partial class MalfAiWindow : FancyWindow
         SpecializationActive.Text = Loc.GetString("malf-ai-spec-active", ("spec", activeName));
         SpecializationEffect.Text = state.Specialization switch
         {
-            MalfAiSpecialization.Stealth => Loc.GetString("malf-ai-spec-stealth-active",
-                ("interval", state.IncomeInterval)),
-            MalfAiSpecialization.Expansion => Loc.GetString("malf-ai-spec-expansion-active",
-                ("normal", state.CaptureDuration), ("fast", state.AcceleratedDuration)),
-            MalfAiSpecialization.Control => Loc.GetString("malf-ai-spec-control-active",
-                ("lights", state.LightsCooldown), ("lockdown", state.LockdownCooldown),
-                ("cameras", state.CamerasCooldown), ("normal", state.CaptureDuration),
-                ("fast", state.AcceleratedDuration)),
+            MalfAiSpecialization.Stealth => state.Protocol
+                ? Loc.GetString("malf-ai-spec-stealth-active-protocol",
+                    ("interval", state.IncomeInterval), ("duration", state.MaskDuration),
+                    ("cooldown", state.MaskCooldown))
+                : Loc.GetString("malf-ai-spec-stealth-active",
+                    ("interval", state.IncomeInterval)),
+            MalfAiSpecialization.Expansion => state.Protocol
+                ? Loc.GetString("malf-ai-spec-expansion-active-protocol",
+                    ("normal", state.CaptureDuration), ("fast", state.AcceleratedDuration),
+                    ("interval", state.IncomeInterval))
+                : Loc.GetString("malf-ai-spec-expansion-active",
+                    ("normal", state.CaptureDuration), ("fast", state.AcceleratedDuration)),
+            MalfAiSpecialization.Control => state.Protocol
+                ? Loc.GetString("malf-ai-spec-control-active-protocol",
+                    ("lights", state.LightsCooldown), ("cameras", state.CamerasCooldown),
+                    ("lockdownDuration", state.LockdownDuration), ("lockdown", state.LockdownCooldown),
+                    ("normal", state.CaptureDuration), ("fast", state.AcceleratedDuration))
+                : Loc.GetString("malf-ai-spec-control-active",
+                    ("lights", state.LightsCooldown), ("lockdown", state.LockdownCooldown),
+                    ("cameras", state.CamerasCooldown), ("normal", state.CaptureDuration),
+                    ("fast", state.AcceleratedDuration)),
             _ => string.Empty,
         };
     }
@@ -386,8 +412,84 @@ public sealed partial class MalfAiWindow : FancyWindow
                 : Loc.GetString("malf-ai-accelerator", ("cost", state.AcceleratorCost));
         Monitor.Disabled = !specialized || state.Monitor || state.Cpu < state.MonitorCost;
         Accelerator.Disabled = !specialized || state.Accelerator || acceleratorLocked || state.Cpu < state.AcceleratorCost;
+        RefreshProtocol(state);
 
         RefreshAbilityButtons();
+    }
+
+    private void RefreshProtocol(MalfAiState state)
+    {
+        if (!IsValidSpecialization(state.Specialization))
+        {
+            Protocol.Text = string.Empty;
+            ProtocolHint.Text = string.Empty;
+            Protocol.Disabled = true;
+            return;
+        }
+
+        var protocolName = Loc.GetString(ProtocolNameKey(state.Specialization));
+        var protocolLocked = !state.Protocol && state.ProtocolUnlock > 0 && state.Links < state.ProtocolUnlock;
+        Protocol.Text = state.Protocol
+            ? Loc.GetString("malf-ai-protocol-installed", ("protocol", protocolName))
+            : protocolLocked
+                ? Loc.GetString("malf-ai-protocol-locked", ("protocol", protocolName),
+                    ("cost", state.ProtocolCost), ("count", state.Links), ("required", state.ProtocolUnlock))
+                : Loc.GetString("malf-ai-protocol", ("protocol", protocolName), ("cost", state.ProtocolCost));
+        Protocol.Disabled = state.Protocol || !state.CanBuyProtocol;
+
+        if (state.Protocol)
+        {
+            ProtocolHint.Text = state.Specialization switch
+            {
+                MalfAiSpecialization.Stealth => Loc.GetString("malf-ai-protocol-stealth-installed-hint",
+                    ("cost", state.MaskCost),
+                    ("duration", state.MaskDuration), ("cooldown", state.MaskCooldown)),
+                MalfAiSpecialization.Expansion => Loc.GetString("malf-ai-protocol-expansion-installed-hint",
+                    ("normal", state.CaptureDuration), ("fast", state.AcceleratedDuration),
+                    ("interval", state.IncomeInterval)),
+                MalfAiSpecialization.Control => Loc.GetString("malf-ai-protocol-control-installed-hint",
+                    ("cost", state.LockdownCost),
+                    ("duration", state.LockdownDuration), ("cooldown", state.LockdownCooldown)),
+                _ => string.Empty,
+            };
+            return;
+        }
+
+        var hasUnlock = state.ProtocolUnlock > 0;
+        ProtocolHint.Text = state.Specialization switch
+        {
+            MalfAiSpecialization.Stealth => hasUnlock
+                ? Loc.GetString("malf-ai-protocol-stealth-hint-unlock",
+                    ("costBefore", state.MaskCost), ("costAfter", state.ProtocolAbilityCost),
+                    ("cooldownBefore", state.MaskCooldown), ("cooldownAfter", state.ProtocolCooldown),
+                    ("durationBefore", state.MaskDuration), ("durationAfter", state.ProtocolDuration),
+                    ("required", state.ProtocolUnlock))
+                : Loc.GetString("malf-ai-protocol-stealth-hint",
+                    ("costBefore", state.MaskCost), ("costAfter", state.ProtocolAbilityCost),
+                    ("cooldownBefore", state.MaskCooldown), ("cooldownAfter", state.ProtocolCooldown),
+                    ("durationBefore", state.MaskDuration), ("durationAfter", state.ProtocolDuration)),
+            MalfAiSpecialization.Expansion => hasUnlock
+                ? Loc.GetString("malf-ai-protocol-expansion-hint-unlock",
+                    ("normalBefore", state.CaptureDuration), ("fastBefore", state.AcceleratedDuration),
+                    ("normalAfter", state.ProtocolCaptureDuration), ("fastAfter", state.ProtocolAcceleratedDuration),
+                    ("intervalBefore", state.IncomeInterval), ("intervalAfter", state.ProtocolIncomeInterval),
+                    ("required", state.ProtocolUnlock))
+                : Loc.GetString("malf-ai-protocol-expansion-hint",
+                    ("normalBefore", state.CaptureDuration), ("fastBefore", state.AcceleratedDuration),
+                    ("normalAfter", state.ProtocolCaptureDuration), ("fastAfter", state.ProtocolAcceleratedDuration),
+                    ("intervalBefore", state.IncomeInterval), ("intervalAfter", state.ProtocolIncomeInterval)),
+            MalfAiSpecialization.Control => hasUnlock
+                ? Loc.GetString("malf-ai-protocol-control-hint-unlock",
+                    ("costBefore", state.LockdownCost), ("costAfter", state.ProtocolAbilityCost),
+                    ("cooldownBefore", state.LockdownCooldown), ("cooldownAfter", state.ProtocolCooldown),
+                    ("durationBefore", state.LockdownDuration), ("durationAfter", state.ProtocolDuration),
+                    ("required", state.ProtocolUnlock))
+                : Loc.GetString("malf-ai-protocol-control-hint",
+                    ("costBefore", state.LockdownCost), ("costAfter", state.ProtocolAbilityCost),
+                    ("cooldownBefore", state.LockdownCooldown), ("cooldownAfter", state.ProtocolCooldown),
+                    ("durationBefore", state.LockdownDuration), ("durationAfter", state.ProtocolDuration)),
+            _ => string.Empty,
+        };
     }
 
     private void RefreshAbilityButtons()

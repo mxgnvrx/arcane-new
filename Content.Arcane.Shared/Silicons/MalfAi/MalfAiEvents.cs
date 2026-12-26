@@ -32,6 +32,7 @@ public enum MalfAiModule : byte
     Scout,
     Sensor,
     Overload,
+    Protocol,
 }
 
 [Serializable, NetSerializable]
@@ -118,6 +119,16 @@ public sealed class MalfAiState : EuiStateBase
     public int HoldRemaining;
     public int CaptureRemaining;
     public MalfAiSpecialization Specialization;
+    public bool Protocol;
+    public bool CanBuyProtocol;
+    public int ProtocolCost;
+    public int ProtocolUnlock;
+    public int ProtocolAbilityCost;
+    public double ProtocolDuration;
+    public double ProtocolCooldown;
+    public double ProtocolCaptureDuration;
+    public double ProtocolAcceleratedDuration;
+    public double ProtocolIncomeInterval;
     public int AcceleratorUnlock;
     public int LockdownUnlock;
     public int MonitorCost;

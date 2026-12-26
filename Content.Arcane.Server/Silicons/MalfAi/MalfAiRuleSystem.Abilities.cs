@@ -35,6 +35,24 @@ public sealed partial class MalfAiRuleSystem
 
     internal void FillNetworkState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state)
     {
+        var mask = MaskSettings(rule, role);
+        var lockdown = LockdownSettings(rule, role);
+        if (role.Specialization == MalfAiSpecialization.Expansion)
+        {
+            state.ProtocolCaptureDuration = EffectiveCaptureDuration(rule, role, preview: true);
+            state.ProtocolAcceleratedDuration = EffectiveAcceleratedDuration(rule, role, preview: true);
+            state.ProtocolIncomeInterval = EffectiveIncomeInterval(rule, role, preview: true);
+        }
+        else if (role.Specialization is MalfAiSpecialization.Stealth or MalfAiSpecialization.Control)
+        {
+            var preview = role.Specialization == MalfAiSpecialization.Stealth
+                ? MaskSettings(rule, role, preview: true)
+                : LockdownSettings(rule, role, preview: true);
+            state.ProtocolAbilityCost = preview.Cost;
+            state.ProtocolDuration = preview.Duration.TotalSeconds;
+            state.ProtocolCooldown = preview.Cooldown.TotalSeconds;
+        }
+
         state.Finalizing = rule.Finalizing;
         state.FinaleCount = rule.FinaleLinks.Count;
         state.FinaleLimit = rule.FinaleLimit;
@@ -44,10 +62,10 @@ public sealed partial class MalfAiRuleSystem
         state.BorgLinked = rule.Borg is { Linked: true };
         state.BorgRemaining = SecondsLeft(rule.BorgReady);
         state.LightsCost = rule.LightsCost;
-        state.LockdownCost = rule.LockdownCost;
+        state.LockdownCost = lockdown.Cost;
         state.CamerasCost = rule.CamerasCost;
         state.DecoyCost = rule.DecoyCost;
-        state.MaskCost = rule.MaskCost;
+        state.MaskCost = mask.Cost;
         state.SpoofCost = rule.SpoofCost;
         state.LightsRemaining = SecondsLeft(role.LightsReady);
         state.LockdownRemaining = SecondsLeft(role.LockdownReady);
@@ -57,14 +75,14 @@ public sealed partial class MalfAiRuleSystem
         state.SpoofRemaining = SecondsLeft(role.SpoofReady);
         state.LightsDuration = rule.LightsDuration.TotalSeconds;
         state.LightsCooldown = EffectiveCooldown(rule.LightsCooldown, role).TotalSeconds;
-        state.LockdownDuration = rule.LockdownDuration.TotalSeconds;
-        state.LockdownCooldown = EffectiveCooldown(rule.LockdownCooldown, role).TotalSeconds;
+        state.LockdownDuration = lockdown.Duration.TotalSeconds;
+        state.LockdownCooldown = lockdown.Cooldown.TotalSeconds;
         state.CamerasCooldown = EffectiveCooldown(rule.CamerasCooldown, role).TotalSeconds;
         state.DecoyCooldown = EffectiveCooldown(rule.DecoyCooldown, role).TotalSeconds;
-        state.MaskCooldown = EffectiveCooldown(rule.MaskCooldown, role).TotalSeconds;
+        state.MaskCooldown = mask.Cooldown.TotalSeconds;
         state.SpoofCooldown = EffectiveCooldown(rule.SpoofCooldown, role).TotalSeconds;
         state.DecoyDuration = rule.DecoyDuration.TotalSeconds;
-        state.MaskDuration = rule.MaskDuration.TotalSeconds;
+        state.MaskDuration = mask.Duration.TotalSeconds;
         state.SpoofDuration = rule.SpoofDuration.TotalSeconds;
         state.ScoutCost = rule.ScoutCost;
         state.SensorCost = rule.SensorCost;
@@ -101,20 +119,22 @@ public sealed partial class MalfAiRuleSystem
         }
 
         var now = Timing.CurTime;
+        var mask = MaskSettings(rule, role);
+        var lockdown = LockdownSettings(rule, role);
         int cost;
         string? feedback = null;
         switch (module)
         {
             case MalfAiModule.Lights when role.Cpu >= rule.LightsCost && now >= role.LightsReady &&
-                                          AffectReceivers(rule, target, lights: true):
+                                          AffectReceivers(rule, target, rule.LightsDuration, lights: true):
                 role.LightsReady = now + EffectiveCooldown(rule.LightsCooldown, role);
                 cost = rule.LightsCost;
                 break;
-            case MalfAiModule.Lockdown when role.Cpu >= rule.LockdownCost && now >= role.LockdownReady &&
+            case MalfAiModule.Lockdown when role.Cpu >= lockdown.Cost && now >= role.LockdownReady &&
                                             ActiveLinks(rule) >= rule.LockdownUnlock &&
-                                            AffectReceivers(rule, target, lights: false):
-                role.LockdownReady = now + EffectiveCooldown(rule.LockdownCooldown, role);
-                cost = rule.LockdownCost;
+                                            AffectReceivers(rule, target, lockdown.Duration, lights: false):
+                role.LockdownReady = now + lockdown.Cooldown;
+                cost = lockdown.Cost;
                 break;
             case MalfAiModule.Cameras when role.Cpu >= rule.CamerasCost && now >= role.CamerasReady &&
                                            RestoreCameras(rule, target):
@@ -130,13 +150,13 @@ public sealed partial class MalfAiRuleSystem
                 feedback = Loc.GetString("malf-ai-decoy-used", ("cost", cost),
                     ("sector", new MalfAiSector(GetNetEntity(decoy), decoyArea).DisplayName()));
                 break;
-            case MalfAiModule.Mask when role.Cpu >= rule.MaskCost && now >= role.MaskReady && rule.Mask == null &&
+            case MalfAiModule.Mask when role.Cpu >= mask.Cost && now >= role.MaskReady && rule.Mask == null &&
                                         !(rule.Finalizing && rule.FinaleLinks.Contains(target)):
-                rule.Mask = (target, now + rule.MaskDuration);
+                rule.Mask = (target, now + mask.Duration);
                 rule.Links[target] = 0;
                 EnsureComp<MalfAiMaskedComponent>(target);
-                role.MaskReady = now + EffectiveCooldown(rule.MaskCooldown, role);
-                cost = rule.MaskCost;
+                role.MaskReady = now + mask.Cooldown;
+                cost = mask.Cost;
                 break;
             case MalfAiModule.Spoof when role.Cpu >= rule.SpoofCost && now >= role.SpoofReady &&
                                          rule.Spoof == null && TryChooseLure(rule, target, true, out var spoof, out var spoofArea):
@@ -230,7 +250,7 @@ public sealed partial class MalfAiRuleSystem
         return count > 0;
     }
 
-    private bool AffectReceivers(MalfAiRuleComponent rule, EntityUid apc, bool lights)
+    private bool AffectReceivers(MalfAiRuleComponent rule, EntityUid apc, TimeSpan duration, bool lights)
     {
         if (!TryComp<ApcPowerProviderComponent>(apc, out var provider))
             return false;
@@ -251,7 +271,7 @@ public sealed partial class MalfAiRuleSystem
                     continue;
 
                 var blink = AddComp<BlinkingPoweredLightComponent>(uid);
-                blink.StopBlinkingTime = Timing.CurTime + rule.LightsDuration;
+                blink.StopBlinkingTime = Timing.CurTime + duration;
                 Dirty(uid, blink);
                 rule.Lights[uid] = (apc, blink);
             }
@@ -272,7 +292,7 @@ public sealed partial class MalfAiRuleSystem
 
                 var effect = AddComp<MalfAiLockdownComponent>(uid);
                 effect.Apc = apc;
-                effect.Until = Timing.CurTime + rule.LockdownDuration;
+                effect.Until = Timing.CurTime + duration;
                 effect.Bolted = closed;
                 rule.Doors[uid] = effect;
             }
@@ -375,6 +395,9 @@ public sealed partial class MalfAiRuleSystem
     private void EndLockdown(MalfAiRuleComponent rule, EntityUid uid, MalfAiLockdownComponent effect)
     {
         rule.Doors.Remove(uid);
+        if (rule.Doors.Count == 0)
+            rule.Window?.StateDirty();
+
         if (effect.Deleted || IsRemoving(uid))
             return;
 

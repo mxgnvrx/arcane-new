@@ -180,20 +180,42 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         rule.Window?.StateDirty();
     }
 
-    internal static float EffectiveIncomeInterval(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
-        role.Specialization == MalfAiSpecialization.Stealth ? rule.IncomeInterval * 4f / 3f : rule.IncomeInterval;
+    internal bool CanBuyProtocol(MalfAiRuleComponent rule, MalfAiRoleComponent role)
+    {
+        if (role.Protocol || role.Completed || rule.Finalizing || rule.Target != null || role.Cpu < rule.ProtocolCost)
+            return false;
 
-    internal static float EffectiveCaptureDuration(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
+        var ready = role.Specialization switch
+        {
+            MalfAiSpecialization.Stealth => rule.Mask == null && Timing.CurTime >= role.MaskReady,
+            MalfAiSpecialization.Control => rule.Doors.Count == 0 && Timing.CurTime >= role.LockdownReady,
+            MalfAiSpecialization.Expansion => true,
+            _ => false,
+        };
+        return ready && ActiveLinks(rule) >= rule.ProtocolUnlock;
+    }
+
+    internal static float EffectiveIncomeInterval(MalfAiRuleComponent rule, MalfAiRoleComponent role, bool preview = false) =>
         role.Specialization switch
         {
+            MalfAiSpecialization.Stealth => rule.IncomeInterval * 4f / 3f,
+            MalfAiSpecialization.Expansion when role.Protocol || preview => rule.IncomeInterval * 16f / 15f,
+            _ => rule.IncomeInterval,
+        };
+
+    internal static float EffectiveCaptureDuration(MalfAiRuleComponent rule, MalfAiRoleComponent role, bool preview = false) =>
+        role.Specialization switch
+        {
+            MalfAiSpecialization.Expansion when role.Protocol || preview => rule.CaptureDuration * 3f / 5f,
             MalfAiSpecialization.Expansion => rule.CaptureDuration * 4f / 5f,
             MalfAiSpecialization.Control => rule.CaptureDuration * 6f / 5f,
             _ => rule.CaptureDuration,
         };
 
-    internal static float EffectiveAcceleratedDuration(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
+    internal static float EffectiveAcceleratedDuration(MalfAiRuleComponent rule, MalfAiRoleComponent role, bool preview = false) =>
         role.Specialization switch
         {
+            MalfAiSpecialization.Expansion when role.Protocol || preview => rule.AcceleratedDuration * 5f / 9f,
             MalfAiSpecialization.Expansion => rule.AcceleratedDuration * 7f / 9f,
             MalfAiSpecialization.Control => rule.AcceleratedDuration * 11f / 9f,
             _ => rule.AcceleratedDuration,
@@ -203,6 +225,23 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         role.Specialization == MalfAiSpecialization.Control
             ? TimeSpan.FromTicks(cooldown.Ticks * 4 / 5)
             : cooldown;
+
+    private static (int Cost, TimeSpan Duration, TimeSpan Cooldown) MaskSettings(
+        MalfAiRuleComponent rule, MalfAiRoleComponent role, bool preview = false) =>
+        role.Specialization == MalfAiSpecialization.Stealth && (role.Protocol || preview)
+            ? (rule.ProtocolAbilityCost, TimeSpan.FromTicks(rule.MaskDuration.Ticks * 2 / 3),
+                TimeSpan.FromTicks(rule.MaskCooldown.Ticks * 11 / 18))
+            : (rule.MaskCost, rule.MaskDuration, EffectiveCooldown(rule.MaskCooldown, role));
+
+    private static (int Cost, TimeSpan Duration, TimeSpan Cooldown) LockdownSettings(
+        MalfAiRuleComponent rule, MalfAiRoleComponent role, bool preview = false)
+    {
+        var cooldown = EffectiveCooldown(rule.LockdownCooldown, role);
+        return role.Specialization == MalfAiSpecialization.Control && (role.Protocol || preview)
+            ? (rule.ProtocolAbilityCost, TimeSpan.FromTicks(rule.LockdownDuration.Ticks / 2),
+                TimeSpan.FromTicks(cooldown.Ticks * 2 / 3))
+            : (rule.LockdownCost, rule.LockdownDuration, cooldown);
+    }
 
     private bool TrySelect(EntityUid uid, MalfAiRuleComponent rule)
     {

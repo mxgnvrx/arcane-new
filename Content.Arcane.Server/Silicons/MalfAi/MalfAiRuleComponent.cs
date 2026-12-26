@@ -12,6 +12,17 @@ public sealed partial class MalfAiRuleComponent : Component
     [DataField] public int IncomeLimit = 5;
     [DataField] public int MonitorCost = 10;
     [DataField] public int AcceleratorCost = 18;
+
+    /// <summary>
+    /// CPU spent to permanently upgrade the chosen specialization.
+    /// </summary>
+    [DataField] public int ProtocolCost = 10;
+
+    /// <summary>
+    /// CPU per use of Mask with the Stealth protocol or Lockdown with the Control protocol.
+    /// </summary>
+    [DataField] public int ProtocolAbilityCost = 12;
+
     [DataField] public float IncomeInterval = 15;
     [DataField] public float CaptureDuration = 15;
     [DataField] public float AcceleratedDuration = 9;
@@ -101,6 +112,7 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public TimeSpan FinaleReady;
     public int FinaleLimit => Required + FinaleReserves;
     public int AcceleratorUnlock => Math.Min(3, Required);
+    public int ProtocolUnlock => Math.Min(2, Required);
     public int LockdownUnlock => Math.Min(2, Required);
     [ViewVariables] public TimeSpan? BackupUntil;
     public int LastCooldown;

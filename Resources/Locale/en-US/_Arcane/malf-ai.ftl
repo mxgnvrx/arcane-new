@@ -25,8 +25,11 @@ malf-ai-spec-confirm-button = Confirm { $spec } (permanent)
 malf-ai-spec-confirm-pending = Confirming { $spec }...
 malf-ai-spec-active = Specialization: { $spec }
 malf-ai-spec-stealth-active = Power anomaly from 4th linked APC · CPU every { $interval } s.
+malf-ai-spec-stealth-active-protocol = Power anomaly from 4th linked APC · CPU every { $interval } s · Mask { $duration } s, cooldown { $cooldown } s.
 malf-ai-spec-expansion-active = Linking { $normal } s ({ $fast } s accelerated) · Power anomaly from 1st linked APC.
+malf-ai-spec-expansion-active-protocol = Linking { $normal } s ({ $fast } s accelerated) · CPU every { $interval } s · Power anomaly from 1st linked APC.
 malf-ai-spec-control-active = All sector abilities have 20% shorter cooldowns. Lights { $lights } s, lockdown { $lockdown } s, cameras { $cameras } s. Linking { $normal } s ({ $fast } s accelerated).
+malf-ai-spec-control-active-protocol = Other sector abilities have 20% shorter cooldowns (lights { $lights } s, cameras { $cameras } s). Lockdown { $lockdownDuration } s, cooldown { $lockdown } s. Linking { $normal } s ({ $fast } s accelerated).
 malf-ai-network = Linked APCs { $count } / { $required } · Takeover protocol requires { $seconds } s
 malf-ai-network-ready = Linked APCs { $count } / { $required } · Ready to start ({ $seconds } s hold)
 malf-ai-network-finalizing = Takeover active · APCs { $count } / { $required } · { $seconds } s left
@@ -56,6 +59,58 @@ malf-ai-accelerator-hint-unlock =
         [one] Requires { $required } active APC to buy; permanent once installed.
        *[other] Requires { $required } active APCs to buy; permanent once installed.
     }
+malf-ai-protocol-stealth-name = Stealth protocol
+malf-ai-protocol-expansion-name = Expansion protocol
+malf-ai-protocol-control-name = Control protocol
+malf-ai-protocol = { $protocol } · { $cost } CPU (permanent)
+malf-ai-protocol-locked = { $protocol } · { $cost } CPU · { $count } / { $required } APCs
+malf-ai-protocol-installed = { $protocol } installed
+malf-ai-protocol-stealth-hint =
+    Optional permanent upgrade for Stealth.
+    + Cost per use drops from { $costBefore } to { $costAfter } CPU.
+    + Mask link cooldown decreases from { $cooldownBefore } s to { $cooldownAfter } s.
+    - Mask link duration decreases from { $durationBefore } s to { $durationAfter } s.
+    Unavailable while linking, when takeover is active or complete, or while Mask link is active or on cooldown.
+malf-ai-protocol-stealth-hint-unlock =
+    Optional permanent upgrade for Stealth.
+    + Cost per use drops from { $costBefore } to { $costAfter } CPU.
+    + Mask link cooldown decreases from { $cooldownBefore } s to { $cooldownAfter } s.
+    - Mask link duration decreases from { $durationBefore } s to { $durationAfter } s.
+    { $required ->
+        [one] Requires { $required } active APC to buy.
+       *[other] Requires { $required } active APCs to buy.
+    } Unavailable while linking, when takeover is active or complete, or while Mask link is active or on cooldown.
+malf-ai-protocol-stealth-installed-hint = Installed (permanent). Cost per use: { $cost } CPU. Mask link now lasts { $duration } s with a { $cooldown } s cooldown.
+malf-ai-protocol-expansion-hint =
+    Optional permanent upgrade for Expansion.
+    + Linking shortens from { $normalBefore } s ({ $fastBefore } s accelerated) to { $normalAfter } s ({ $fastAfter } s accelerated).
+    - CPU income interval increases from { $intervalBefore } s to { $intervalAfter } s.
+    Unavailable while linking, or when takeover is active or complete.
+malf-ai-protocol-expansion-hint-unlock =
+    Optional permanent upgrade for Expansion.
+    + Linking shortens from { $normalBefore } s ({ $fastBefore } s accelerated) to { $normalAfter } s ({ $fastAfter } s accelerated).
+    - CPU income interval increases from { $intervalBefore } s to { $intervalAfter } s.
+    { $required ->
+        [one] Requires { $required } active APC to buy.
+       *[other] Requires { $required } active APCs to buy.
+    } Unavailable while linking, or when takeover is active or complete.
+malf-ai-protocol-expansion-installed-hint = Installed (permanent). Linking now takes { $normal } s ({ $fast } s accelerated), and CPU income ticks every { $interval } s.
+malf-ai-protocol-control-hint =
+    Optional permanent upgrade for Control.
+    + Cost per use drops from { $costBefore } to { $costAfter } CPU.
+    + Sector airlock lockdown cooldown decreases from { $cooldownBefore } s to { $cooldownAfter } s (other abilities unchanged).
+    - Sector airlock lockdown duration decreases from { $durationBefore } s to { $durationAfter } s.
+    Unavailable while linking, when takeover is active or complete, or while Sector airlock lockdown is active or on cooldown.
+malf-ai-protocol-control-hint-unlock =
+    Optional permanent upgrade for Control.
+    + Cost per use drops from { $costBefore } to { $costAfter } CPU.
+    + Sector airlock lockdown cooldown decreases from { $cooldownBefore } s to { $cooldownAfter } s (other abilities unchanged).
+    - Sector airlock lockdown duration decreases from { $durationBefore } s to { $durationAfter } s.
+    { $required ->
+        [one] Requires { $required } active APC to buy.
+       *[other] Requires { $required } active APCs to buy.
+    } Unavailable while linking, when takeover is active or complete, or while Sector airlock lockdown is active or on cooldown.
+malf-ai-protocol-control-installed-hint = Installed (permanent). Cost per use: { $cost } CPU. Sector airlock lockdown now lasts { $duration } s with a { $cooldown } s cooldown. Other sector abilities are unchanged.
 malf-ai-abilities-header = Sector abilities
 malf-ai-sector-label = Target linked APC sector
 malf-ai-no-sectors = No linked APCs
