@@ -210,6 +210,7 @@ public sealed partial class MalfAiRuleSystem
             EndMask(rule);
         rule.Finalizing = true;
         rule.Held = 0;
+        rule.FinaleStage = 0;
         rule.Window?.StateDirty();
         var announcement = Loc.GetString("malf-ai-finale-start", ("seconds", rule.HoldDuration),
             ("needed", rule.FinaleLinks.Count - rule.Required + 1));
@@ -218,17 +219,21 @@ public sealed partial class MalfAiRuleSystem
         _chat.DispatchStationAnnouncement(rule.Station, announcement);
     }
 
-    private void AbortFinale(MalfAiRuleComponent rule)
+    private void AbortFinale(MalfAiRuleComponent rule, bool cleanup = false)
     {
         if (!rule.Finalizing)
             return;
 
         rule.Finalizing = false;
+        rule.FinaleStage = 0;
         rule.FinaleReady = Timing.CurTime + rule.FinaleRetry;
         rule.Held = 0;
         rule.Window?.StateDirty();
-        if (GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
+        if (!cleanup && GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
+        {
+            rule.Aborts++;
             _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-abort"));
+        }
     }
 
     private void TickNetwork(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid brain, float dt)
@@ -270,9 +275,14 @@ public sealed partial class MalfAiRuleSystem
             {
                 role.Completed = true;
                 rule.Finalizing = false;
+                rule.FinaleStage = 0;
                 rule.FinaleLinks.Clear();
                 _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-success"));
                 _popup.PopupCursor(Loc.GetString("malf-ai-complete"), brain);
+            }
+            else
+            {
+                TickFinaleHints(rule);
             }
 
             if (role.Completed || previous != (int) rule.Held)
@@ -310,6 +320,7 @@ public sealed partial class MalfAiRuleSystem
         if (rule.Spoof?.Target == target)
             EndSpoof(rule);
         rule.Links.Add(target, 0);
+        rule.Captures++;
         if (!rule.Finalizing && !role.Completed && rule.FinaleLinks.Count < rule.FinaleLimit)
             rule.FinaleLinks.Add(target);
         var name = _nav.TryGetNearestBeacon(target, out var beacon, out _) ? beacon.Value.Comp.Text : null;

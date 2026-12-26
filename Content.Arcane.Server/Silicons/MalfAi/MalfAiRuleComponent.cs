@@ -76,6 +76,21 @@ public sealed partial class MalfAiRuleComponent : Component
     /// </summary>
     [DataField] public TimeSpan SpoofDuration = TimeSpan.FromSeconds(45);
 
+    [DataField] public int ScoutCost = 10;
+    [DataField] public int SensorCost = 12;
+    [DataField] public int OverloadCost = 18;
+    [DataField] public TimeSpan ScoutCooldown = TimeSpan.FromSeconds(60);
+    [DataField] public TimeSpan SensorCooldown = TimeSpan.FromSeconds(75);
+    [DataField] public TimeSpan OverloadCooldown = TimeSpan.FromSeconds(90);
+    [DataField] public TimeSpan ScoutDuration = TimeSpan.FromSeconds(30);
+    [DataField] public TimeSpan SensorDuration = TimeSpan.FromSeconds(20);
+    [DataField] public TimeSpan OverloadDuration = TimeSpan.FromSeconds(25);
+
+    [ViewVariables] public int Captures;
+    [ViewVariables] public int Repairs;
+    [ViewVariables] public int Aborts;
+    [ViewVariables] public int FinaleStage;
+    [ViewVariables] public int CpuSpent;
     [ViewVariables] public EntityUid? Mind;
     [ViewVariables] public NetUserId User;
     [ViewVariables] public EntityUid Role;
@@ -106,9 +121,20 @@ public sealed partial class MalfAiRuleComponent : Component
     public readonly Dictionary<EntityUid, MalfAiSector> Sectors = new();
     public readonly Dictionary<EntityUid, (EntityUid Apc, BlinkingPoweredLightComponent Blink)> Lights = new();
     public readonly Dictionary<EntityUid, MalfAiLockdownComponent> Doors = new();
+    public readonly Dictionary<EntityUid, MalfAiInterferenceComponent> Interference = new();
     public (EntityUid Source, EntityUid Target, TimeSpan Until)? Decoy;
     public (EntityUid Apc, TimeSpan Until)? Mask;
     public (EntityUid Source, EntityUid Target, TimeSpan Until)? Spoof;
+}
+
+[RegisterComponent]
+public sealed partial class MalfAiInterferenceComponent : Component
+{
+    public MalfAiModule Module;
+    public EntityUid Apc;
+    public EntityUid Brain;
+    public TimeSpan Until;
+    public TimeSpan NextPulse;
 }
 
 [RegisterComponent]

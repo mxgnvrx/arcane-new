@@ -58,6 +58,9 @@ public sealed partial class MalfAiWindow : FancyWindow
         Decoy.OnPressed += _ => InvokeAbility(MalfAiModule.Decoy);
         Mask.OnPressed += _ => InvokeAbility(MalfAiModule.Mask);
         Spoof.OnPressed += _ => InvokeAbility(MalfAiModule.Spoof);
+        Scout.OnPressed += _ => InvokeAbility(MalfAiModule.Scout);
+        Sensor.OnPressed += _ => InvokeAbility(MalfAiModule.Sensor);
+        Overload.OnPressed += _ => InvokeAbility(MalfAiModule.Overload);
         SectorSelection.OnItemSelected += OnSectorSelected;
     }
 
@@ -313,6 +316,12 @@ public sealed partial class MalfAiWindow : FancyWindow
             ("cooldown", state.MaskCooldown));
         SpoofHint.Text = Loc.GetString("malf-ai-spoof-hint", ("duration", state.SpoofDuration),
             ("cooldown", state.SpoofCooldown));
+        ScoutHint.Text = Loc.GetString("malf-ai-scout-hint", ("duration", state.ScoutDuration),
+            ("cooldown", state.ScoutCooldown));
+        SensorHint.Text = Loc.GetString("malf-ai-sensor-hint", ("duration", state.SensorDuration),
+            ("cooldown", state.SensorCooldown));
+        OverloadHint.Text = Loc.GetString("malf-ai-overload-hint", ("duration", state.OverloadDuration),
+            ("cooldown", state.OverloadCooldown));
         AcceleratorHint.Text = state.AcceleratorUnlock > 0
             ? Loc.GetString("malf-ai-accelerator-hint-unlock", ("normal", state.CaptureDuration),
                 ("fast", state.AcceleratedDuration), ("required", state.AcceleratorUnlock))
@@ -412,5 +421,20 @@ public sealed partial class MalfAiWindow : FancyWindow
             ? Loc.GetString("malf-ai-spoof-cooldown", ("seconds", state.SpoofRemaining))
             : Loc.GetString("malf-ai-spoof", ("cost", state.SpoofCost));
         Spoof.Disabled = !specialized || !hasSelection || state.SpoofRemaining > 0 || state.Cpu < state.SpoofCost;
+
+        Scout.Text = state.ScoutRemaining > 0
+            ? Loc.GetString("malf-ai-scout-cooldown", ("seconds", state.ScoutRemaining))
+            : Loc.GetString("malf-ai-scout", ("cost", state.ScoutCost));
+        Scout.Disabled = !specialized || !hasSelection || state.ScoutRemaining > 0 || state.Cpu < state.ScoutCost;
+
+        Sensor.Text = state.SensorRemaining > 0
+            ? Loc.GetString("malf-ai-sensor-cooldown", ("seconds", state.SensorRemaining))
+            : Loc.GetString("malf-ai-sensor", ("cost", state.SensorCost));
+        Sensor.Disabled = !specialized || !hasSelection || state.SensorRemaining > 0 || state.Cpu < state.SensorCost;
+
+        Overload.Text = state.OverloadRemaining > 0
+            ? Loc.GetString("malf-ai-overload-cooldown", ("seconds", state.OverloadRemaining))
+            : Loc.GetString("malf-ai-overload", ("cost", state.OverloadCost));
+        Overload.Disabled = !specialized || !hasSelection || state.OverloadRemaining > 0 || state.Cpu < state.OverloadCost;
     }
 }

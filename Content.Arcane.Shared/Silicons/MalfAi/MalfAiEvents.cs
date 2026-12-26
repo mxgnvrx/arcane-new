@@ -29,6 +29,9 @@ public enum MalfAiModule : byte
     Decoy,
     Mask,
     Spoof,
+    Scout,
+    Sensor,
+    Overload,
 }
 
 [Serializable, NetSerializable]
@@ -130,4 +133,16 @@ public sealed class MalfAiState : EuiStateBase
     public double DecoyDuration;
     public double MaskDuration;
     public double SpoofDuration;
+    public int ScoutCost;
+    public int SensorCost;
+    public int OverloadCost;
+    public int ScoutRemaining;
+    public int SensorRemaining;
+    public int OverloadRemaining;
+    public double ScoutCooldown;
+    public double SensorCooldown;
+    public double OverloadCooldown;
+    public double ScoutDuration;
+    public double SensorDuration;
+    public double OverloadDuration;
 }

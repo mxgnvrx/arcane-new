@@ -92,12 +92,12 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 system.TryUseAbility(rule, brain, ability.Module, ability.Apc);
                 return;
             case MalfAiPurchaseMessage { Module: MalfAiModule.WireMonitor } when !role.Monitor && role.Cpu >= rule.MonitorCost:
-                role.Cpu -= rule.MonitorCost;
+                MalfAiRuleSystem.SpendCpu(rule, role, rule.MonitorCost);
                 role.Monitor = true;
                 break;
             case MalfAiPurchaseMessage { Module: MalfAiModule.Accelerator } when !role.Accelerator &&
                 system.ActiveLinks(rule) >= rule.AcceleratorUnlock && role.Cpu >= rule.AcceleratorCost:
-                role.Cpu -= rule.AcceleratorCost;
+                MalfAiRuleSystem.SpendCpu(rule, role, rule.AcceleratorCost);
                 role.Accelerator = true;
                 break;
             default:

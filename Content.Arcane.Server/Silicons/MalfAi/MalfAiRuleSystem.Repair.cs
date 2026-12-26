@@ -107,6 +107,7 @@ public sealed partial class MalfAiRuleSystem
             if (!rule.Links.ContainsKey(ent.Owner))
                 continue;
 
+            rule.Repairs++;
             Unlink(rule, ent.Owner);
             rule.ProtectedUntil[ent.Owner] = Timing.CurTime + rule.RepairProtection;
             _popup.PopupEntity(Loc.GetString("malf-ai-restored", ("seconds", rule.RepairProtection.TotalSeconds)),

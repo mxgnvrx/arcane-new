@@ -67,6 +67,12 @@
                 <RichTextLabel Name="MaskHint" MaxWidth="460"/>
                 <Button Name="Spoof" Disabled="True"/>
                 <RichTextLabel Name="SpoofHint" MaxWidth="460"/>
+                <Button Name="Scout" Disabled="True"/>
+                <RichTextLabel Name="ScoutHint" MaxWidth="460"/>
+                <Button Name="Sensor" Disabled="True"/>
+                <RichTextLabel Name="SensorHint" MaxWidth="460"/>
+                <Button Name="Overload" Disabled="True"/>
+                <RichTextLabel Name="OverloadHint" MaxWidth="460"/>
             </BoxContainer>
         </BoxContainer>
     </ScrollContainer>

@@ -63,6 +63,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         SubscribeLocalEvent<MalfAiRuleComponent, ComponentShutdown>(OnShutdown);
         InitializeRepair();
         InitializeAbilities();
+        InitializeSabotage();
+        InitializeDiagnostics();
     }
 
     private void OnEnabledChanged(bool enabled)
@@ -100,7 +102,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     {
         if (GameTicker.RunLevel != GameRunLevel.InRound)
         {
-            Release(rule);
+            Release(rule, cleanup: true);
             return;
         }
 
@@ -329,23 +331,24 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             Release(FindRule(ent.Owner));
     }
 
-    private void Suspend(MalfAiRuleComponent rule)
+    private void Suspend(MalfAiRuleComponent rule, bool cleanup = false)
     {
-        AbortFinale(rule);
+        AbortFinale(rule, cleanup);
         rule.Window?.Close();
         _actions.RemoveAction(rule.Shop);
         _actions.RemoveAction(rule.Capture);
         rule.Shop = rule.Capture = rule.Target = null;
         rule.Held = rule.Remaining = 0;
+        rule.FinaleStage = 0;
         ClearEffects(rule);
     }
 
-    private void Release(MalfAiRuleComponent? rule)
+    private void Release(MalfAiRuleComponent? rule, bool cleanup = false)
     {
         if (rule?.Brain == null)
             return;
 
-        Suspend(rule);
+        Suspend(rule, cleanup);
         rule.Brain = null;
         rule.BackupUntil = null;
         foreach (var target in rule.Links.Keys)
@@ -365,9 +368,11 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void ClearRule(MalfAiRuleComponent rule)
     {
-        Release(rule);
+        Release(rule, cleanup: true);
+        AbortFinale(rule, cleanup: true);
         rule.ProtectedUntil.Clear();
         rule.FinaleReady = TimeSpan.Zero;
+        rule.FinaleStage = 0;
         if (rule.Mind is not { } mind)
             return;
 

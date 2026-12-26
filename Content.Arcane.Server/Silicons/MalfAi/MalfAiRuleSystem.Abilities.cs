@@ -27,6 +27,12 @@ public sealed partial class MalfAiRuleSystem
 
     private int SecondsLeft(TimeSpan ready) => Math.Max(0, (int) Math.Ceiling((ready - Timing.CurTime).TotalSeconds));
 
+    internal static void SpendCpu(MalfAiRuleComponent rule, MalfAiRoleComponent role, int cost)
+    {
+        role.Cpu -= cost;
+        rule.CpuSpent += cost;
+    }
+
     internal void FillNetworkState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state)
     {
         state.Finalizing = rule.Finalizing;
@@ -57,6 +63,18 @@ public sealed partial class MalfAiRuleSystem
         state.DecoyDuration = rule.DecoyDuration.TotalSeconds;
         state.MaskDuration = rule.MaskDuration.TotalSeconds;
         state.SpoofDuration = rule.SpoofDuration.TotalSeconds;
+        state.ScoutCost = rule.ScoutCost;
+        state.SensorCost = rule.SensorCost;
+        state.OverloadCost = rule.OverloadCost;
+        state.ScoutRemaining = SecondsLeft(role.ScoutReady);
+        state.SensorRemaining = SecondsLeft(role.SensorReady);
+        state.OverloadRemaining = SecondsLeft(role.OverloadReady);
+        state.ScoutCooldown = EffectiveCooldown(rule.ScoutCooldown, role).TotalSeconds;
+        state.SensorCooldown = EffectiveCooldown(rule.SensorCooldown, role).TotalSeconds;
+        state.OverloadCooldown = EffectiveCooldown(rule.OverloadCooldown, role).TotalSeconds;
+        state.ScoutDuration = rule.ScoutDuration.TotalSeconds;
+        state.SensorDuration = rule.SensorDuration.TotalSeconds;
+        state.OverloadDuration = rule.OverloadDuration.TotalSeconds;
         state.CameraLimit = rule.CameraLimit;
         state.CameraRadius = rule.CameraRadius;
         foreach (var (uid, sector) in rule.Sectors)
@@ -129,12 +147,27 @@ public sealed partial class MalfAiRuleSystem
                 feedback = Loc.GetString("malf-ai-spoof-used", ("cost", cost),
                     ("sector", new MalfAiSector(GetNetEntity(spoof), spoofArea).DisplayName()));
                 break;
+            case MalfAiModule.Scout when role.Cpu >= rule.ScoutCost && now >= role.ScoutReady &&
+                                         TryInterfere(rule, target, module, rule.ScoutDuration):
+                role.ScoutReady = now + EffectiveCooldown(rule.ScoutCooldown, role);
+                cost = rule.ScoutCost;
+                break;
+            case MalfAiModule.Sensor when role.Cpu >= rule.SensorCost && now >= role.SensorReady &&
+                                          TryInterfere(rule, target, module, rule.SensorDuration):
+                role.SensorReady = now + EffectiveCooldown(rule.SensorCooldown, role);
+                cost = rule.SensorCost;
+                break;
+            case MalfAiModule.Overload when role.Cpu >= rule.OverloadCost && now >= role.OverloadReady &&
+                                            TryInterfere(rule, target, module, rule.OverloadDuration):
+                role.OverloadReady = now + EffectiveCooldown(rule.OverloadCooldown, role);
+                cost = rule.OverloadCost;
+                break;
             default:
                 _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
                 return;
         }
 
-        role.Cpu -= cost;
+        SpendCpu(rule, role, cost);
         rule.Window?.StateDirty();
         _popup.PopupCursor(feedback ?? Loc.GetString("malf-ai-ability-used", ("cost", cost)), brain);
     }
@@ -289,7 +322,8 @@ public sealed partial class MalfAiRuleSystem
         {
             var cooldown = SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
                            SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
-                           SecondsLeft(role.DecoyReady) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady);
+                           SecondsLeft(role.DecoyReady) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
+                           SecondsLeft(role.ScoutReady) + SecondsLeft(role.SensorReady) + SecondsLeft(role.OverloadReady);
             if (rule.LastCooldown != cooldown)
                 rule.Window.StateDirty();
             rule.LastCooldown = cooldown;
@@ -302,6 +336,8 @@ public sealed partial class MalfAiRuleSystem
             EndMask(rule);
         if (rule.Spoof is { } spoof && (now >= spoof.Until || !CanLure(rule, spoof.Target, true)))
             EndSpoof(rule);
+
+        TickInterference(rule);
 
         foreach (var (uid, effect) in rule.Lights)
         {
@@ -377,6 +413,12 @@ public sealed partial class MalfAiRuleSystem
             EndMask(rule);
         if (apc == null || rule.Spoof?.Source == apc)
             EndSpoof(rule);
+
+        foreach (var (uid, effect) in rule.Interference)
+        {
+            if (apc == null || effect.Apc == apc)
+                EndInterference(rule, uid);
+        }
 
         foreach (var (uid, effect) in rule.Doors)
         {

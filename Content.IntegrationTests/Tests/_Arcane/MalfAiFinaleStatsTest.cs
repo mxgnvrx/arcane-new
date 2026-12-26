@@ -1,0 +1,757 @@
+#nullable enable
+using System.Linq;
+using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Silicons.StationAi;
+using Content.Server.Wires;
+using Content.Shared.Chat;
+using Content.Shared.Emp;
+using Content.Shared.GameTicking;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Pinpointer;
+using Content.Shared.Power.EntitySystems;
+using Content.Shared.SurveillanceCamera.Components;
+using Content.Shared.Verbs;
+using Content.Shared.Wires;
+using Robust.Shared.Audio;
+using Robust.Shared.Audio.Components;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed partial class MalfAiTest
+{
+    private (EntityUid User, EntityUid Tool) StartRepairAt(EntityUid target, Vector2 offset = default)
+    {
+        var coords = SComp<TransformComponent>(target).Coordinates.Offset(offset);
+        var user = SEntMan.SpawnAttachedTo("MobHuman", coords);
+        var tool = SEntMan.SpawnAttachedTo("Multitool", coords);
+        Assert.That(SEntMan.System<SharedHandsSystem>().TryPickupAnyHand(user, tool), Is.True);
+
+        var panel = SComp<WiresPanelComponent>(target);
+        if (!panel.Open)
+            Assert.That(SEntMan.System<SharedWiresSystem>().TogglePanel(target, panel, true), Is.True);
+
+        var verbs = SEntMan.System<SharedVerbSystem>();
+        var label = Loc.GetString("malf-ai-repair");
+        var verb = verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb)).Single(v => v.Text == label);
+        verbs.ExecuteVerb(verb, user, target);
+        return (user, tool);
+    }
+
+    private HashSet<EntityUid> SnapshotAnnouncementAudio()
+    {
+        var defaultPath = ((SoundPathSpecifier) SharedChatSystem.DefaultAnnouncementSound).Path.ToString();
+        var active = new HashSet<EntityUid>();
+        var query = SEntMan.EntityQueryEnumerator<AudioComponent>();
+        while (query.MoveNext(out var uid, out var audio))
+        {
+            var fileName = audio.FileName;
+            if (fileName == defaultPath || fileName.StartsWith("/Audio/Announcements/", StringComparison.Ordinal))
+                active.Add(uid);
+        }
+
+        return active;
+    }
+
+    private void AssertNoNewAnnouncementAudio(HashSet<EntityUid> before)
+    {
+        var after = SnapshotAnnouncementAudio();
+        after.ExceptWith(before);
+        Assert.That(after, Is.Empty);
+    }
+
+    private async Task<int> GetChatCursorAsync()
+    {
+        var cursor = 0;
+        await Client.WaitPost(() => cursor = Chat.History.Count);
+        return cursor;
+    }
+
+    private async Task<(List<string> Messages, int NextCursor)> ReadRadioMessagesAsync(int cursor)
+    {
+        var messages = new List<string>();
+        var nextCursor = cursor;
+        await Client.WaitPost(() =>
+        {
+            nextCursor = Chat.History.Count;
+            for (var i = cursor; i < nextCursor; i++)
+            {
+                var msg = Chat.History[i].Msg;
+                if (msg.Channel == ChatChannel.Radio)
+                    messages.Add(msg.Message);
+            }
+        });
+        return (messages, nextCursor);
+    }
+
+    private static bool MatchesFinaleUpdate(string message, int needed, bool exact, params int[] allowedSeconds)
+    {
+        foreach (var seconds in allowedSeconds)
+        {
+            var expected = Loc.GetString("malf-ai-finale-update", ("needed", needed), ("seconds", seconds));
+            if (exact ? message == expected : message.Contains(expected, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    [Test]
+    public async Task CapturesAndRepairsCountSuccessfulActionsOnce()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That((_rule.Captures, _rule.Repairs, _rule.Aborts, _rule.FinaleStage, _rule.CpuSpent),
+                Is.EqualTo((0, 0, 0, 0, 0)));
+
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Captures, Is.Zero);
+
+            Specialize(MalfAiSpecialization.Control);
+            _rule.IncomeInterval = 200;
+            _rule.RepairProtection = TimeSpan.FromSeconds(5);
+
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Captures, Is.Zero);
+
+            _rule.CaptureDuration = 1f;
+            Capture();
+        });
+        await RunSeconds(0.4f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            Assert.That(_rule.Links, Is.Empty);
+            SEntMan.System<SharedPowerReceiverSystem>().SetPowerDisabled(_camera, true);
+        });
+        await RunSeconds(0.9f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Captures, Is.Zero);
+            SEntMan.System<SharedPowerReceiverSystem>().SetPowerDisabled(_camera, false);
+        });
+        await RunTicksSync(4);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.CaptureDuration = 0.3f * 15f / 18f;
+            Capture();
+        });
+        await RunSeconds(1.0f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            Assert.That(_rule.Captures, Is.EqualTo(1));
+            Assert.That(_rule.Repairs, Is.Zero);
+
+            Capture();
+            Assert.That(_rule.Captures, Is.EqualTo(1));
+
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(0.3f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Repairs, Is.Zero);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            Assert.That(_rule.Captures, Is.EqualTo(2));
+            Assert.That(_rule.Repairs, Is.Zero);
+
+            var engineer = SpawnAtCenter("MobHuman");
+            var wire = SEntMan.System<WiresSystem>().TryGetWires<AiInteractWireAction>(_apc).Single();
+            Assert.That(wire.Action!.Cut(engineer, wire), Is.True);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Repairs, Is.Zero);
+
+            var engineer = SpawnAtCenter("MobHuman");
+            var wire = SEntMan.System<WiresSystem>().TryGetWires<AiInteractWireAction>(_apc).Single();
+            Assert.That(wire.Action!.Mend(engineer, wire), Is.True);
+        });
+        await RunTicksSync(2);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+
+        EntityUid cancelledUser = default;
+        EntityUid cancelledTool = default;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            Assert.That(_rule.Captures, Is.EqualTo(3));
+            Assert.That(_rule.Repairs, Is.Zero);
+            (cancelledUser, cancelledTool) = StartRepairAt(_apc);
+        });
+        await RunSeconds(1.0f);
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.System<SharedHandsSystem>().TryDrop(cancelledUser, cancelledTool), Is.True));
+        await RunSeconds(4.0f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            Assert.That(_rule.Repairs, Is.Zero);
+            StartRepairAt(_apc);
+        });
+        await RunSeconds(1.0f);
+        await Server.WaitAssertion(() => StartRepairAt(_apc, new Vector2(1, 0)));
+        await RunSeconds(5.0f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.ProtectedUntil.ContainsKey(_apc), Is.True);
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Captures, Is.EqualTo(3));
+        });
+        await RunSeconds(4.5f);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            Assert.That(_rule.Captures, Is.EqualTo(4));
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(_rule.Aborts, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task CpuSpentTracksOnlySuccessfulPurchasesAndAbilities()
+    {
+        await StartNetwork();
+        EntityUid light = default;
+        EntityUid door = default;
+        EntityUid empCamera = default;
+        EntityUid other = default;
+        await Server.WaitAssertion(() =>
+        {
+            SpawnAtCenter("DefaultStationBeaconEngineering");
+            light = SpawnAtCenter("Poweredlight");
+            empCamera = SpawnAtCenter("SurveillanceCameraEngineering");
+            var power = SEntMan.System<SharedPowerReceiverSystem>();
+            power.SetNeedsPower(light, false);
+            power.SetNeedsPower(empCamera, false);
+
+            OpenShop();
+            _role.Cpu = _rule.MonitorCost;
+            _rule.Window!.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_role.Monitor, Is.False);
+            Assert.That(_rule.CpuSpent, Is.Zero);
+
+            _rule.Window.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            _role.Cpu = 0;
+            _rule.Required = 2;
+            _rule.IncomeInterval = 0.4f;
+            Capture();
+        });
+        await RunSeconds(1.0f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            Assert.That(_role.Cpu, Is.Positive);
+            Assert.That(_rule.CpuSpent, Is.Zero);
+
+            _rule.IncomeInterval = 200;
+            door = SEntMan.SpawnAttachedTo("Airlock", _center.Offset(new Vector2(1, 0)));
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(door, false);
+            other = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            SEntMan.SpawnAttachedTo("DefaultStationBeaconMedical", _center.Offset(new Vector2(3, 0)));
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var window = _rule.Window!;
+            var otherNet = SEntMan.GetNetEntity(other);
+            _role.Cpu = 80;
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc));
+            window.HandleMessage(new MalfAiPurchaseMessage((MalfAiModule) 99));
+            window.HandleMessage(new MalfAiAbilityMessage((MalfAiModule) 200, _netApc));
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lights, otherNet));
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Cameras, _netApc));
+            Assert.That(_rule.CpuSpent, Is.Zero);
+            Assert.That(_role.Cpu, Is.EqualTo(80));
+
+            _role.Cpu = _rule.MonitorCost - 1;
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            _role.Cpu = _rule.LightsCost - 1;
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lights, _netApc));
+            Assert.That(_rule.CpuSpent, Is.Zero);
+
+            window.Close();
+            OpenShop();
+            _role.Cpu = 80;
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_role.Monitor, Is.False);
+            Assert.That(_rule.CpuSpent, Is.Zero);
+
+            var shop = _rule.Window!;
+            var expectedSpent = 0;
+
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            expectedSpent += _rule.MonitorCost;
+            Assert.That(_role.Monitor, Is.True);
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            _rule.Required = 1;
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+            expectedSpent += _rule.AcceleratorCost;
+            Assert.That(_role.Accelerator, Is.True);
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            Assert.That(SEntMan.System<SharedEmpSystem>().TryEmpEffects(empCamera, 0, TimeSpan.FromSeconds(60)), Is.True);
+            Assert.That(SComp<SurveillanceCameraComponent>(empCamera).Active, Is.False);
+
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lights, _netApc));
+            expectedSpent += _rule.LightsCost;
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lights, _netApc));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc));
+            expectedSpent += _rule.LockdownCost;
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            Assert.That(_role.Cpu, Is.EqualTo(80 - (_rule.MonitorCost + _rule.AcceleratorCost + _rule.LightsCost + _rule.LockdownCost)));
+
+            _role.Cpu = 80;
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Cameras, _netApc));
+            expectedSpent += _rule.CamerasCost;
+            Assert.That(SComp<SurveillanceCameraComponent>(empCamera).Active, Is.True);
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Cameras, _netApc));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Decoy, _netApc));
+            expectedSpent += _rule.DecoyCost;
+            Assert.That(_rule.Decoy, Is.Not.Null);
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Decoy, _netApc));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Mask, _netApc));
+            expectedSpent += _rule.MaskCost;
+            Assert.That(_rule.Mask, Is.Not.Null);
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Mask, _netApc));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Spoof, _netApc));
+            expectedSpent += _rule.SpoofCost;
+            Assert.That(_rule.Spoof, Is.Not.Null);
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+            shop.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Spoof, _netApc));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+
+            Assert.That(_role.Cpu, Is.EqualTo(80 - (_rule.CamerasCost + _rule.DecoyCost + _rule.MaskCost + _rule.SpoofCost)));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(expectedSpent));
+        });
+    }
+
+    [Test]
+    public async Task FinaleQuietUpdatesAtOneThirdAndTwoThirdsTrackLiveNeededAndStockArea()
+    {
+        await StartNetwork();
+        EntityUid second = default;
+        EntityUid third = default;
+        await Server.WaitAssertion(() =>
+        {
+            SpawnAtCenter("DefaultStationBeaconEngineering");
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0)));
+            third = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            _rule.Required = 2;
+            _rule.HoldDuration = 12f;
+            _rule.IncomeInterval = 200;
+            Specialize(MalfAiSpecialization.Control);
+        });
+        await RunTicksSync(5);
+        foreach (var target in new[] { _apc, second, third })
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(3));
+            Assert.That(_rule.Required, Is.EqualTo(2));
+            StartFinale();
+            Assert.That(_rule.FinaleStage, Is.Zero);
+        });
+        await RunUntilSynced();
+        var cursor = await GetChatCursorAsync();
+
+        await RunSeconds(3.3f);
+        await RunUntilSynced();
+        var early = await ReadRadioMessagesAsync(cursor);
+        cursor = early.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.Zero);
+            Assert.That(early.Messages, Is.Empty);
+        });
+
+        HashSet<EntityUid> audioBefore = default!;
+        await Server.WaitAssertion(() => audioBefore = SnapshotAnnouncementAudio());
+        await RunSeconds(0.95f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(1));
+            AssertNoNewAnnouncementAudio(audioBefore);
+        });
+        await RunUntilSynced();
+        var firstUpdate = await ReadRadioMessagesAsync(cursor);
+        cursor = firstUpdate.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(firstUpdate.Messages, Has.Count.EqualTo(1));
+            var message = firstUpdate.Messages[0];
+            Assert.That(MatchesFinaleUpdate(message, needed: 2, exact: true, 8, 7), Is.True, message);
+            Assert.That(message, Does.Not.Contain(Loc.GetString("station-beacon-engineering")));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(third);
+        });
+
+        await RunSeconds(3.0f);
+        await RunUntilSynced();
+        var between = await ReadRadioMessagesAsync(cursor);
+        cursor = between.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(2));
+            Assert.That(_rule.Aborts, Is.Zero);
+            Assert.That(_rule.FinaleStage, Is.EqualTo(1));
+            Assert.That(between.Messages, Is.Empty);
+            audioBefore = SnapshotAnnouncementAudio();
+        });
+
+        await RunSeconds(0.95f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(2));
+            AssertNoNewAnnouncementAudio(audioBefore);
+        });
+        await RunUntilSynced();
+        var secondUpdate = await ReadRadioMessagesAsync(cursor);
+        cursor = secondUpdate.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(secondUpdate.Messages, Has.Count.EqualTo(1));
+            var message = secondUpdate.Messages[0];
+            Assert.That(MatchesFinaleUpdate(message, needed: 1, exact: false, 4, 3), Is.True, message);
+            Assert.That(message, Does.Contain(Loc.GetString("station-beacon-engineering")));
+        });
+
+        await RunSeconds(2.9f);
+        await RunUntilSynced();
+        var beforeComplete = await ReadRadioMessagesAsync(cursor);
+        cursor = beforeComplete.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(2));
+            Assert.That(beforeComplete.Messages, Is.Empty);
+        });
+
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Completed, Is.True);
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.Aborts, Is.Zero);
+            SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText = null;
+            Ticker.EndRound();
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            var text = SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText;
+            Assert.That(text, Is.Not.Null);
+            Assert.That(text, Does.Contain(Loc.GetString("malf-ai-round-stats",
+                ("captures", 3), ("repairs", 0), ("aborts", 0), ("cpu", 0))));
+        });
+    }
+
+    [Test]
+    public async Task FinaleHidesCustomBeaconLabelsAndResetsStagesOnAbortAndRestart()
+    {
+        const string customLabel = "Custom secret";
+        await StartNetwork();
+        EntityUid second = default;
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 12f;
+            _rule.FinaleRetry = TimeSpan.FromSeconds(1);
+            _rule.IncomeInterval = 200;
+
+            var customBeacon = SpawnAtCenter("DefaultStationBeaconMedical");
+            var rename = new NavMapBeaconConfigureBuiMessage(customLabel, true, Color.White) { Actor = _brain };
+            SEntMan.EventBus.RaiseLocalEvent(customBeacon, rename);
+            Assert.That(SComp<NavMapBeaconComponent>(customBeacon).Text, Is.EqualTo(customLabel));
+
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            StartFinale();
+            Assert.That(_rule.FinaleStage, Is.Zero);
+        });
+        await RunUntilSynced();
+        var cursor = await GetChatCursorAsync();
+
+        await RunSeconds(4.3f);
+        await RunUntilSynced();
+        var run1First = await ReadRadioMessagesAsync(cursor);
+        cursor = run1First.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(1));
+            Assert.That(run1First.Messages, Has.Count.EqualTo(1));
+            var message = run1First.Messages[0];
+            Assert.That(MatchesFinaleUpdate(message, needed: 1, exact: true, 8, 7), Is.True, message);
+            Assert.That(message, Does.Not.Contain(customLabel).And.Not.Contain(Loc.GetString("station-beacon-medical")));
+        });
+
+        await RunSeconds(4.0f);
+        await RunUntilSynced();
+        var run1Second = await ReadRadioMessagesAsync(cursor);
+        cursor = run1Second.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(2));
+            Assert.That(run1Second.Messages, Has.Count.EqualTo(1));
+            var message = run1Second.Messages[0];
+            Assert.That(MatchesFinaleUpdate(message, needed: 1, exact: true, 4, 3), Is.True, message);
+            Assert.That(message, Does.Not.Contain(customLabel).And.Not.Contain(Loc.GetString("station-beacon-medical")));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+
+        await RunSeconds(0.4f);
+        await RunUntilSynced();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.FinaleStage, Is.Zero);
+            Assert.That(_rule.Aborts, Is.EqualTo(1));
+
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+            var engineeringCoords = _center.Offset(new Vector2(2, 0));
+            second = SEntMan.SpawnAttachedTo("APCBasic", engineeringCoords);
+            SEntMan.SpawnAttachedTo("DefaultStationBeaconEngineering", engineeringCoords);
+        });
+        await RunSeconds(1.2f);
+        foreach (var target in new[] { _apc, second })
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(2));
+            Assert.That(_rule.Required, Is.EqualTo(1));
+            StartFinale();
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.FinaleStage, Is.Zero);
+        });
+        await RunUntilSynced();
+        cursor = await GetChatCursorAsync();
+
+        await RunSeconds(4.3f);
+        await RunUntilSynced();
+        var run2First = await ReadRadioMessagesAsync(cursor);
+        cursor = run2First.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(1));
+            Assert.That(run2First.Messages, Has.Count.EqualTo(1));
+            var message = run2First.Messages[0];
+            Assert.That(MatchesFinaleUpdate(message, needed: 2, exact: true, 8, 7), Is.True, message);
+            Assert.That(message, Does.Not.Contain(customLabel).And.Not.Contain(Loc.GetString("station-beacon-engineering")));
+        });
+
+        await RunSeconds(4.0f);
+        await RunUntilSynced();
+        var run2Second = await ReadRadioMessagesAsync(cursor);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleStage, Is.EqualTo(2));
+            Assert.That(run2Second.Messages, Has.Count.EqualTo(1));
+            var message = run2Second.Messages[0];
+            Assert.That(MatchesFinaleUpdate(message, needed: 2, exact: false, 4, 3), Is.True, message);
+            Assert.That(message, Does.Contain(Loc.GetString("station-beacon-engineering"))
+                .And.Not.Contain(customLabel));
+        });
+    }
+
+    [Test]
+    public async Task MultiNodeAbortCountsOnceRoundEndSkipsAbortAndAppendsRoundStats()
+    {
+        await StartNetwork();
+        EntityUid second = default;
+        var apcs = SEntMan.System<ApcSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0)));
+            _rule.Required = 2;
+            _rule.HoldDuration = 30f;
+            _rule.FinaleRetry = TimeSpan.FromSeconds(1);
+            _rule.RepairProtection = TimeSpan.FromSeconds(2);
+            _rule.IncomeInterval = 200;
+            Specialize(MalfAiSpecialization.Control);
+            OpenShop();
+        });
+        await RunTicksSync(5);
+        foreach (var target in new[] { _apc, second })
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Captures, Is.EqualTo(2));
+            _role.Cpu = _rule.MonitorCost;
+            _rule.Window!.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(_rule.MonitorCost));
+            StartFinale();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            apcs.ApcToggleBreaker(_apc);
+            apcs.ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.4f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.FinaleStage, Is.Zero);
+            Assert.That(_rule.Aborts, Is.EqualTo(1));
+            Assert.That(_rule.Repairs, Is.Zero);
+            apcs.ApcToggleBreaker(_apc);
+            apcs.ApcToggleBreaker(second);
+        });
+        await RunTicksSync(3);
+        foreach (var target in new[] { _apc, second })
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Captures, Is.EqualTo(4));
+            Assert.That(_rule.Finalizing, Is.False);
+            apcs.ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.4f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Aborts, Is.EqualTo(1));
+            apcs.ApcToggleBreaker(second);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Captures, Is.EqualTo(5));
+            StartFinale();
+            StartRepairAt(_apc);
+        });
+        await RunSeconds(5.0f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.FinaleStage, Is.Zero);
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(_rule.Aborts, Is.EqualTo(2));
+            apcs.ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.3f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Aborts, Is.EqualTo(2));
+            apcs.ApcToggleBreaker(second);
+        });
+        await RunSeconds(2.5f);
+        foreach (var target in new[] { _apc, second })
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        await RunTicksSync(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Captures, Is.EqualTo(7));
+            StartFinale();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.Held, Is.Positive);
+            Assert.That(_rule.Aborts, Is.EqualTo(2));
+            SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText = null;
+            Ticker.EndRound();
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.PostRound));
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That((_rule.Captures, _rule.Repairs, _rule.Aborts, _rule.CpuSpent),
+                Is.EqualTo((7, 1, 2, _rule.MonitorCost)));
+            var text = SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText;
+            Assert.That(text, Is.Not.Null);
+            Assert.That(text, Does.Contain(Loc.GetString("malf-ai-round-stats",
+                ("captures", 7), ("repairs", 1), ("aborts", 2), ("cpu", _rule.MonitorCost))));
+        });
+    }
+}
+
+public sealed partial class MalfAiRoundEndProbeSystem : EntitySystem
+{
+    public string? LastRoundEndText;
+
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeLocalEvent<RoundEndMessageEvent>(OnRoundEnd);
+    }
+
+    private void OnRoundEnd(RoundEndMessageEvent args)
+    {
+        LastRoundEndText = args.RoundEndText;
+    }
+}
