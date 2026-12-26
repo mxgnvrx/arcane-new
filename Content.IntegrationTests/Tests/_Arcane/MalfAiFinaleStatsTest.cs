@@ -15,6 +15,8 @@ using Content.Shared.Verbs;
 using Content.Shared.Wires;
 using Robust.Shared.Audio;
 using Robust.Shared.Audio.Components;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -736,6 +738,171 @@ public sealed partial class MalfAiTest
             Assert.That(text, Is.Not.Null);
             Assert.That(text, Does.Contain(Loc.GetString("malf-ai-round-stats",
                 ("captures", 7), ("repairs", 1), ("aborts", 2), ("cpu", _rule.MonitorCost))));
+        });
+    }
+
+    [Test]
+    public async Task FinaleStartAnnouncementUsesLiveStockAreasAndDropsPostCaptureRename()
+    {
+        const string customLabel = "Custom post-capture";
+        await StartNetwork();
+        EntityUid engBeacon1 = default;
+        EntityUid second = default;
+        EntityUid third = default;
+        EntityUid fourth = default;
+        await Server.WaitAssertion(() =>
+        {
+            engBeacon1 = SpawnAtCenter("DefaultStationBeaconEngineering");
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0)));
+            SEntMan.SpawnAttachedTo("DefaultStationBeaconEngineering", _center.Offset(new Vector2(1, 0)));
+            third = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            SEntMan.SpawnAttachedTo("DefaultStationBeaconMedical", _center.Offset(new Vector2(2, 0)));
+            fourth = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(3, 0)));
+            SEntMan.SpawnAttachedTo("DefaultStationBeaconCommand", _center.Offset(new Vector2(3, 0)));
+            _rule.Required = 2;
+            _rule.HoldDuration = 45f;
+            _rule.FinaleRetry = TimeSpan.Zero;
+            _rule.IncomeInterval = 200;
+            Specialize(MalfAiSpecialization.Control);
+        });
+        await RunTicksSync(5);
+        foreach (var target in new[] { _apc, second, third, fourth })
+        {
+            await Server.WaitAssertion(() => Capture(target));
+            await RunSeconds(0.5f);
+        }
+
+        var eng = string.Empty;
+        var med = string.Empty;
+        var cmd = string.Empty;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(4));
+            eng = Loc.GetString("station-beacon-engineering");
+            med = Loc.GetString("station-beacon-medical");
+            cmd = Loc.GetString("station-beacon-command");
+        });
+        await RunUntilSynced();
+        var cursor = await GetChatCursorAsync();
+
+        await Server.WaitAssertion(StartFinale);
+        await RunUntilSynced();
+        var initial = await ReadRadioMessagesAsync(cursor);
+        cursor = initial.NextCursor;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(initial.Messages, Has.Count.EqualTo(1));
+            var baseText = Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 3));
+            var stockAreas = new[] { eng, med, cmd };
+            var validAnnouncements = (
+                from firstArea in stockAreas
+                from secondArea in stockAreas
+                where firstArea != secondArea
+                select $"{baseText} {Loc.GetString("malf-ai-finale-areas", ("areas", $"{firstArea}, {secondArea}"))}"
+            ).ToHashSet();
+            Assert.That(validAnnouncements, Does.Contain(initial.Messages[0]), initial.Messages[0]);
+
+            var apcs = SEntMan.System<ApcSystem>();
+            apcs.ApcToggleBreaker(second);
+            apcs.ApcToggleBreaker(third);
+            apcs.ApcToggleBreaker(fourth);
+        });
+        await RunSeconds(0.4f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(1));
+            Assert.That(_rule.FinaleLinks.Contains(_apc), Is.True);
+            Assert.That(_rule.Sectors[_apc].Beacon, Is.EqualTo(eng));
+
+            _rule.Required = 1;
+            var rename = new NavMapBeaconConfigureBuiMessage(customLabel, true, Color.White) { Actor = _brain };
+            SEntMan.EventBus.RaiseLocalEvent(engBeacon1, rename);
+            Assert.That(SComp<NavMapBeaconComponent>(engBeacon1).Text, Is.EqualTo(customLabel));
+            Assert.That(_rule.Sectors[_apc].Beacon, Is.EqualTo(eng));
+        });
+        await RunUntilSynced();
+        cursor = await GetChatCursorAsync();
+
+        await Server.WaitAssertion(StartFinale);
+        await RunUntilSynced();
+        var renamed = await ReadRadioMessagesAsync(cursor);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(renamed.Messages, Has.Count.EqualTo(1));
+            Assert.That(renamed.Messages[0],
+                Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 1))));
+            Assert.That(renamed.Messages[0], Does.Not.Contain(eng).And.Not.Contain(customLabel));
+        });
+    }
+
+    [TestCase("general")]
+    [TestCase("foreign-grid")]
+    [TestCase("none")]
+    public async Task FinaleStartAnnouncementOmitsAreasForNonStockBeacons(string mode)
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 30f;
+            _rule.IncomeInterval = 200;
+            switch (mode)
+            {
+                case "general":
+                    SpawnAtCenter("DefaultStationBeacon");
+                    break;
+                case "foreign-grid":
+                {
+                    var apcXform = SComp<TransformComponent>(_apc);
+                    var stationGrid = apcXform.GridUid!.Value;
+                    var maps = SEntMan.System<SharedMapSystem>();
+                    var xforms = SEntMan.System<SharedTransformSystem>();
+                    var tile = maps.GetTileRef(stationGrid, SComp<MapGridComponent>(stationGrid), Vector2i.Zero).Tile;
+                    var foreignGrid = maps.CreateGridEntity(apcXform.MapID);
+                    xforms.SetWorldPosition(foreignGrid.Owner, xforms.GetWorldPosition(_apc) + new Vector2(0, 5));
+                    maps.SetTile(foreignGrid, Vector2i.Zero, tile);
+                    var foreignBeacon = SEntMan.SpawnAttachedTo("DefaultStationBeaconEngineering",
+                        new EntityCoordinates(foreignGrid.Owner, new Vector2(0.5f, 0.5f)));
+                    var foreignXform = SComp<TransformComponent>(foreignBeacon);
+                    Assert.That(foreignXform.GridUid, Is.EqualTo(foreignGrid.Owner));
+                    Assert.That(foreignXform.GridUid, Is.Not.EqualTo(stationGrid));
+                    Assert.That(foreignXform.MapID, Is.EqualTo(apcXform.MapID));
+                    Assert.That(SComp<NavMapBeaconComponent>(foreignBeacon).Text,
+                        Is.EqualTo(Loc.GetString("station-beacon-engineering")));
+                    break;
+                }
+                case "none":
+                    break;
+            }
+
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            var expectedRawBeacon = mode switch
+            {
+                "general" => Loc.GetString("station-beacon-general"),
+                "foreign-grid" => Loc.GetString("station-beacon-engineering"),
+                _ => string.Empty
+            };
+            Assert.That(_rule.Sectors[_apc].Beacon, Is.EqualTo(expectedRawBeacon));
+        });
+        await RunUntilSynced();
+        var cursor = await GetChatCursorAsync();
+
+        await Server.WaitAssertion(StartFinale);
+        await RunUntilSynced();
+        var start = await ReadRadioMessagesAsync(cursor);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(start.Messages, Has.Count.EqualTo(1));
+            var message = start.Messages[0];
+            Assert.That(message, Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 30f), ("needed", 1))));
+            Assert.That(message, Does.Not.Contain(Loc.GetString("station-beacon-general"))
+                .And.Not.Contain(Loc.GetString("station-beacon-engineering")));
         });
     }
 }

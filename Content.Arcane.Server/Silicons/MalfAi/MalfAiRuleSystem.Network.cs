@@ -201,9 +201,8 @@ public sealed partial class MalfAiRuleSystem
             if (!rule.Links.ContainsKey(uid) || !HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
                 return;
 
-            if (areas.Count < 2 && rule.Sectors.TryGetValue(uid, out var sector) &&
-                !string.IsNullOrWhiteSpace(sector.Beacon) && !areas.Contains(sector.Beacon))
-                areas.Add(sector.Beacon);
+            if (areas.Count < 2 && StockArea(uid) is { } area && !areas.Contains(area))
+                areas.Add(area);
         }
 
         if (rule.Mask is { } mask && rule.FinaleLinks.Contains(mask.Apc))

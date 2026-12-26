@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Shared.Silicons.MalfAi;
-using Content.Shared.ActionBlocker;
 using Content.Shared.Examine;
 using Content.Shared.Verbs;
 
@@ -8,13 +7,12 @@ namespace Content.Arcane.Server.Silicons.MalfAi;
 
 public sealed partial class MalfAiRuleSystem
 {
-    private static readonly TimeSpan BorgResetDuration = TimeSpan.FromSeconds(4);
-
     private int _borgLinkId;
 
     private void InitializeBorgRecovery()
     {
         SubscribeLocalEvent<MalfAiBorgLinkComponent, ComponentStartup>(OnBorgLinkStartup);
+        SubscribeLocalEvent<MalfAiBorgLinkComponent, ComponentShutdown>(OnToolTargetShutdown);
         SubscribeLocalEvent<MalfAiBorgLinkComponent, ExaminedEvent>(OnBorgExamine);
         SubscribeLocalEvent<MalfAiBorgLinkComponent, GetVerbsEvent<AlternativeVerb>>(OnBorgResetVerb);
         SubscribeLocalEvent<MalfAiBorgLinkComponent, MalfAiBorgResetEvent>(OnBorgReset);
@@ -46,41 +44,29 @@ public sealed partial class MalfAiRuleSystem
     {
         var user = args.User;
         if (!args.CanAccess || !args.CanInteract || args.Using is not { } tool ||
-            !CanResetBorg(ent.Owner, user, tool, out _))
+            !CanResetBorg(ent, user, tool, out _))
             return;
 
-        var borg = ent.Owner;
         args.Verbs.Add(new AlternativeVerb
         {
             Text = Loc.GetString("malf-ai-borg-reset"),
-            Act = () => TryStartBorgReset(borg, user, tool),
+            Act = () =>
+            {
+                if (CanResetBorg(ent, user, tool, out var rule))
+                    StartToolAttempt(user, new ToolAttempt(ent.Owner, tool, ent.Comp, rule,
+                        new MalfAiBorgResetEvent(ent.Comp.LinkId)), RecoveryDuration);
+            },
         });
-    }
-
-    private void TryStartBorgReset(EntityUid borg, EntityUid user, EntityUid tool)
-    {
-        if (!CanResetBorg(borg, user, tool, out var link))
-            return;
-
-        if (link.LinkId == 0)
-            link.LinkId = NextBorgLinkId();
-
-        _tools.UseTool(tool, user, borg, BorgResetDuration, [Pulsing], new MalfAiBorgResetEvent(link.LinkId), out _);
     }
 
     private void OnBorgReset(Entity<MalfAiBorgLinkComponent> ent, ref MalfAiBorgResetEvent args)
     {
-        if (args.Cancelled || args.Handled ||
-            args.Target != ent.Owner ||
-            args.Used is not { } tool ||
-            args.LinkId == 0 ||
+        if (!TryFinishToolAttempt(ent, args, out var attempt) ||
             ent.Comp.LinkId != args.LinkId ||
-            !CanResetBorg(ent.Owner, args.User, tool, out var current) ||
-            !ReferenceEquals(current, ent.Comp) ||
-            current.LinkId != args.LinkId)
+            !CanResetBorg(ent, args.User, attempt.Tool, out var rule) || !ReferenceEquals(rule, attempt.Rule))
             return;
 
-        DisconnectBorg(ent.Owner);
+        EndBorg(rule);
         if (TryComp<MalfAiBorgLinkComponent>(ent.Owner, out var remaining) &&
             (ReferenceEquals(remaining, ent.Comp) || remaining.LinkId == args.LinkId))
             return;
@@ -90,33 +76,16 @@ public sealed partial class MalfAiRuleSystem
             _popup.PopupEntity(Loc.GetString("malf-ai-borg-restored"), ent.Owner, args.User);
     }
 
-    private bool CanResetBorg(
-        EntityUid borg,
-        EntityUid user,
-        EntityUid tool,
-        [NotNullWhen(true)] out MalfAiBorgLinkComponent? link)
+    private bool CanResetBorg(Entity<MalfAiBorgLinkComponent> ent, EntityUid user, EntityUid tool,
+        [NotNullWhen(true)] out MalfAiRuleComponent? rule)
     {
-        link = null;
-
-        if (user == borg || tool == user || tool == borg ||
-            IsRemoving(borg) || Paused(borg) ||
-            IsRemoving(user) || Paused(user) ||
-            IsRemoving(tool) || Paused(tool))
+        rule = null;
+        if (!CanUseMultitool(ent.Owner, user, tool) ||
+            !TryComp<MalfAiBorgLinkComponent>(ent.Owner, out var current) ||
+            !ReferenceEquals(current, ent.Comp) || current.LinkId == 0)
             return false;
 
-        if (!TryComp<MalfAiBorgLinkComponent>(borg, out var comp))
-            return false;
-
-        if (!_hands.TryGetActiveItem(user, out var activeItem) ||
-            activeItem != tool ||
-            !_interaction.TryGetUsedEntity(user, out var usedTool) ||
-            usedTool != tool ||
-            !_tools.HasQuality(tool, Pulsing) ||
-            !EntityManager.System<ActionBlockerSystem>().CanInteract(user, borg) ||
-            !_interaction.InRangeAndAccessible(user, borg))
-            return false;
-
-        link = comp;
-        return true;
+        rule = FindBorgRule(ent.Owner);
+        return rule?.Borg is { Linked: true } link && BorgStillValid(rule, link);
     }
 }

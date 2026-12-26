@@ -66,6 +66,8 @@ public sealed partial class MalfAiRuleSystem
             effect.Brain = brain;
             effect.Until = Timing.CurTime + duration;
             rule.Interference[target] = effect;
+            if (module == MalfAiModule.Scout)
+                _popup.PopupEntity(Loc.GetString("malf-ai-scout-pulse"), target);
             return true;
         }
     }

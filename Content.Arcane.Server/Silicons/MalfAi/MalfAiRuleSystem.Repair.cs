@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.Examine;
 using Content.Shared.GameTicking.Components;
@@ -17,6 +18,7 @@ public sealed partial class MalfAiRuleSystem
     [Dependency] private SharedInteractionSystem _interaction = default!;
 
     private static readonly ProtoId<ToolQualityPrototype> Pulsing = "Pulsing";
+    private static readonly TimeSpan RecoveryDuration = TimeSpan.FromSeconds(4);
 
     private void InitializeRepair()
     {
@@ -26,6 +28,7 @@ public sealed partial class MalfAiRuleSystem
         SubscribeLocalEvent<MalfAiLockdownComponent, ExaminedEvent>(OnLockdownExamine);
         SubscribeLocalEvent<MalfAiLinkedComponent, GetVerbsEvent<AlternativeVerb>>(OnRepairVerb);
         SubscribeLocalEvent<MalfAiLinkedComponent, MalfAiRepairEvent>(OnRepair);
+        SubscribeLocalEvent<MalfAiLinkedComponent, ComponentShutdown>(OnToolTargetShutdown);
     }
 
     private void OnExamine(Entity<MalfAiLinkedComponent> ent, ref ExaminedEvent args)
@@ -73,15 +76,32 @@ public sealed partial class MalfAiRuleSystem
         return false;
     }
 
-    private bool CanRepair(EntityUid apc, EntityUid user, EntityUid tool) =>
-        HasComp<MalfAiLinkedComponent>(apc) && TryComp<WiresPanelComponent>(apc, out var panel) && panel.Open &&
-        _hands.IsHolding(user, tool) && _tools.HasQuality(tool, Pulsing) &&
-        _interaction.InRangeUnobstructed(user, apc);
+    private bool CanRepair(Entity<MalfAiLinkedComponent> ent, EntityUid user, EntityUid tool,
+        [NotNullWhen(true)] out MalfAiRuleComponent? rule)
+    {
+        rule = null;
+        if (!CanUseMultitool(ent.Owner, user, tool) ||
+            !TryComp<MalfAiLinkedComponent>(ent.Owner, out var current) || !ReferenceEquals(current, ent.Comp) ||
+            !TryComp<WiresPanelComponent>(ent.Owner, out var panel) || !panel.Open)
+            return false;
+
+        var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
+        while (rules.MoveNext(out _, out var active, out _))
+        {
+            if (!active.Links.ContainsKey(ent.Owner) || !Online(active, ent.Owner))
+                continue;
+
+            rule = active;
+            return true;
+        }
+
+        return false;
+    }
 
     private void OnRepairVerb(Entity<MalfAiLinkedComponent> ent, ref GetVerbsEvent<AlternativeVerb> args)
     {
         var user = args.User;
-        if (!args.CanAccess || !args.CanInteract || args.Using is not { } tool || !CanRepair(ent, user, tool))
+        if (!args.CanAccess || !args.CanInteract || args.Using is not { } tool || !CanRepair(ent, user, tool, out _))
             return;
 
         args.Verbs.Add(new AlternativeVerb
@@ -89,30 +109,24 @@ public sealed partial class MalfAiRuleSystem
             Text = Loc.GetString("malf-ai-repair"),
             Act = () =>
             {
-                if (CanRepair(ent, user, tool))
-                    _tools.UseTool(tool, user, ent, 4f, Pulsing, new MalfAiRepairEvent());
+                if (CanRepair(ent, user, tool, out var rule))
+                    StartToolAttempt(user, new ToolAttempt(ent.Owner, tool, ent.Comp, rule, new MalfAiRepairEvent()),
+                        RecoveryDuration);
             },
         });
     }
 
     private void OnRepair(Entity<MalfAiLinkedComponent> ent, ref MalfAiRepairEvent args)
     {
-        if (args.Cancelled || args.Handled || args.Used is not { } tool || !CanRepair(ent, args.User, tool))
+        if (!TryFinishToolAttempt(ent, args, out var attempt) ||
+            !CanRepair(ent, args.User, attempt.Tool, out var rule) || !ReferenceEquals(rule, attempt.Rule))
             return;
 
         args.Handled = true;
-        var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
-        while (rules.MoveNext(out _, out var rule, out _))
-        {
-            if (!rule.Links.ContainsKey(ent.Owner))
-                continue;
-
-            rule.Repairs++;
-            Unlink(rule, ent.Owner);
-            rule.ProtectedUntil[ent.Owner] = Timing.CurTime + rule.RepairProtection;
-            _popup.PopupEntity(Loc.GetString("malf-ai-restored", ("seconds", rule.RepairProtection.TotalSeconds)),
-                ent.Owner, args.User);
-            break;
-        }
+        rule.Repairs++;
+        Unlink(rule, ent.Owner);
+        rule.ProtectedUntil[ent.Owner] = Timing.CurTime + rule.RepairProtection;
+        _popup.PopupEntity(Loc.GetString("malf-ai-restored", ("seconds", rule.RepairProtection.TotalSeconds)),
+            ent.Owner, args.User);
     }
 }
