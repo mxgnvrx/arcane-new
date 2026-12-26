@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.DoAfter;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Silicons.StationAi;
@@ -52,6 +53,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         base.Initialize();
         UpdatesAfter.Add(typeof(ApcSystem));
         UpdatesAfter.Add(typeof(PowerNetSystem));
+        // A repair completed on the last tick must remove its key before we advance the hold.
+        UpdatesAfter.Add(typeof(DoAfterSystem));
         Subs.CVar(_config, ArcaneCVars.MalfAiEnabled, OnEnabledChanged);
         SubscribeLocalEvent<MindContainerComponent, BeforeMindRemovedMessage>(OnBeforeMindRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, ComponentShutdown>(OnRemoved);
@@ -105,14 +108,14 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     protected override void ActiveTick(EntityUid uid, MalfAiRuleComponent rule, GameRuleComponent gameRule, float frameTime)
     {
-        if (GameTicker.RunLevel != GameRunLevel.InRound)
+        if (GameTicker.RunLevel != GameRunLevel.InRound || IsRemoving(uid))
         {
             Release(rule, cleanup: true);
             return;
         }
 
         // A manual start gets exactly one selection attempt, after job assignment.
-        if (rule.Mind == null ? !TrySelect(uid, rule) : TerminatingOrDeleted(rule.Role))
+        if (rule.Mind == null ? !TrySelect(uid, rule) : IsRemoving(rule.Role))
         {
             if (rule.Mind == null)
                 Log.Info("MalfAi ended without assigning an eligible station AI.");
@@ -245,6 +248,14 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private bool TrySelect(EntityUid uid, MalfAiRuleComponent rule)
     {
+        // EndGameRule removes the role, but a second manual start cannot award a second win this round.
+        var previous = AllEntityQuery<MalfAiRuleComponent>();
+        while (previous.MoveNext(out _, out var other))
+        {
+            if (other.Outcome == MalfAiOutcome.Won)
+                return false;
+        }
+
         var existing = AllEntityQuery<MalfAiRoleComponent>();
         if (existing.MoveNext(out _, out _))
             return false;
@@ -380,6 +391,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     {
         EndBorg(rule, notify: !cleanup);
         AbortFinale(rule, cleanup);
+        StopCollection(rule);
         rule.Window?.Close();
         _actions.RemoveAction(rule.Shop);
         _actions.RemoveAction(rule.Capture);
@@ -405,6 +417,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
         rule.Links.Clear();
         rule.FinaleLinks.Clear();
+        rule.Fragments.Clear();
         rule.Sectors.Clear();
     }
 
@@ -414,6 +427,10 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void ClearRule(MalfAiRuleComponent rule)
     {
+        TryResolveOutcome(rule, GameTicker.RunLevel == GameRunLevel.PostRound
+            ? MalfAiOutcome.Defended
+            : MalfAiOutcome.Cancelled);
+
         Release(rule, cleanup: true);
         AbortFinale(rule, cleanup: true);
         rule.BorgRefusals.Clear();

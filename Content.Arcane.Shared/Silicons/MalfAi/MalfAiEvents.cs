@@ -45,6 +45,14 @@ public enum MalfAiSpecialization : byte
 }
 
 [Serializable, NetSerializable]
+public enum MalfAiRoute : byte
+{
+    Undecided,
+    Takeover,
+    Extraction,
+}
+
+[Serializable, NetSerializable]
 public sealed class MalfAiSpecializeMessage(MalfAiSpecialization specialization) : EuiMessageBase
 {
     public readonly MalfAiSpecialization Specialization = specialization;
@@ -52,6 +60,15 @@ public sealed class MalfAiSpecializeMessage(MalfAiSpecialization specialization)
 
 [Serializable, NetSerializable]
 public sealed class MalfAiStartMessage : EuiMessageBase;
+
+[Serializable, NetSerializable]
+public sealed class MalfAiCollectMessage(NetEntity apc) : EuiMessageBase
+{
+    public readonly NetEntity Apc = apc;
+}
+
+[Serializable, NetSerializable]
+public sealed class MalfAiTransmitMessage : EuiMessageBase;
 
 [Serializable, NetSerializable]
 public sealed class MalfAiSelectMessage(NetEntity apc, bool selected) : EuiMessageBase
@@ -68,7 +85,13 @@ public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : E
 }
 
 [Serializable, NetSerializable]
-public readonly record struct MalfAiSector(NetEntity Apc, string Beacon, bool Selected = false, bool Masked = false)
+public readonly record struct MalfAiSector(
+    NetEntity Apc,
+    string Beacon,
+    bool Selected = false,
+    bool Masked = false,
+    bool Fragment = false,
+    bool CanCollect = false)
 {
     public string DisplayName()
     {
@@ -118,6 +141,14 @@ public sealed class MalfAiState : EuiStateBase
     public int Required;
     public int HoldRemaining;
     public int CaptureRemaining;
+    public MalfAiRoute Route;
+    public int Fragments;
+    public int FragmentRemaining;
+    public int FragmentDuration;
+    public int TransmissionDuration;
+    public bool CanTransmit;
+    public bool CanExtract;
+    public NetEntity? Collecting;
     public MalfAiSpecialization Specialization;
     public bool Protocol;
     public bool CanBuyProtocol;

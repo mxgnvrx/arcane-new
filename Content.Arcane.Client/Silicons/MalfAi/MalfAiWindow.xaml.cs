@@ -8,12 +8,16 @@ namespace Content.Arcane.Client.Silicons.MalfAi;
 [GenerateTypedNameReferences]
 public sealed partial class MalfAiWindow : FancyWindow
 {
+    private const int RequiredFragments = 3;
+
     [Dependency] private DynamicLocalizationManager _localization = default!;
 
     public event Action<MalfAiSpecialization>? Specialize;
     public event Action<MalfAiModule>? Purchase;
     public event Action? StartFinale;
+    public event Action? StartTransmission;
     public event Action<NetEntity, bool>? SelectLink;
+    public event Action<NetEntity>? CollectFragment;
     public event Action<MalfAiModule, NetEntity>? UseAbility;
     public event Action<NetEntity>? InviteBorg;
     public event Action? CancelBorg;
@@ -21,6 +25,7 @@ public sealed partial class MalfAiWindow : FancyWindow
     private MalfAiState? _state;
     private readonly List<MalfAiSector> _sectors = new();
     private NetEntity? _selectedApc;
+    private NetEntity? _collectingApc;
     private bool _showingEmptyPlaceholder;
     private MalfAiSpecialization _pendingSpecialization;
     private bool _confirmSubmitted;
@@ -50,14 +55,40 @@ public sealed partial class MalfAiWindow : FancyWindow
         };
         StartFinaleButton.OnPressed += _ =>
         {
-            if (IsSpecialized())
+            if (IsSpecialized() && _state is { Completed: false, Finalizing: false, RetryRemaining: <= 0 } state &&
+                state.Route != MalfAiRoute.Extraction && state.FinaleCount >= state.Required)
                 StartFinale?.Invoke();
+        };
+        StartTransmissionButton.OnPressed += _ =>
+        {
+            if (IsSpecialized() &&
+                _state is { Completed: false, Finalizing: false, RetryRemaining: <= 0, CanTransmit: true } state &&
+                state.Route != MalfAiRoute.Takeover)
+                StartTransmission?.Invoke();
         };
         ToggleLink.OnPressed += _ =>
         {
             if (IsSpecialized() && _selectedApc is { } apc &&
                 SectorSelection.SelectedId >= 0 && SectorSelection.SelectedId < _sectors.Count)
                 SelectLink?.Invoke(apc, !_sectors[SectorSelection.SelectedId].Selected);
+        };
+        CollectFragmentButton.OnPressed += _ =>
+        {
+            if (!IsSpecialized() || _state is not { Completed: false, Finalizing: false } state ||
+                state.Route == MalfAiRoute.Takeover)
+                return;
+
+            if (state.Collecting is { } collecting)
+            {
+                CollectFragment?.Invoke(collecting);
+                return;
+            }
+
+            if (_selectedApc is { } apc &&
+                SectorSelection.SelectedId >= 0 && SectorSelection.SelectedId < _sectors.Count &&
+                state.CanExtract && state.CaptureRemaining <= 0 && state.Fragments < RequiredFragments &&
+                _sectors[SectorSelection.SelectedId] is { Fragment: false, CanCollect: true })
+                CollectFragment?.Invoke(apc);
         };
         Lights.OnPressed += _ => InvokeAbility(MalfAiModule.Lights);
         Lockdown.OnPressed += _ => InvokeAbility(MalfAiModule.Lockdown);
@@ -147,6 +178,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         base.EnteredTree();
         _localization.CultureChanged += OnCultureChanged;
         _showingEmptyPlaceholder = false;
+        _collectingApc = null;
         _sectors.Clear();
         Refresh();
     }
@@ -163,6 +195,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
 
         _showingEmptyPlaceholder = false;
+        _collectingApc = null;
         _sectors.Clear();
         Refresh();
     }
@@ -179,7 +212,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Refresh();
     }
 
-    private void SyncSectors(List<MalfAiSector> sectors)
+    private void SyncSectors(List<MalfAiSector> sectors, NetEntity? collecting)
     {
         if (sectors.Count == 0)
         {
@@ -187,6 +220,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             {
                 _sectors.Clear();
                 _selectedApc = null;
+                _collectingApc = null;
                 SectorSelection.Clear();
                 SectorSelection.AddItem(Loc.GetString("malf-ai-no-sectors"), 0);
                 SectorSelection.SelectId(0);
@@ -197,10 +231,11 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
         }
 
-        if (!_showingEmptyPlaceholder && SectorsEqual(_sectors, sectors))
+        if (!_showingEmptyPlaceholder && _collectingApc == collecting && SectorsEqual(_sectors, sectors))
             return;
 
         _showingEmptyPlaceholder = false;
+        _collectingApc = collecting;
         _sectors.Clear();
         _sectors.AddRange(sectors);
         SectorSelection.Clear();
@@ -208,11 +243,16 @@ public sealed partial class MalfAiWindow : FancyWindow
         var selectedIndex = 0;
         for (var i = 0; i < _sectors.Count; i++)
         {
-            var name = _sectors[i].DisplayName();
-            if (_sectors[i].Masked)
+            var sector = _sectors[i];
+            var name = sector.DisplayName();
+            if (sector.Masked)
                 name = Loc.GetString("malf-ai-sector-masked", ("name", name));
-            SectorSelection.AddItem(_sectors[i].Selected ? Loc.GetString("malf-ai-finale-key", ("name", name)) : name, i);
-            if (_selectedApc == _sectors[i].Apc)
+            if (collecting == sector.Apc)
+                name = Loc.GetString("malf-ai-route-ui-sector-collecting", ("name", name));
+            else if (sector.Fragment)
+                name = Loc.GetString("malf-ai-route-ui-sector-fragment", ("name", name));
+            SectorSelection.AddItem(sector.Selected ? Loc.GetString("malf-ai-finale-key", ("name", name)) : name, i);
+            if (_selectedApc == sector.Apc)
                 selectedIndex = i;
         }
 
@@ -220,6 +260,24 @@ public sealed partial class MalfAiWindow : FancyWindow
         SectorSelection.SelectId(selectedIndex);
         SectorSelection.Disabled = false;
     }
+
+    private string GetSectorDisplayName(NetEntity apc)
+    {
+        for (var i = 0; i < _sectors.Count; i++)
+        {
+            if (_sectors[i].Apc == apc)
+                return _sectors[i].DisplayName();
+        }
+
+        return Loc.GetString("malf-ai-sector", ("number", apc.ToString()));
+    }
+
+    private static int GetTransmissionSeconds(MalfAiState state) =>
+        state.Route == MalfAiRoute.Extraction && state.HoldRemaining > 0
+            ? state.HoldRemaining
+            : state.TransmissionDuration > 0
+                ? state.TransmissionDuration
+                : state.HoldRemaining;
 
     private static bool SectorsEqual(List<MalfAiSector> current, List<MalfAiSector> incoming)
     {
@@ -339,7 +397,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
 
         var specialized = IsValidSpecialization(state.Specialization);
-        SyncSectors(state.Sectors);
+        SyncSectors(state.Sectors, state.Collecting);
         SectorSelection.Disabled = !specialized || _sectors.Count == 0;
 
         LightsHint.Text = Loc.GetString("malf-ai-lights-hint", ("duration", state.LightsDuration),
@@ -369,36 +427,20 @@ public sealed partial class MalfAiWindow : FancyWindow
             : Loc.GetString("malf-ai-accelerator-hint", ("normal", state.CaptureDuration),
                 ("fast", state.AcceleratedDuration));
 
-        if (state.Completed)
-            Network.Text = Loc.GetString("malf-ai-complete");
-        else if (state.Finalizing)
-            Network.Text = Loc.GetString("malf-ai-network-finalizing", ("count", state.FinaleCount),
-                ("required", state.Required), ("seconds", state.HoldRemaining));
-        else if (state.FinaleCount >= state.Required)
-            Network.Text = Loc.GetString("malf-ai-network-ready", ("count", state.Links),
-                ("required", state.Required), ("seconds", state.HoldRemaining));
-        else
-            Network.Text = Loc.GetString("malf-ai-network", ("count", state.Links), ("required", state.Required),
-                ("seconds", state.HoldRemaining));
-
-        StartFinaleButton.Text = state.Completed
-            ? Loc.GetString("malf-ai-finale-done-button")
-            : state.Finalizing
-                ? Loc.GetString("malf-ai-finale-running-button", ("seconds", state.HoldRemaining))
-                : Loc.GetString("malf-ai-finale-button", ("seconds", state.HoldRemaining));
-        if (state.RetryRemaining > 0)
-            StartFinaleButton.Text = Loc.GetString("malf-ai-finale-retry", ("seconds", state.RetryRemaining));
-        StartFinaleButton.Disabled = !specialized || state.Completed || state.Finalizing || state.RetryRemaining > 0 ||
-                                     state.FinaleCount < state.Required;
-        SelectionHint.Visible = ToggleLink.Visible = specialized && !state.Completed && !state.Finalizing;
-        SelectionHint.Text = Loc.GetString("malf-ai-finale-selection", ("count", state.FinaleCount),
-            ("required", state.Required), ("max", state.FinaleLimit));
+        RefreshRoute(state, specialized);
 
         Capture.Text = !specialized
             ? Loc.GetString("malf-ai-specialization-required")
-            : state.CaptureRemaining == 0
-                ? Loc.GetString("malf-ai-idle")
-                : Loc.GetString("malf-ai-capturing", ("seconds", state.CaptureRemaining));
+            : state.CaptureRemaining > 0
+                ? Loc.GetString("malf-ai-capturing", ("seconds", state.CaptureRemaining))
+                : state.FragmentRemaining > 0
+                    ? state.Collecting is { } collectingApc
+                        ? Loc.GetString("malf-ai-route-ui-collecting-status",
+                            ("sector", GetSectorDisplayName(collectingApc)),
+                            ("seconds", state.FragmentRemaining))
+                        : Loc.GetString("malf-ai-route-ui-collecting-status-unknown",
+                            ("seconds", state.FragmentRemaining))
+                    : Loc.GetString("malf-ai-idle");
         Balance.Text = Loc.GetString("malf-ai-cpu", ("cpu", state.Cpu), ("capacity", state.Capacity),
             ("interval", state.IncomeInterval), ("limit", state.IncomeLimit));
         Monitor.Text = Loc.GetString(state.Monitor ? "malf-ai-monitor-installed" : "malf-ai-monitor",
@@ -415,6 +457,177 @@ public sealed partial class MalfAiWindow : FancyWindow
         RefreshProtocol(state);
 
         RefreshAbilityButtons();
+    }
+
+    private void RefreshRoute(MalfAiState state, bool specialized)
+    {
+        var transmitSeconds = GetTransmissionSeconds(state);
+        var hasSources = state.CanExtract || state.Fragments >= RequiredFragments || state.CanTransmit;
+
+        if (state.Completed)
+        {
+            Network.Text = state.Route == MalfAiRoute.Extraction
+                ? Loc.GetString("malf-ai-route-ui-complete-extraction")
+                : Loc.GetString("malf-ai-complete");
+        }
+        else if (state.Finalizing)
+        {
+            Network.Text = state.Route == MalfAiRoute.Extraction
+                ? Loc.GetString("malf-ai-route-ui-network-transmitting", ("count", state.FinaleCount),
+                    ("required", state.Required), ("seconds", state.HoldRemaining))
+                : Loc.GetString("malf-ai-network-finalizing", ("count", state.FinaleCount),
+                    ("required", state.Required), ("seconds", state.HoldRemaining));
+        }
+        else if (state.Route == MalfAiRoute.Extraction)
+        {
+            Network.Text = state.CanTransmit
+                ? Loc.GetString("malf-ai-route-ui-network-extraction-ready", ("count", state.Links),
+                    ("required", state.Required), ("fragments", state.Fragments), ("seconds", transmitSeconds))
+                : Loc.GetString("malf-ai-route-ui-network-extraction", ("count", state.Links),
+                    ("required", state.Required), ("fragments", state.Fragments), ("seconds", transmitSeconds));
+        }
+        else if (state.FinaleCount >= state.Required)
+        {
+            Network.Text = Loc.GetString("malf-ai-network-ready", ("count", state.Links),
+                ("required", state.Required), ("seconds", state.HoldRemaining));
+        }
+        else
+        {
+            Network.Text = Loc.GetString("malf-ai-network", ("count", state.Links), ("required", state.Required),
+                ("seconds", state.HoldRemaining));
+        }
+
+        RouteStatus.Text = state.Completed
+            ? Loc.GetString(state.Route == MalfAiRoute.Extraction
+                ? "malf-ai-route-ui-status-done-extraction"
+                : "malf-ai-route-ui-status-done-takeover")
+            : state.Route switch
+            {
+                MalfAiRoute.Takeover => Loc.GetString("malf-ai-route-ui-status-locked-takeover"),
+                MalfAiRoute.Extraction => state.Finalizing
+                    ? Loc.GetString("malf-ai-route-ui-status-locked-extraction-active", ("seconds", state.HoldRemaining))
+                    : state.FragmentRemaining > 0
+                        ? Loc.GetString("malf-ai-route-ui-status-locked-extraction-collecting",
+                            ("fragments", state.Fragments), ("seconds", state.FragmentRemaining))
+                        : Loc.GetString("malf-ai-route-ui-status-locked-extraction", ("fragments", state.Fragments)),
+                _ => !hasSources
+                    ? Loc.GetString("malf-ai-route-ui-status-undecided-no-extract")
+                    : state.FragmentRemaining > 0
+                        ? Loc.GetString("malf-ai-route-ui-status-undecided-collecting",
+                            ("fragments", state.Fragments), ("seconds", state.FragmentRemaining))
+                        : Loc.GetString("malf-ai-route-ui-status-undecided", ("fragments", state.Fragments)),
+            };
+
+        StartFinaleButton.Visible = state.Route != MalfAiRoute.Extraction;
+        StartFinaleButton.Text = state.Completed
+            ? Loc.GetString("malf-ai-finale-done-button")
+            : state.Finalizing
+                ? Loc.GetString("malf-ai-finale-running-button", ("seconds", state.HoldRemaining))
+                : state.RetryRemaining > 0
+                    ? Loc.GetString("malf-ai-finale-retry", ("seconds", state.RetryRemaining))
+                    : state.Route == MalfAiRoute.Undecided && (state.Fragments > 0 || state.Collecting != null)
+                        ? Loc.GetString("malf-ai-route-ui-takeover-discard", ("seconds", state.HoldRemaining))
+                        : Loc.GetString("malf-ai-finale-button", ("seconds", state.HoldRemaining));
+        StartFinaleButton.Disabled = !specialized || state.Completed || state.Finalizing || state.RetryRemaining > 0 ||
+                                     state.Route == MalfAiRoute.Extraction || state.FinaleCount < state.Required;
+
+        StartTransmissionButton.Visible = state.Route != MalfAiRoute.Takeover;
+        StartTransmissionButton.Text = state.Completed
+            ? Loc.GetString("malf-ai-route-ui-transmit-done")
+            : state.Finalizing
+                ? Loc.GetString("malf-ai-route-ui-transmit-running", ("seconds", state.HoldRemaining))
+                : state.RetryRemaining > 0
+                    ? Loc.GetString("malf-ai-route-ui-transmit-retry", ("seconds", state.RetryRemaining))
+                    : Loc.GetString("malf-ai-route-ui-transmit-button", ("seconds", transmitSeconds));
+        StartTransmissionButton.Disabled = !specialized || state.Completed || state.Finalizing ||
+                                           state.RetryRemaining > 0 || state.Route == MalfAiRoute.Takeover ||
+                                           !state.CanTransmit;
+
+        SelectionHint.Visible = ToggleLink.Visible = specialized && !state.Completed && !state.Finalizing;
+        SelectionHint.Text = state.Route == MalfAiRoute.Extraction
+            ? Loc.GetString("malf-ai-route-ui-selection-extraction", ("count", state.FinaleCount),
+                ("required", state.Required), ("max", state.FinaleLimit))
+            : state.Route == MalfAiRoute.Undecided && hasSources
+                ? Loc.GetString("malf-ai-route-ui-selection-undecided", ("count", state.FinaleCount),
+                    ("required", state.Required), ("max", state.FinaleLimit))
+                : Loc.GetString("malf-ai-finale-selection", ("count", state.FinaleCount),
+                    ("required", state.Required), ("max", state.FinaleLimit));
+
+        if (!specialized || state.Completed || state.Finalizing || state.Route == MalfAiRoute.Takeover)
+        {
+            RouteHint.Visible = false;
+            RouteHint.Text = string.Empty;
+            return;
+        }
+
+        RouteHint.Visible = true;
+        if (state.Route == MalfAiRoute.Undecided && !hasSources)
+        {
+            RouteHint.Text = state.Required < RequiredFragments
+                ? Loc.GetString("malf-ai-route-ui-reason-quota", ("required", state.Required))
+                : Loc.GetString("malf-ai-route-ui-reason-areas");
+            return;
+        }
+
+        if (state.RetryRemaining > 0)
+        {
+            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-retry", ("seconds", state.RetryRemaining));
+            return;
+        }
+
+        if (state.CanTransmit)
+        {
+            RouteHint.Text = state.Route == MalfAiRoute.Undecided
+                ? Loc.GetString("malf-ai-route-ui-ready-undecided", ("seconds", transmitSeconds))
+                : Loc.GetString("malf-ai-route-ui-ready-extraction", ("seconds", transmitSeconds));
+            return;
+        }
+
+        if (state.FragmentRemaining > 0 || state.Collecting != null)
+        {
+            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-collecting", ("seconds", state.FragmentRemaining));
+            return;
+        }
+
+        if (state.CaptureRemaining > 0)
+        {
+            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-capturing", ("seconds", state.CaptureRemaining));
+            return;
+        }
+
+        if (state.Route == MalfAiRoute.Extraction && !hasSources)
+        {
+            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-areas-extraction");
+            return;
+        }
+
+        if (state.Fragments < RequiredFragments)
+        {
+            RouteHint.Text = state.Route == MalfAiRoute.Undecided
+                ? Loc.GetString("malf-ai-route-ui-reason-fragments-undecided", ("count", state.Fragments),
+                    ("duration", state.FragmentDuration))
+                : Loc.GetString("malf-ai-route-ui-reason-fragments-extraction", ("count", state.Fragments),
+                    ("duration", state.FragmentDuration));
+            return;
+        }
+
+        if (state.FinaleCount < state.Required)
+        {
+            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-keys", ("count", state.FinaleCount),
+                ("required", state.Required));
+            return;
+        }
+
+        var selectedFragmentSectors = 0;
+        for (var i = 0; i < _sectors.Count; i++)
+        {
+            if (_sectors[i].Fragment && _sectors[i].Selected)
+                selectedFragmentSectors++;
+        }
+
+        RouteHint.Text = selectedFragmentSectors < RequiredFragments
+            ? Loc.GetString("malf-ai-route-ui-reason-fragment-keys", ("count", selectedFragmentSectors))
+            : Loc.GetString("malf-ai-route-ui-reason-unavailable");
     }
 
     private void RefreshProtocol(MalfAiState state)
@@ -500,9 +713,11 @@ public sealed partial class MalfAiWindow : FancyWindow
         var specialized = IsValidSpecialization(state.Specialization);
         var hasSelection = _selectedApc != null && SectorSelection.SelectedId >= 0 &&
                            SectorSelection.SelectedId < _sectors.Count;
-        var selected = hasSelection && _sectors[SectorSelection.SelectedId].Selected;
+        var sector = hasSelection ? _sectors[SectorSelection.SelectedId] : default;
+        var selected = hasSelection && sector.Selected;
         ToggleLink.Text = Loc.GetString(selected ? "malf-ai-finale-remove" : "malf-ai-finale-toggle");
         ToggleLink.Disabled = !specialized || !hasSelection || state.FinaleCount >= state.FinaleLimit && !selected;
+        RefreshCollection(state, specialized, hasSelection, sector);
         Lights.Text = state.LightsRemaining > 0
             ? Loc.GetString("malf-ai-lights-cooldown", ("seconds", state.LightsRemaining))
             : Loc.GetString("malf-ai-lights", ("cost", state.LightsCost));
@@ -573,5 +788,119 @@ public sealed partial class MalfAiWindow : FancyWindow
         BorgCancel.Visible = specialized && (state.BorgPending || state.BorgLinked);
         BorgCancel.Text = Loc.GetString(state.BorgLinked ? "malf-ai-borg-break" : "malf-ai-borg-cancel");
         BorgCancel.Disabled = !specialized || !(state.BorgPending || state.BorgLinked);
+    }
+
+    private void RefreshCollection(MalfAiState state, bool specialized, bool hasSelection, MalfAiSector sector)
+    {
+        var visible = specialized && !state.Completed && !state.Finalizing && state.Route != MalfAiRoute.Takeover;
+        CollectFragmentButton.Visible = CollectHint.Visible = visible;
+        if (!visible)
+            return;
+
+        if (state.Collecting is { } collectingApc)
+        {
+            var isThis = hasSelection && collectingApc == sector.Apc;
+            CollectFragmentButton.Text = Loc.GetString(
+                isThis ? "malf-ai-route-ui-collect-cancel" : "malf-ai-route-ui-collect-cancel-other",
+                ("seconds", state.FragmentRemaining));
+            CollectFragmentButton.Disabled = false;
+            CollectHint.Text = isThis
+                ? Loc.GetString("malf-ai-route-ui-collect-hint-active-this", ("seconds", state.FragmentRemaining),
+                    ("count", state.Fragments))
+                : Loc.GetString("malf-ai-route-ui-collect-hint-active-other",
+                    ("sector", GetSectorDisplayName(collectingApc)),
+                    ("seconds", state.FragmentRemaining), ("count", state.Fragments));
+            return;
+        }
+
+        if (state.FragmentRemaining > 0)
+        {
+            CollectFragmentButton.Text = Loc.GetString("malf-ai-route-ui-collect-running",
+                ("seconds", state.FragmentRemaining));
+            CollectFragmentButton.Disabled = true;
+            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-hint-running",
+                ("seconds", state.FragmentRemaining), ("count", state.Fragments));
+            return;
+        }
+
+        CollectFragmentButton.Text = hasSelection && sector.Fragment
+            ? Loc.GetString("malf-ai-route-ui-collect-done")
+            : state.Fragments >= RequiredFragments
+                ? Loc.GetString("malf-ai-route-ui-collect-full")
+                : Loc.GetString("malf-ai-route-ui-collect-button", ("seconds", state.FragmentDuration),
+                    ("count", state.Fragments));
+        CollectFragmentButton.Disabled = !hasSelection || !state.CanExtract || !sector.CanCollect ||
+                                         sector.Fragment || state.Fragments >= RequiredFragments ||
+                                         state.CaptureRemaining > 0;
+
+        if (!state.CanExtract && state.Fragments < RequiredFragments && !state.CanTransmit)
+        {
+            CollectHint.Text = state.Required < RequiredFragments
+                ? Loc.GetString("malf-ai-route-ui-reason-quota", ("required", state.Required))
+                : Loc.GetString("malf-ai-route-ui-reason-areas");
+            return;
+        }
+
+        if (!hasSelection)
+        {
+            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-no-sector");
+            return;
+        }
+
+        if (sector.Fragment)
+        {
+            CollectHint.Text = Loc.GetString(sector.Selected
+                ? "malf-ai-route-ui-collect-hint-collected-key"
+                : "malf-ai-route-ui-collect-hint-collected-not-key");
+            return;
+        }
+
+        if (state.Fragments >= RequiredFragments)
+        {
+            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-hint-full");
+            return;
+        }
+
+        if (state.CaptureRemaining > 0)
+        {
+            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-capturing",
+                ("seconds", state.CaptureRemaining));
+            return;
+        }
+
+        if (!sector.CanCollect)
+        {
+            if (string.IsNullOrEmpty(sector.Beacon))
+            {
+                CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-no-beacon");
+                return;
+            }
+
+            if (HasFragmentInBeacon(sector.Apc, sector.Beacon))
+            {
+                CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-duplicate-area",
+                    ("area", sector.Beacon));
+                return;
+            }
+
+            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-sector-unavailable");
+            return;
+        }
+
+        CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-hint-ready",
+            ("duration", state.FragmentDuration), ("count", state.Fragments));
+    }
+
+    private bool HasFragmentInBeacon(NetEntity currentApc, string beacon)
+    {
+        for (var i = 0; i < _sectors.Count; i++)
+        {
+            var other = _sectors[i];
+            if (other.Apc != currentApc && other.Fragment &&
+                string.Equals(other.Beacon, beacon, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 }

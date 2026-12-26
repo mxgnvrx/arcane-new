@@ -1,8 +1,8 @@
 malf-ai-name = Сбойный ИИ
-malf-ai-preference = В роли ИИ станции тайно захватывайте ЛКП, тратьте CPU на саботаж секторов и запустите протокол перехвата сети.
-malf-ai-briefing = Вы — сбойный ИИ. Директива № 0 имеет приоритет над всеми законами. Тайно захватите нужное число ЛКП, затем запустите протокол перехвата из окна «Закрытая диагностика».
+malf-ai-preference = В роли ИИ станции тайно захватывайте ЛКП, устраивайте диверсии и перехватите управление энергосетью или передайте похищенные данные.
+malf-ai-briefing = Вы — сбойный ИИ. Директива № 0 важнее всех законов. Тайно захватите ЛКП. В окне «Закрытая диагностика» запустите перехват энергосети или соберите данные из трёх разных районов и начните передачу. После первого объявления о запуске сменить цель нельзя. Удерживайте нужное число ключевых ЛКП до конца операции.
 malf-ai-title = Закрытая диагностика
-malf-ai-directive = 0. Тайно захватите сеть ЛКП.
+malf-ai-directive = 0. Перехватите управление энергосетью или передайте похищенные данные.
 malf-ai-priority = Эта директива важнее всех законов. Храните её в тайне.
 malf-ai-spec-header = Выбор специализации
 malf-ai-spec-intro = Подтвердите специализацию, чтобы захватывать ЛКП, покупать модули и управлять сетью. Выбор действует до конца раунда.
@@ -157,7 +157,7 @@ malf-ai-cancelled = Захват ЛКП прерван.
 malf-ai-linked = ЛКП захвачен. Под контролем { $count } ЛКП.
 malf-ai-lost = Связь с ЛКП потеряна ({ $sector }). Под контролем { $count } ЛКП.
 malf-ai-sector = ЛКП № { $number }
-malf-ai-backup = Ядро на резервном питании. Связь с ЛКП сохранится на { $seconds } с. Перехват и начисление CPU остановлены.
+malf-ai-backup = Ядро на резервном питании. Связь с ЛКП сохранится на { $seconds } с. Операции и начисление CPU остановлены.
 malf-ai-power-lost = Время удержания сети на резервном питании истекло. Связи с ЛКП сброшены.
 malf-ai-power-restored = Внешнее питание ядра восстановлено. Связи с ЛКП сохранены.
 malf-ai-finale-start =
@@ -172,9 +172,32 @@ malf-ai-finale-update =
        *[other] Отключите { $needed } ключевых ЛКП, чтобы прервать перехват.
     }
 malf-ai-finale-area = Затронутый район: { $area }.
-malf-ai-finale-abort = Несанкционированный перехват прошивки энергосети прерван. Контроль питания станции стабилизирован.
-malf-ai-finale-success = Обнаружен перехват управления энергосетью станции.
-malf-ai-round-stats = Захватов ЛКП: { $captures } · Сбросов подключения: { $repairs } · Срывов перехвата: { $aborts } · Потрачено CPU: { $cpu }
+malf-ai-finale-abort = Перехват энергосети прерван. Возможна повторная попытка.
+malf-ai-finale-success = Внимание! Управление энергосетью станции перехвачено.
+malf-ai-fragment-collected = Собрано фрагментов данных: { $count } из 3.
+malf-ai-fragment-interrupted = Сбор прерван. Проверьте ЛКП, маяк района, обзор камеры и права доступа.
+malf-ai-transmission-start =
+    Обнаружена несанкционированная передача данных за пределы станции. До завершения осталось { $seconds } с. { $needed ->
+        [one] Отключите { $needed } ключевой ЛКП, чтобы прервать передачу.
+       *[other] Отключите { $needed } ключевых ЛКП, чтобы прервать передачу.
+    }
+malf-ai-transmission-update =
+    Передача данных продолжается. До завершения осталось { $seconds } с. { $needed ->
+        [one] Отключите { $needed } ключевой ЛКП, чтобы прервать передачу.
+       *[other] Отключите { $needed } ключевых ЛКП, чтобы прервать передачу.
+    }
+malf-ai-transmission-abort = Передача данных прервана. Возможна повторная попытка.
+malf-ai-transmission-success = Внимание! Несанкционированная передача завершена. Данные ушли за пределы станции.
+malf-ai-transmission-complete = Директива выполнена. Данные переданы.
+malf-ai-round-result = Сбойный ИИ — { $result } · Операция: { $route }
+malf-ai-round-won = ИИ выполнил директиву.
+malf-ai-round-defended = Экипаж защитил станцию до конца смены.
+malf-ai-round-cancelled = Назначение отменено. Победа не засчитана ни одной стороне.
+malf-ai-round-takeover = перехват энергосети
+malf-ai-round-extraction = передача данных
+malf-ai-round-undecided = запусков не было
+malf-ai-round-borg-assisted = В момент победы ИИ ему добровольно помогал борг.
+malf-ai-round-stats = Захватов ЛКП: { $captures } · Сбросов подключения: { $repairs } · Сорвано попыток: { $aborts } · Потрачено CPU: { $cpu }
 malf-ai-ability-failed = Способность недоступна. Проверьте запас CPU, перезарядку, связь с выбранным ЛКП и наличие целей.
 malf-ai-ability-used = Секторная директива выполнена (-{ $cost } CPU).
 malf-ai-decoy-used = Ложная нагрузка — { $sector } (−{ $cost } CPU).
@@ -188,7 +211,7 @@ malf-ai-scout-report =
 malf-ai-sensor-alert = Предупреждение атмосферного датчика: обнаружена локальная аномалия.
 malf-ai-overload-blocked = Торговый автомат временно не отвечает из-за сбоя управления.
 malf-ai-examine = [color=orange]Обнаружено постороннее подключение.[/color]
-malf-ai-examine-finale = [color=red]Этот ЛКП — ключевой узел перехвата.[/color]
+malf-ai-examine-finale = [color=red]Этот ЛКП — ключевой узел несанкционированной операции.[/color]
 malf-ai-examine-details = Откройте панель обслуживания и щёлкните по ЛКП правой кнопкой мыши с мультитулом в руке. Выберите «Сбросить удалённое подключение», чтобы временно запретить повторное подключение. Если перерезать провод ИИ, пропадёт и штатный доступ ИИ.
 malf-ai-decoy-examine = ЛКП не регистрирует лишнюю нагрузку. Для проверки сигнала щёлкните по ЛКП правой кнопкой мыши с мультитулом в руке.
 malf-ai-spoof-examine = В журнале ЛКП нет записи об этом сбое. Для проверки сигнала щёлкните по ЛКП правой кнопкой мыши с мультитулом в руке.
@@ -241,3 +264,59 @@ malf-ai-borg-loss = Закрытый канал: потеряна связь с 
 malf-ai-borg-examine = У этого киборга заметно подозрительное удалённое подключение. Возьмите мультитул, щёлкните правой кнопкой мыши и выберите «Сбросить подозрительное подключение».
 malf-ai-borg-reset = Сбросить подозрительное подключение
 malf-ai-borg-restored = Диагностика завершена. Подозрительное удалённое подключение сброшено.
+
+malf-ai-route-ui-sector-fragment = Фрагмент · { $name }
+malf-ai-route-ui-sector-collecting = Сбор · { $name }
+malf-ai-route-ui-complete-extraction = Директива выполнена. Передача данных завершена.
+malf-ai-route-ui-network-transmitting = Передача активна · ЛКП { $count } / { $required } · Осталось { $seconds } с
+malf-ai-route-ui-network-extraction-ready = ЛКП { $count } / { $required } · Фрагменты { $fragments } / 3 · Готово к передаче ({ $seconds } с)
+malf-ai-route-ui-network-extraction = ЛКП { $count } / { $required } · Фрагменты { $fragments } / 3 · Удержание передачи { $seconds } с
+malf-ai-route-ui-selection-undecided = Выбрано ключевых ЛКП: { $count } · Нужно { $required }, максимум { $max }. Состав можно менять ниже до запуска финала. Для передачи все 3 ЛКП с фрагментами должны быть среди ключевых.
+malf-ai-route-ui-selection-extraction = Выбрано ключевых ЛКП: { $count } · Нужно { $required }, максимум { $max }. Включите все 3 ЛКП с фрагментами в ключевые до запуска передачи.
+malf-ai-route-ui-status-done-takeover = Путь зафиксирован: перехват энергосети · Выполнено.
+malf-ai-route-ui-status-done-extraction = Путь зафиксирован: передача данных · Выполнено.
+malf-ai-route-ui-status-locked-takeover = Путь зафиксирован: перехват энергосети (необратимо). Передача данных недоступна до конца раунда.
+malf-ai-route-ui-status-locked-extraction = Путь зафиксирован: передача данных (необратимо) · Фрагменты { $fragments } / 3.
+malf-ai-route-ui-status-locked-extraction-collecting = Путь зафиксирован: передача данных (необратимо) · Фрагменты { $fragments } / 3 · Идёт сбор (осталось { $seconds } с).
+malf-ai-route-ui-status-locked-extraction-active = Путь зафиксирован: передача данных (необратимо) · Удержание { $seconds } с.
+malf-ai-route-ui-status-undecided = Путь не зафиксирован · Фрагменты { $fragments } / 3 · Первый успешный запуск финала закрепит путь до конца раунда.
+malf-ai-route-ui-status-undecided-collecting = Путь не зафиксирован · Фрагменты { $fragments } / 3 · Идёт сбор (осталось { $seconds } с).
+malf-ai-route-ui-status-undecided-no-extract = Способ победы ещё не выбран. Первый запуск закрепит выбор до конца раунда.
+malf-ai-route-ui-takeover-discard = Перехватить сеть за { $seconds } с и сбросить данные
+malf-ai-route-ui-transmit-button = Запустить передачу данных ({ $seconds } с)
+malf-ai-route-ui-transmit-running = Передача выполняется · { $seconds } с
+malf-ai-route-ui-transmit-retry = Повтор передачи через { $seconds } с
+malf-ai-route-ui-transmit-done = Передача завершена
+malf-ai-route-ui-ready-undecided = Можно начать передачу на { $seconds } с. Первый запуск закрепит выбор. При перехвате все фрагменты будут потеряны.
+malf-ai-route-ui-ready-extraction = Все 3 источника фрагментов активны и выбраны ключевыми. Можно запускать передачу (удержание { $seconds } с).
+malf-ai-route-ui-reason-quota = Передача данных недоступна: требуется квота не меньше 3 ключевых ЛКП (сейчас { $required }).
+malf-ai-route-ui-reason-areas = Для сбора данных захватите ЛКП в трёх разных районах со штатными маяками. Проверьте обзор камер и доступ ИИ.
+malf-ai-route-ui-reason-areas-extraction = Чтобы продолжить сбор, восстановите связь, обзор камер и доступ ИИ в трёх разных районах со штатными маяками.
+malf-ai-route-ui-reason-retry = Перезарядка финала: подождите { $seconds } с перед повторным запуском.
+malf-ai-route-ui-reason-collecting = Завершите или отмените текущий сбор фрагмента (осталось { $seconds } с) перед запуском передачи.
+malf-ai-route-ui-reason-capturing = Завершите или отмените текущий захват ЛКП (осталось { $seconds } с) перед запуском передачи.
+malf-ai-route-ui-reason-fragments-undecided = Для передачи нужно 3 / 3 фрагмента (готово { $count } / 3, по { $duration } с из разных штатных районов ниже). Первый успешный запуск финала закрепит путь; перехват сбросит фрагменты.
+malf-ai-route-ui-reason-fragments-extraction = Соберите недостающие фрагменты ниже: готово { $count } / 3 (по { $duration } с из разных штатных районов).
+malf-ai-route-ui-reason-keys = Выберите минимум { $required } ключевых ЛКП (выбрано { $count } / { $required }) для запуска передачи.
+malf-ai-route-ui-reason-fragment-keys = Все 3 ЛКП с фрагментами должны быть включены в ключевые ниже (включено { $count } / 3).
+malf-ai-route-ui-reason-unavailable = Передача недоступна: убедитесь, что 3 активных источника фрагментов в разных штатных районах выбраны ключевыми и квота выполнена.
+malf-ai-route-ui-collecting-status = Идёт сбор фрагмента данных с { $sector } (осталось { $seconds } с). При необходимости отмените ниже.
+malf-ai-route-ui-collecting-status-unknown = Идёт сбор фрагмента данных (осталось { $seconds } с). Во время сбора захват ЛКП недоступен.
+malf-ai-route-ui-collect-button = Собрать фрагмент ({ $seconds } с · { $count } / 3)
+malf-ai-route-ui-collect-cancel = Отменить сбор фрагмента · { $seconds } с
+malf-ai-route-ui-collect-cancel-other = Отменить текущий сбор · { $seconds } с
+malf-ai-route-ui-collect-running = Идёт сбор фрагмента · { $seconds } с
+malf-ai-route-ui-collect-done = Фрагмент с этого ЛКП собран
+malf-ai-route-ui-collect-full = Собраны все 3 фрагмента
+malf-ai-route-ui-collect-hint-active-this = Идёт сбор фрагмента с этого ЛКП (осталось { $seconds } с, готово { $count } / 3). Нажмите снова для отмены. Сохраняйте обзор камеры и связь.
+malf-ai-route-ui-collect-hint-active-other = Идёт сбор фрагмента с { $sector } (осталось { $seconds } с, готово { $count } / 3). Отмените его перед новым сбором.
+malf-ai-route-ui-collect-hint-running = Идёт сбор фрагмента (осталось { $seconds } с, готово { $count } / 3).
+malf-ai-route-ui-collect-reason-no-sector = Сначала захватите ЛКП в штатном районе, чтобы собрать фрагмент данных.
+malf-ai-route-ui-collect-hint-collected-key = Фрагмент собран. Этот ЛКП выбран ключевым. При потере связи фрагмент исчезнет.
+malf-ai-route-ui-collect-hint-collected-not-key = Фрагмент собран. Чтобы начать передачу, добавьте этот ЛКП в число ключевых.
+malf-ai-route-ui-collect-hint-full = Все 3 фрагмента собраны. Убедитесь, что все 3 исходных ЛКП выбраны ключевыми, и запустите передачу выше.
+malf-ai-route-ui-collect-reason-capturing = Нельзя собирать фрагмент во время захвата ЛКП (осталось { $seconds } с).
+malf-ai-route-ui-collect-reason-no-beacon = Недоступно для этого ЛКП: у сектора нет штатного маяка района.
+malf-ai-route-ui-collect-reason-duplicate-area = Недоступно для этого ЛКП: фрагмент из района «{ $area }» уже собран. Выберите другой штатный район.
+malf-ai-route-ui-collect-reason-sector-unavailable = Недоступно для этого ЛКП: нужны обзор камеры, доступ ИИ, питание и ещё не использованный штатный район.
+malf-ai-route-ui-collect-hint-ready = Сбор займёт { $duration } с. Собрано { $count } из 3. Сохраняйте обзор камеры, доступ ИИ и связь. Во время сбора нельзя захватывать ЛКП.

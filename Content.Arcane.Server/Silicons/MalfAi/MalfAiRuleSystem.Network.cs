@@ -51,6 +51,9 @@ public sealed partial class MalfAiRuleSystem
         return count;
     }
 
+    private bool IsLiveLink(MalfAiRuleComponent rule, EntityUid uid) =>
+        rule.Links.ContainsKey(uid) && HasComp<MalfAiLinkedComponent>(uid) && Online(rule, uid);
+
     private bool Online(MalfAiRuleComponent rule, EntityUid target)
     {
         if (IsRemoving(target) || Paused(target) ||
@@ -108,7 +111,7 @@ public sealed partial class MalfAiRuleSystem
             return;
         }
 
-        if (rule.Target != null || rule.Links.ContainsKey(args.Target) ||
+        if (rule.Target != null || rule.Collecting != null || rule.Links.ContainsKey(args.Target) ||
             !Online(rule, args.Target) || !CameraSees(args.Target))
         {
             _popup.PopupCursor(Loc.GetString("malf-ai-denied"), ent.Owner);
@@ -178,7 +181,7 @@ public sealed partial class MalfAiRuleSystem
     internal void SelectFinaleLink(MalfAiRuleComponent rule, MalfAiSelectMessage msg)
     {
         if (rule.Finalizing || !TryGetEntity(msg.Apc, out var resolved) || resolved is not { } uid ||
-            !rule.Links.ContainsKey(uid) || !HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
+            !IsLiveLink(rule, uid))
             return;
 
         if (msg.Selected
@@ -187,31 +190,56 @@ public sealed partial class MalfAiRuleSystem
             rule.Window?.StateDirty();
     }
 
-    internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain)
+    private bool CanStartFinale(MalfAiRuleComponent rule, MalfAiRoute route)
     {
-        if (!TryActive(brain, out var current, out var role) || current != rule ||
-            role.Specialization == MalfAiSpecialization.None ||
-            rule.Finalizing || role.Completed || Timing.CurTime < rule.FinaleReady ||
+        if (rule.Route != MalfAiRoute.Undecided && rule.Route != route ||
+            rule.Outcome != MalfAiOutcome.Pending || rule.Finalizing || Timing.CurTime < rule.FinaleReady ||
             rule.FinaleLinks.Count < rule.Required || rule.FinaleLinks.Count > rule.FinaleLimit)
-            return;
+            return false;
 
-        var areas = new List<string>(2);
         foreach (var uid in rule.FinaleLinks)
         {
-            if (!rule.Links.ContainsKey(uid) || !HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
-                return;
-
-            if (areas.Count < 2 && StockArea(uid) is { } area && !areas.Contains(area))
-                areas.Add(area);
+            if (!IsLiveLink(rule, uid))
+                return false;
         }
 
+        return true;
+    }
+
+    internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain, MalfAiRoute route)
+    {
+        if (!TryActive(brain, out var current, out var role) || current != rule ||
+            role.Specialization == MalfAiSpecialization.None || role.Completed || !CanStartFinale(rule, route))
+            return;
+
+        var areas = new List<string>(MalfAiRuleComponent.RequiredFragments);
+        var transmit = route == MalfAiRoute.Extraction;
+        if (transmit)
+        {
+            if (!HasTransmissionSources(rule, areas))
+                return;
+        }
+        else
+        {
+            foreach (var uid in rule.FinaleLinks)
+            {
+                if (areas.Count < 2 && StockArea(uid) is { } area && !areas.Contains(area))
+                    areas.Add(area);
+            }
+
+            StopCollection(rule);
+            rule.Fragments.Clear();
+        }
+
+        rule.Route = route;
         if (rule.Mask is { } mask && rule.FinaleLinks.Contains(mask.Apc))
             EndMask(rule);
         rule.Finalizing = true;
         rule.Held = 0;
         rule.FinaleStage = 0;
         rule.Window?.StateDirty();
-        var announcement = Loc.GetString("malf-ai-finale-start", ("seconds", rule.HoldDuration),
+        var announcement = Loc.GetString(transmit ? "malf-ai-transmission-start" : "malf-ai-finale-start",
+            ("seconds", rule.FinaleDuration),
             ("needed", rule.FinaleLinks.Count - rule.Required + 1));
         if (areas.Count > 0)
             announcement += " " + Loc.GetString("malf-ai-finale-areas", ("areas", string.Join(", ", areas)));
@@ -224,14 +252,18 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.Finalizing = false;
+        rule.SourceCheckDelay = 0;
         rule.FinaleStage = 0;
         rule.FinaleReady = Timing.CurTime + rule.FinaleRetry;
         rule.Held = 0;
         rule.Window?.StateDirty();
-        if (!cleanup && GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
+        if (!cleanup && rule.Outcome == MalfAiOutcome.Pending && GameTicker.RunLevel == GameRunLevel.InRound &&
+            !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
         {
             rule.Aborts++;
-            _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-abort"));
+            _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString(rule.Route == MalfAiRoute.Extraction
+                ? "malf-ai-transmission-abort"
+                : "malf-ai-finale-abort"));
         }
     }
 
@@ -249,7 +281,8 @@ public sealed partial class MalfAiRuleSystem
                 continue;
             }
 
-            if (rule.Mask?.Apc == uid || earners++ >= rule.IncomeLimit || role.Cpu >= rule.CpuCapacity)
+            if (rule.Mask?.Apc == uid || rule.Collecting == uid ||
+                earners++ >= rule.IncomeLimit || role.Cpu >= rule.CpuCapacity)
             {
                 rule.Links[uid] = 0;
                 continue;
@@ -267,31 +300,14 @@ public sealed partial class MalfAiRuleSystem
         }
 
         if (rule.Finalizing)
-        {
-            var previous = (int) rule.Held;
-            rule.Held += dt;
-            if (rule.Held >= rule.HoldDuration)
-            {
-                role.Completed = true;
-                rule.Finalizing = false;
-                rule.FinaleStage = 0;
-                rule.FinaleLinks.Clear();
-                _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-finale-success"));
-                _popup.PopupCursor(Loc.GetString("malf-ai-complete"), brain);
-            }
-            else
-            {
-                TickFinaleHints(rule);
-            }
-
-            if (role.Completed || previous != (int) rule.Held)
-                rule.Window?.StateDirty();
-        }
+            TickFinale(rule, role, brain, dt);
+        else
+            TickExtraction(rule, brain, dt);
 
         if (rule.Target is not { } target)
             return;
 
-        // Only the single pending capture runs a full camera LOS query.
+        // Capture and collection share a single vision check interval.
         rule.VisionDelay -= dt;
         var checkVision = rule.VisionDelay <= 0 || rule.Remaining <= dt;
         // IsAllowed writes a reader log. Only check it on the two access attempts.
@@ -303,7 +319,7 @@ public sealed partial class MalfAiRuleSystem
         }
 
         if (checkVision)
-            rule.VisionDelay = 0.25f;
+            rule.VisionDelay = VisionCheckInterval;
 
         var old = MathF.Ceiling(rule.Remaining);
         rule.Remaining -= dt;
@@ -334,6 +350,9 @@ public sealed partial class MalfAiRuleSystem
         if (!rule.Links.Remove(uid))
             return;
 
+        if (rule.Collecting == uid)
+            StopCollection(rule);
+        rule.Fragments.Remove(uid);
         rule.Sectors.Remove(uid, out var sector);
         OnBorgLinkLost(rule, uid, sector);
         ClearEffects(rule, uid);

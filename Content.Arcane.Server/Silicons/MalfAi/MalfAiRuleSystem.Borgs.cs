@@ -65,7 +65,7 @@ public sealed partial class MalfAiRuleSystem
             role.Specialization == MalfAiSpecialization.None)
             return;
 
-        if (TryGetEntity(apc, out var resolved) && resolved is { } source && BorgSourceOnline(rule, source))
+        if (TryGetEntity(apc, out var resolved) && resolved is { } source && IsLiveLink(rule, source))
         {
             var players = EntityQueryEnumerator<BorgChassisComponent, ActorComponent>();
             while (players.MoveNext(out var uid, out _, out _))
@@ -85,9 +85,6 @@ public sealed partial class MalfAiRuleSystem
 
         _popup.PopupCursor(Loc.GetString("malf-ai-borg-unavailable"), owner);
     }
-
-    private bool BorgSourceOnline(MalfAiRuleComponent rule, EntityUid source) =>
-        rule.Links.ContainsKey(source) && HasComp<MalfAiLinkedComponent>(source) && Online(rule, source);
 
     private bool InBorgRange(EntityUid source, EntityUid borg)
     {
@@ -162,7 +159,7 @@ public sealed partial class MalfAiRuleSystem
     private bool BorgStillValid(MalfAiRuleComponent rule, MalfAiBorgConnection link, bool losingSource = false) =>
         !link.Window.IsShutDown && link.Window.Player == link.Identity.Player &&
         HasComp<MalfAiBorgLinkComponent>(link.Identity.Body) == link.Linked &&
-        (losingSource || BorgSourceOnline(rule, link.Apc)) &&
+        (losingSource || IsLiveLink(rule, link.Apc)) &&
         TryBorgIdentity(rule, link.Identity.Body, out var current) && current == link.Identity &&
         current.Player == link.Identity.Player &&
         (link.Linked || Timing.CurTime < link.Deadline && InBorgRange(link.Apc, current.Body));

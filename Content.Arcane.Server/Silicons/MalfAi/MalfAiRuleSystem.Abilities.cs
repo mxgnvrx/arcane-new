@@ -98,11 +98,7 @@ public sealed partial class MalfAiRuleSystem
         state.OverloadDuration = rule.OverloadDuration.TotalSeconds;
         state.CameraLimit = rule.CameraLimit;
         state.CameraRadius = rule.CameraRadius;
-        foreach (var (uid, sector) in rule.Sectors)
-        {
-            if (!IsRemoving(uid))
-                state.Sectors.Add(sector with { Selected = rule.FinaleLinks.Contains(uid), Masked = rule.Mask?.Apc == uid });
-        }
+        FillExtractionState(rule, state);
     }
 
     internal void TryUseAbility(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity apc)
@@ -200,7 +196,9 @@ public sealed partial class MalfAiRuleSystem
         (spoof || TryComp<PowerMonitoringDeviceComponent>(uid, out var device) && device.Group == PowerMonitoringConsoleGroup.APC) &&
         Online(rule, uid);
 
-    private string? StockArea(EntityUid apc)
+    private string? StockArea(EntityUid apc) => GetStockArea(apc)?.Name;
+
+    private (string Id, string Name)? GetStockArea(EntityUid apc)
     {
         // The nearest beacon can be on a passing shuttle or have a player-supplied label.
         if (!_nav.TryGetNearestBeacon(apc, out var beacon, out _) || IsRemoving(beacon.Value.Owner) ||
@@ -209,7 +207,7 @@ public sealed partial class MalfAiRuleSystem
             !Loc.TryGetString(label, out var area) || string.IsNullOrWhiteSpace(area) || area != beacon.Value.Comp.Text)
             return null;
 
-        return area;
+        return (label.Id, area);
     }
 
     private bool TryChooseLure(MalfAiRuleComponent rule, EntityUid source, bool spoof, out EntityUid target, out string area)

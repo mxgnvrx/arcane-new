@@ -14,7 +14,9 @@ public sealed class MalfAiEui : BaseEui
         _window.Specialize += Specialize;
         _window.Purchase += Purchase;
         _window.StartFinale += StartFinale;
+        _window.StartTransmission += StartTransmission;
         _window.SelectLink += SelectLink;
+        _window.CollectFragment += CollectFragment;
         _window.UseAbility += UseAbility;
         _window.InviteBorg += InviteBorg;
         _window.CancelBorg += CancelBorg;
@@ -29,7 +31,11 @@ public sealed class MalfAiEui : BaseEui
 
     private void StartFinale() => SendMessage(new MalfAiStartMessage());
 
+    private void StartTransmission() => SendMessage(new MalfAiTransmitMessage());
+
     private void SelectLink(NetEntity apc, bool selected) => SendMessage(new MalfAiSelectMessage(apc, selected));
+
+    private void CollectFragment(NetEntity apc) => SendMessage(new MalfAiCollectMessage(apc));
 
     private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
 
@@ -49,7 +55,9 @@ public sealed class MalfAiEui : BaseEui
         _window.Specialize -= Specialize;
         _window.Purchase -= Purchase;
         _window.StartFinale -= StartFinale;
+        _window.StartTransmission -= StartTransmission;
         _window.SelectLink -= SelectLink;
+        _window.CollectFragment -= CollectFragment;
         _window.UseAbility -= UseAbility;
         _window.InviteBorg -= InviteBorg;
         _window.CancelBorg -= CancelBorg;

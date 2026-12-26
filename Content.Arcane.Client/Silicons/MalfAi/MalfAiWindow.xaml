@@ -40,8 +40,11 @@
             </PanelContainer>
             <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" Visible="False">
                 <Label Name="Network" StyleClasses="LabelHeading"/>
+                <RichTextLabel Name="RouteStatus" MaxWidth="460" Modulate="#9befff"/>
                 <RichTextLabel Name="SelectionHint" MaxWidth="460"/>
                 <Button Name="StartFinaleButton" Disabled="True"/>
+                <Button Name="StartTransmissionButton" Disabled="True"/>
+                <RichTextLabel Name="RouteHint" MaxWidth="460"/>
                 <RichTextLabel Name="Capture" MaxWidth="460"/>
                 <RichTextLabel Name="Balance" MaxWidth="460" Modulate="#9befff"/>
                 <Control MinHeight="4"/>
@@ -57,6 +60,8 @@
                 <Label Name="SectorLabel"/>
                 <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
                 <Button Name="ToggleLink" Disabled="True"/>
+                <Button Name="CollectFragmentButton" Disabled="True"/>
+                <RichTextLabel Name="CollectHint" MaxWidth="460"/>
                 <Button Name="Lights" Disabled="True"/>
                 <RichTextLabel Name="LightsHint" MaxWidth="460"/>
                 <Button Name="Lockdown" Disabled="True"/>

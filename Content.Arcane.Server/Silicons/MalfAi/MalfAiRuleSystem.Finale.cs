@@ -6,14 +6,76 @@ namespace Content.Arcane.Server.Silicons.MalfAi;
 
 public sealed partial class MalfAiRuleSystem
 {
-    private void TickFinaleHints(MalfAiRuleComponent rule)
+    [SubscribeLocalEvent]
+    private void OnRunLevelChanged(GameRunLevelChangedEvent args)
     {
-        if (!rule.Finalizing || rule.HoldDuration <= 0f || rule.Held >= rule.HoldDuration)
+        // EndRound builds the scoreboard synchronously, before the next ActiveTick.
+        if (args.Old != GameRunLevel.InRound || args.New != GameRunLevel.PostRound)
             return;
 
-        var stage = rule.Held >= rule.HoldDuration * 2f / 3f
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out _, out var rule, out _, out _))
+        {
+            TryResolveOutcome(rule, MalfAiOutcome.Defended);
+            Release(rule, cleanup: true);
+        }
+    }
+
+    private static bool TryResolveOutcome(MalfAiRuleComponent rule, MalfAiOutcome outcome)
+    {
+        if (rule.Mind == null || rule.Outcome != MalfAiOutcome.Pending)
+            return false;
+
+        rule.Outcome = outcome;
+        return true;
+    }
+
+    private void TickFinale(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid brain, float dt)
+    {
+        // TickNetwork has already removed dead links. Only the locked set can sustain this attempt.
+        if (rule.FinaleLinks.Count < rule.Required)
+        {
+            AbortFinale(rule);
+            return;
+        }
+
+        var previous = (int) rule.Held;
+        rule.Held += dt;
+        if (rule.Held < rule.FinaleDuration)
+        {
+            TickFinaleHints(rule);
+            if (previous != (int) rule.Held)
+                rule.Window?.StateDirty();
+            return;
+        }
+
+        if (GameTicker.RunLevel != GameRunLevel.InRound || EntityManager.ShuttingDown ||
+            IsRemoving(rule.Station) || !TryResolveOutcome(rule, MalfAiOutcome.Won))
+            return;
+
+        // Completing the objective invalidates the controller check and closes the voluntary link.
+        rule.BorgAssisted = rule.Borg is { Linked: true } link &&
+            BorgControllerValid(rule, link) && BorgStillValid(rule, link);
+        role.Completed = true;
+        rule.Finalizing = false;
+        rule.FinaleStage = 0;
+        rule.FinaleLinks.Clear();
+        rule.Fragments.Clear();
+        EndBorg(rule, notify: false);
+        rule.Window?.StateDirty();
+
+        var transmitted = rule.Route == MalfAiRoute.Extraction;
+        _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString(transmitted
+            ? "malf-ai-transmission-success"
+            : "malf-ai-finale-success"));
+        _popup.PopupCursor(Loc.GetString(transmitted ? "malf-ai-transmission-complete" : "malf-ai-complete"), brain);
+    }
+
+    private void TickFinaleHints(MalfAiRuleComponent rule)
+    {
+        var stage = rule.Held >= rule.FinaleDuration * 2f / 3f
             ? 2
-            : rule.Held >= rule.HoldDuration / 3f
+            : rule.Held >= rule.FinaleDuration / 3f
                 ? 1
                 : 0;
         if (stage <= rule.FinaleStage)
@@ -26,7 +88,7 @@ public sealed partial class MalfAiRuleSystem
         var activeKeys = 0;
         foreach (var uid in rule.FinaleLinks)
         {
-            if (rule.Links.ContainsKey(uid) && !IsRemoving(uid) && HasComp<MalfAiLinkedComponent>(uid) && Online(rule, uid))
+            if (IsLiveLink(rule, uid))
                 activeKeys++;
         }
 
@@ -34,8 +96,10 @@ public sealed partial class MalfAiRuleSystem
         if (needed <= 0)
             return;
 
-        var seconds = Math.Max(1, (int) MathF.Ceiling(rule.HoldDuration - rule.Held));
-        var message = Loc.GetString("malf-ai-finale-update", ("needed", needed), ("seconds", seconds));
+        var seconds = Math.Max(1, (int) MathF.Ceiling(rule.FinaleDuration - rule.Held));
+        var message = Loc.GetString(rule.Route == MalfAiRoute.Extraction
+            ? "malf-ai-transmission-update"
+            : "malf-ai-finale-update", ("needed", needed), ("seconds", seconds));
         if (stage >= 2 && TryPickFinaleArea(rule, out var area))
             message += " " + Loc.GetString("malf-ai-finale-area", ("area", area));
 
@@ -49,7 +113,7 @@ public sealed partial class MalfAiRuleSystem
         var count = 0;
         foreach (var uid in rule.FinaleLinks)
         {
-            if (!rule.Links.ContainsKey(uid) || IsRemoving(uid) || !HasComp<MalfAiLinkedComponent>(uid) || !Online(rule, uid))
+            if (!IsLiveLink(rule, uid))
                 continue;
 
             if (StockArea(uid) is not { } candidate || !seen.Add(candidate))
@@ -64,9 +128,25 @@ public sealed partial class MalfAiRuleSystem
 
     protected override void AppendRoundEndText(Entity<MalfAiRuleComponent> rule, ref RoundEndTextAppendEvent args)
     {
-        if (rule.Comp.Mind == null || !rule.Comp.Role.IsValid() || TerminatingOrDeleted(rule.Comp.Role))
+        // Ended rules can outlive their mind role. Never report a failed assignment.
+        if (rule.Comp.Outcome == MalfAiOutcome.Pending)
             return;
 
+        var result = rule.Comp.Outcome switch
+        {
+            MalfAiOutcome.Won => Loc.GetString("malf-ai-round-won"),
+            MalfAiOutcome.Defended => Loc.GetString("malf-ai-round-defended"),
+            _ => Loc.GetString("malf-ai-round-cancelled"),
+        };
+        var route = rule.Comp.Route switch
+        {
+            MalfAiRoute.Takeover => Loc.GetString("malf-ai-round-takeover"),
+            MalfAiRoute.Extraction => Loc.GetString("malf-ai-round-extraction"),
+            _ => Loc.GetString("malf-ai-round-undecided"),
+        };
+        args.AddLine(Loc.GetString("malf-ai-round-result", ("result", result), ("route", route)));
+        if (rule.Comp.BorgAssisted)
+            args.AddLine(Loc.GetString("malf-ai-round-borg-assisted"));
         args.AddLine(Loc.GetString("malf-ai-round-stats",
             ("captures", rule.Comp.Captures),
             ("repairs", rule.Comp.Repairs),

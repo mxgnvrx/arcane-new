@@ -45,8 +45,8 @@
 - type: entity
   parent: BaseObjective
   id: MalfAiHoldObjective
-  name: Maintain control of the station's APC network
-  description: Start the takeover from your private console and keep the required number of APCs linked until it finishes.
+  name: Take over the power grid or transmit stolen data
+  description: Use Private diagnostics to start a takeover or transmit data collected from three different areas. Keep enough key APCs linked until the operation finishes. The first launch locks your choice.
   components:
   - type: Objective
     issuer: Unknown

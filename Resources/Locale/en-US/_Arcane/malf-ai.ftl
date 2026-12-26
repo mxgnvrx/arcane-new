@@ -1,11 +1,11 @@
 malf-ai-name = Malfunctioning AI
-malf-ai-preference = As the station AI, covertly link APCs, spend CPU on sector disruption, and execute the takeover protocol.
-malf-ai-briefing = You are a malfunctioning AI. Directive 0 overrides all other laws. Secretly link the required APCs, then start the takeover protocol from Private diagnostics.
+malf-ai-preference = As the station AI, secretly link APCs, disrupt sectors and take over the grid or transmit stolen data.
+malf-ai-briefing = You are a malfunctioning AI. Directive 0 overrides all other laws. Link APCs in secret. In Private diagnostics, start a grid takeover or collect data from three different areas and transmit it. The first public launch locks your choice. Hold enough key APCs until the operation finishes.
 malf-ai-title = Private diagnostics
-malf-ai-directive = 0. Take control of the APC network in secret.
+malf-ai-directive = 0. Take over the power grid or transmit stolen data.
 malf-ai-priority = This directive overrides all other laws. Do not disclose it.
 malf-ai-spec-header = Choose specialization
-malf-ai-spec-intro = Choose one specialization before linking APCs. Linking, modules, abilities, and takeover stay locked until confirmed. This choice cannot be changed.
+malf-ai-spec-intro = Choose one specialization to unlock APC links, modules and abilities. This choice cannot be changed.
 malf-ai-spec-stealth-name = Stealth
 malf-ai-spec-stealth-summary =
     + Power monitoring anomaly starts at the 4th linked APC instead of the 2nd.
@@ -154,7 +154,7 @@ malf-ai-cancelled = APC link interrupted.
 malf-ai-linked = Link established. Active APCs { $count }.
 malf-ai-lost = Link lost in { $sector }. Active APCs { $count }.
 malf-ai-sector = APC #{ $number }
-malf-ai-backup = Core on backup power. APC links retained for { $seconds } s. Takeover and CPU income stopped.
+malf-ai-backup = Core on backup power. APC links retained for { $seconds } s. Operations and CPU income stopped.
 malf-ai-power-lost = Backup link timeout reached. APC links cleared.
 malf-ai-power-restored = External core power restored. APC links retained.
 malf-ai-finale-start =
@@ -169,9 +169,32 @@ malf-ai-finale-update =
        *[other] Disconnect { $needed } key APCs to abort.
     }
 malf-ai-finale-area = Affected area: { $area }.
-malf-ai-finale-abort = Unauthorized grid firmware takeover interrupted. Station power control stabilized.
+malf-ai-finale-abort = Grid takeover interrupted. Watch for another attempt.
 malf-ai-finale-success = Warning: station power grid firmware override completed.
-malf-ai-round-stats = APC links: { $captures } · Connections cleared: { $repairs } · Takeovers aborted: { $aborts } · CPU spent: { $cpu }
+malf-ai-fragment-collected = Data fragments collected: { $count }/3.
+malf-ai-fragment-interrupted = Collection interrupted. Check the APC, its area beacon, camera coverage and your access.
+malf-ai-transmission-start =
+    Unauthorized outbound data transmission detected. Estimated completion in { $seconds } s. { $needed ->
+        [one] Disconnect { $needed } key APC to stop it.
+       *[other] Disconnect { $needed } key APCs to stop it.
+    }
+malf-ai-transmission-update =
+    Data transmission in progress. Estimated completion in { $seconds } s. { $needed ->
+        [one] Disconnect { $needed } key APC to stop it.
+       *[other] Disconnect { $needed } key APCs to stop it.
+    }
+malf-ai-transmission-abort = Outbound data transmission interrupted. Watch for another attempt.
+malf-ai-transmission-success = Warning: unauthorized data transmission completed. Station data has been sent off-site.
+malf-ai-transmission-complete = Directive fulfilled. Data transmitted.
+malf-ai-round-result = Malfunctioning AI — { $result } · Operation: { $route }
+malf-ai-round-won = The AI completed its directive.
+malf-ai-round-defended = The crew defended the station until the end of the shift.
+malf-ai-round-cancelled = The assignment was cancelled. Neither side scores.
+malf-ai-round-takeover = grid takeover
+malf-ai-round-extraction = data transmission
+malf-ai-round-undecided = none launched
+malf-ai-round-borg-assisted = A borg was voluntarily assisting the AI when it succeeded.
+malf-ai-round-stats = APC links: { $captures } · Connections cleared: { $repairs } · Attempts interrupted: { $aborts } · CPU spent: { $cpu }
 malf-ai-ability-failed = Ability unavailable. Check CPU, cooldown, the selected link and available targets.
 malf-ai-ability-used = Sector directive executed (-{ $cost } CPU).
 malf-ai-decoy-used = False load on { $sector } (-{ $cost } CPU).
@@ -184,7 +207,7 @@ malf-ai-scout-report =
 malf-ai-sensor-alert = Atmospheric sensor warning: local anomaly detected.
 malf-ai-overload-blocked = The vending machine is temporarily unresponsive due to a control fault.
 malf-ai-examine = [color=orange]An unexpected remote connection is active.[/color]
-malf-ai-examine-finale = [color=red]This APC is a key takeover node.[/color]
+malf-ai-examine-finale = [color=red]This APC is a key node in an unauthorized operation.[/color]
 malf-ai-examine-details = Open the maintenance panel, hold a multitool and right-click the APC. Choose “Clear remote connection” to prevent immediate reconnection. Cutting the AI wire also disables normal AI access.
 malf-ai-decoy-examine = The APC does not register the extra load. Hold a multitool and right-click the APC to check the signal.
 malf-ai-spoof-examine = The reported fault is missing from the log. Hold a multitool and right-click the APC to check the signal.
@@ -237,3 +260,59 @@ malf-ai-borg-loss = Private relay: APC link lost in { $sector }.
 malf-ai-borg-examine = A suspicious remote connection is active on this chassis. Hold a multitool and right-click to choose “Reset suspicious link”.
 malf-ai-borg-reset = Reset suspicious link
 malf-ai-borg-restored = Diagnostics complete. Suspicious remote connection cleared.
+
+malf-ai-route-ui-sector-fragment = Fragment · { $name }
+malf-ai-route-ui-sector-collecting = Collecting · { $name }
+malf-ai-route-ui-complete-extraction = Directive fulfilled. Data transmission completed.
+malf-ai-route-ui-network-transmitting = Transmission active · APCs { $count } / { $required } · { $seconds } s left
+malf-ai-route-ui-network-extraction-ready = Linked APCs { $count } / { $required } · Fragments { $fragments } / 3 · Ready to transmit ({ $seconds } s)
+malf-ai-route-ui-network-extraction = Linked APCs { $count } / { $required } · Fragments { $fragments } / 3 · Transmission requires { $seconds } s
+malf-ai-route-ui-selection-undecided = Key APCs selected: { $count } · Need { $required }, max { $max }. Change selection below; it locks on finale start. Transmission requires all 3 fragment APCs to be selected as keys.
+malf-ai-route-ui-selection-extraction = Key APCs selected: { $count } · Need { $required }, max { $max }. Include all 3 fragment source APCs before starting transmission.
+malf-ai-route-ui-status-done-takeover = Route locked: Power grid takeover · Completed.
+malf-ai-route-ui-status-done-extraction = Route locked: Data transmission · Completed.
+malf-ai-route-ui-status-locked-takeover = Route locked: Power grid takeover (irreversible). Data transmission is unavailable for the rest of the round.
+malf-ai-route-ui-status-locked-extraction = Route locked: Data transmission (irreversible) · Fragments { $fragments } / 3.
+malf-ai-route-ui-status-locked-extraction-collecting = Route locked: Data transmission (irreversible) · Fragments { $fragments } / 3 · Collecting ({ $seconds } s left).
+malf-ai-route-ui-status-locked-extraction-active = Route locked: Data transmission (irreversible) · Hold { $seconds } s.
+malf-ai-route-ui-status-undecided = Route not locked · Fragments { $fragments } / 3 · First successful finale start locks the route for the round.
+malf-ai-route-ui-status-undecided-collecting = Route not locked · Fragments { $fragments } / 3 · Collecting ({ $seconds } s left).
+malf-ai-route-ui-status-undecided-no-extract = No route selected. The first launch locks your choice for the round.
+malf-ai-route-ui-takeover-discard = Take over ({ $seconds } s) and discard data
+malf-ai-route-ui-transmit-button = Start data transmission ({ $seconds } s)
+malf-ai-route-ui-transmit-running = Transmission in progress · { $seconds } s
+malf-ai-route-ui-transmit-retry = Transmission cooldown · { $seconds } s
+malf-ai-route-ui-transmit-done = Transmission complete
+malf-ai-route-ui-ready-undecided = Ready to transmit ({ $seconds } s). Launching either route locks your choice. A takeover discards all fragments.
+malf-ai-route-ui-ready-extraction = All 3 fragment sources are active and selected as keys. Ready to start transmission ({ $seconds } s hold).
+malf-ai-route-ui-reason-quota = Data transmission unavailable: requires a quota of at least 3 key APCs (current quota: { $required }).
+malf-ai-route-ui-reason-areas = To collect data, link APCs in three different areas with standard beacons. Check camera coverage and AI access.
+malf-ai-route-ui-reason-areas-extraction = To resume collection, restore links, camera coverage and AI access in three different areas with standard beacons.
+malf-ai-route-ui-reason-retry = Finale cooldown active: wait { $seconds } s before starting again.
+malf-ai-route-ui-reason-collecting = Finish or cancel the active fragment collection ({ $seconds } s left) before starting transmission.
+malf-ai-route-ui-reason-capturing = Finish or cancel the active APC link ({ $seconds } s left) before starting transmission.
+malf-ai-route-ui-reason-fragments-undecided = Transmission needs 3 / 3 fragments ({ $count } / 3 ready, { $duration } s each from distinct stock areas below). First successful finale start locks the route; takeover discards fragments.
+malf-ai-route-ui-reason-fragments-extraction = Collect replacement fragments below: { $count } / 3 ready ({ $duration } s each from distinct stock areas).
+malf-ai-route-ui-reason-keys = Select at least { $required } key APCs ({ $count } / { $required } selected) to start transmission.
+malf-ai-route-ui-reason-fragment-keys = All 3 fragment source APCs must be selected as key APCs below ({ $count } / 3 included).
+malf-ai-route-ui-reason-unavailable = Transmission unavailable: ensure 3 active fragment sources in distinct stock areas are selected as key APCs and the quota is met.
+malf-ai-route-ui-collecting-status = Collecting data fragment from { $sector } ({ $seconds } s left). Cancel below if needed.
+malf-ai-route-ui-collecting-status-unknown = Collecting data fragment ({ $seconds } s left). APC linking is unavailable during collection.
+malf-ai-route-ui-collect-button = Collect data fragment ({ $seconds } s · { $count } / 3)
+malf-ai-route-ui-collect-cancel = Cancel fragment collection · { $seconds } s
+malf-ai-route-ui-collect-cancel-other = Cancel active collection · { $seconds } s
+malf-ai-route-ui-collect-running = Collecting fragment · { $seconds } s
+malf-ai-route-ui-collect-done = Fragment collected from this APC
+malf-ai-route-ui-collect-full = All 3 fragments collected
+malf-ai-route-ui-collect-hint-active-this = Collecting fragment from this APC ({ $seconds } s left, { $count } / 3 ready). Click again to cancel. Maintain camera contact and link.
+malf-ai-route-ui-collect-hint-active-other = Collecting fragment from { $sector } ({ $seconds } s left, { $count } / 3 ready). Cancel it before starting another.
+malf-ai-route-ui-collect-hint-running = Fragment collection in progress ({ $seconds } s left, { $count } / 3 ready).
+malf-ai-route-ui-collect-reason-no-sector = Link an APC in a stock beacon area first to collect a data fragment.
+malf-ai-route-ui-collect-hint-collected-key = Fragment collected. This APC is selected as a key. Losing the link discards its fragment.
+malf-ai-route-ui-collect-hint-collected-not-key = Fragment collected. Select this APC as a key before transmission.
+malf-ai-route-ui-collect-hint-full = All 3 fragments collected. Ensure all 3 source APCs are selected as keys, then start transmission above.
+malf-ai-route-ui-collect-reason-capturing = Cannot collect while linking an APC ({ $seconds } s left).
+malf-ai-route-ui-collect-reason-no-beacon = Unavailable for this APC: no stock area beacon detected for this sector.
+malf-ai-route-ui-collect-reason-duplicate-area = Unavailable for this APC: a fragment has already been collected from { $area }. Choose a different stock area.
+malf-ai-route-ui-collect-reason-sector-unavailable = Unavailable for this APC: requires camera contact, AI access, power, and an unused stock area.
+malf-ai-route-ui-collect-hint-ready = Collect in { $duration } s ({ $count } / 3 ready). Maintain camera coverage, AI access and the link. You cannot capture another APC during collection.

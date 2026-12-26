@@ -3,9 +3,19 @@ using Content.Shared.Light.Components;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
+public enum MalfAiOutcome : byte
+{
+    Pending,
+    Won,
+    Defended,
+    Cancelled,
+}
+
 [RegisterComponent]
 public sealed partial class MalfAiRuleComponent : Component
 {
+    public const int RequiredFragments = 3;
+
     [DataField] public EntProtoId ShopAction = "ActionMalfAiShop";
     [DataField] public EntProtoId CaptureAction = "ActionMalfAiCapture";
     [DataField] public int CpuCapacity = 80;
@@ -27,6 +37,17 @@ public sealed partial class MalfAiRuleComponent : Component
     [DataField] public float CaptureDuration = 15;
     [DataField] public float AcceleratedDuration = 9;
     [DataField] public float HoldDuration = 180;
+
+    /// <summary>
+    /// Seconds of uninterrupted collection required at each distinct source APC.
+    /// </summary>
+    [DataField] public float FragmentDuration = 10f;
+
+    /// <summary>
+    /// Seconds to hold the key APCs during a public data transmission.
+    /// </summary>
+    [DataField] public float TransmissionDuration = 150f;
+
     [DataField] public int FinaleReserves = 2;
     [DataField] public TimeSpan FinaleRetry = TimeSpan.FromSeconds(30);
     [DataField] public TimeSpan BackupGrace = TimeSpan.FromSeconds(20);
@@ -102,6 +123,9 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public int Aborts;
     [ViewVariables] public int FinaleStage;
     [ViewVariables] public int CpuSpent;
+    [ViewVariables] public MalfAiOutcome Outcome;
+    [ViewVariables] public MalfAiRoute Route;
+    [ViewVariables] public bool BorgAssisted;
     [ViewVariables] public EntityUid? Mind;
     [ViewVariables] public NetUserId User;
     [ViewVariables] public EntityUid Role;
@@ -110,6 +134,7 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public float Held;
     [ViewVariables] public bool Finalizing;
     [ViewVariables] public TimeSpan FinaleReady;
+    public float FinaleDuration => Route == MalfAiRoute.Extraction ? TransmissionDuration : HoldDuration;
     public int FinaleLimit => Required + FinaleReserves;
     public int AcceleratorUnlock => Math.Min(3, Required);
     public int ProtocolUnlock => Math.Min(2, Required);
@@ -130,6 +155,11 @@ public sealed partial class MalfAiRuleComponent : Component
     public MalfAiEui? Window;
     [ViewVariables] public EntityUid? Target;
     [ViewVariables] public float Remaining;
+    [ViewVariables] public EntityUid? Collecting;
+    [ViewVariables] public float FragmentRemaining;
+    internal string? CollectingArea;
+    internal readonly Dictionary<EntityUid, string> Fragments = new();
+    internal float SourceCheckDelay;
     public float VisionDelay;
     [ViewVariables] public readonly Dictionary<EntityUid, float> Links = new();
     // Editable before launch. During a takeover only losses can change membership.

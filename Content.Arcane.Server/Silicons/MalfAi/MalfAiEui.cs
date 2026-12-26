@@ -9,6 +9,9 @@ namespace Content.Arcane.Server.Silicons.MalfAi;
 
 public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule, EntityUid brain) : BaseEui
 {
+    // Used only to avoid resending an unchanged preview. Commands always revalidate on the server.
+    internal Dictionary<EntityUid, (string Id, string Name)>? LastSources;
+
     public override void Opened() => StateDirty();
 
     public override void Closed()
@@ -35,8 +38,11 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             Capacity = rule.CpuCapacity,
             Links = rule.Links.Count,
             Required = rule.Required,
-            HoldRemaining = role.Completed ? 0 : (int) MathF.Ceiling(rule.HoldDuration - rule.Held),
+            HoldRemaining = role.Completed ? 0 : (int) MathF.Ceiling(rule.FinaleDuration - rule.Held),
             CaptureRemaining = (int) MathF.Ceiling(rule.Remaining),
+            Route = rule.Route,
+            FragmentDuration = (int) MathF.Ceiling(rule.FragmentDuration),
+            TransmissionDuration = (int) MathF.Ceiling(rule.TransmissionDuration),
             Specialization = role.Specialization,
             Protocol = role.Protocol,
             CanBuyProtocol = system.CanBuyProtocol(rule, role),
@@ -63,6 +69,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             return;
 
         if (msg is not (MalfAiSpecializeMessage or MalfAiPurchaseMessage or MalfAiStartMessage or
+            MalfAiCollectMessage or MalfAiTransmitMessage or
             MalfAiAbilityMessage or MalfAiSelectMessage or MalfAiBorgInviteMessage or MalfAiBorgCancelMessage))
         {
             base.HandleMessage(msg);
@@ -96,7 +103,13 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 system.SelectFinaleLink(rule, select);
                 return;
             case MalfAiStartMessage:
-                system.TryStartFinale(rule, brain);
+                system.TryStartFinale(rule, brain, MalfAiRoute.Takeover);
+                return;
+            case MalfAiCollectMessage collect:
+                system.TryCollect(rule, brain, collect.Apc);
+                return;
+            case MalfAiTransmitMessage:
+                system.TryStartFinale(rule, brain, MalfAiRoute.Extraction);
                 return;
             case MalfAiAbilityMessage ability:
                 system.TryUseAbility(rule, brain, ability.Module, ability.Apc);
