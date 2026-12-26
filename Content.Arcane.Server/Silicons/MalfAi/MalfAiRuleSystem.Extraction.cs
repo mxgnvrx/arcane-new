@@ -29,7 +29,7 @@ public sealed partial class MalfAiRuleSystem
             return null;
 
         var (access, keys) = CollectionAccess(brain);
-        var sources = new Dictionary<EntityUid, (string Id, string Name)>();
+        var sources = new Dictionary<EntityUid, (string Id, string Name)>(rule.Links.Count);
         var districts = new HashSet<string>();
         foreach (var uid in rule.Links.Keys)
         {
@@ -38,12 +38,24 @@ public sealed partial class MalfAiRuleSystem
 
             // A finished read needs only its original district and a live APC until launch.
             if (rule.Fragments.GetValueOrDefault(uid) != area.Id &&
-                (TryComp<AccessReaderComponent>(uid, out var reader) && !_access.IsAllowed(access, keys, uid, reader) ||
-                 !CameraSees(uid)))
+                TryComp<AccessReaderComponent>(uid, out var reader) && !_access.IsAllowed(access, keys, uid, reader))
                 continue;
 
             sources.Add(uid, area);
             districts.Add(area.Id);
+        }
+
+        // Skip expensive visibility checks if even unobstructed cameras cannot supply enough districts.
+        if (districts.Count < MalfAiRuleComponent.RequiredFragments)
+            return null;
+
+        districts.Clear();
+        foreach (var (uid, area) in sources)
+        {
+            if (rule.Fragments.GetValueOrDefault(uid) == area.Id || CameraSees(uid))
+                districts.Add(area.Id);
+            else
+                sources.Remove(uid);
         }
 
         return districts.Count >= MalfAiRuleComponent.RequiredFragments ? sources : null;
@@ -74,7 +86,7 @@ public sealed partial class MalfAiRuleSystem
         rule.CollectingArea = area.Id;
         rule.FragmentRemaining = rule.FragmentDuration;
         rule.VisionDelay = 0;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
     }
 
     private static void StopCollection(MalfAiRuleComponent rule)
@@ -85,7 +97,7 @@ public sealed partial class MalfAiRuleSystem
         rule.Collecting = null;
         rule.CollectingArea = null;
         rule.FragmentRemaining = 0;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
     }
 
     private void RefreshSources(MalfAiRuleComponent rule)
@@ -98,17 +110,17 @@ public sealed partial class MalfAiRuleSystem
                 continue;
 
             rule.Fragments.Remove(uid);
-            rule.Window?.StateDirty();
+            rule.Window?.MarkDirty();
         }
 
-        if (rule.Window is not { } window || !CanPrepareExtraction(rule))
+        if (rule.Window is not { } window || window.PendingStateUpdate || !CanPrepareExtraction(rule))
             return;
 
         var previous = window.LastSources;
         var current = CollectionSources(rule);
         if (current?.Count != previous?.Count)
         {
-            window.StateDirty();
+            window.MarkDirty();
             return;
         }
 
@@ -120,7 +132,7 @@ public sealed partial class MalfAiRuleSystem
             if (previous.GetValueOrDefault(uid) == area)
                 continue;
 
-            window.StateDirty();
+            window.MarkDirty();
             return;
         }
     }
@@ -164,7 +176,7 @@ public sealed partial class MalfAiRuleSystem
             _popup.PopupCursor(Loc.GetString("malf-ai-fragment-collected", ("count", rule.Fragments.Count)), brain);
         }
         else if (previous != MathF.Ceiling(rule.FragmentRemaining))
-            rule.Window?.StateDirty();
+            rule.Window?.MarkDirty();
     }
 
     private bool CollectionAccessAllowed(EntityUid brain, EntityUid target, bool finishing)
@@ -210,6 +222,7 @@ public sealed partial class MalfAiRuleSystem
         state.CanExtract = sources != null;
         state.CanTransmit = rule.Fragments.Count == MalfAiRuleComponent.RequiredFragments &&
             CanStartFinale(rule, MalfAiRoute.Extraction) && HasTransmissionSources(rule);
+        state.Sectors.EnsureCapacity(rule.Sectors.Count);
         foreach (var (uid, sector) in rule.Sectors)
         {
             if (IsRemoving(uid))

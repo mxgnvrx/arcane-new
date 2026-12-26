@@ -187,7 +187,7 @@ public sealed partial class MalfAiRuleSystem
         }
 
         SpendCpu(rule, role, cost);
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         _popup.PopupCursor(feedback ?? Loc.GetString("malf-ai-ability-used", ("cost", cost)), brain);
     }
 
@@ -347,7 +347,7 @@ public sealed partial class MalfAiRuleSystem
                            SecondsLeft(role.DecoyReady) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
                            SecondsLeft(role.ScoutReady) + SecondsLeft(role.SensorReady) + SecondsLeft(role.OverloadReady);
             if (rule.LastCooldown != cooldown)
-                rule.Window.StateDirty();
+                rule.Window.MarkDirty();
             rule.LastCooldown = cooldown;
         }
 
@@ -394,7 +394,7 @@ public sealed partial class MalfAiRuleSystem
     {
         rule.Doors.Remove(uid);
         if (rule.Doors.Count == 0)
-            rule.Window?.StateDirty();
+            rule.Window?.MarkDirty();
 
         if (effect.Deleted || IsRemoving(uid))
             return;
@@ -427,7 +427,7 @@ public sealed partial class MalfAiRuleSystem
         rule.Mask = null;
         if (!TerminatingOrDeleted(mask.Apc))
             RemComp<MalfAiMaskedComponent>(mask.Apc);
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
     }
 
     private void ClearEffects(MalfAiRuleComponent rule, EntityUid? apc = null)

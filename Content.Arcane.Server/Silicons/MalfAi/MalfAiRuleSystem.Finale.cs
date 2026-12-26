@@ -45,7 +45,7 @@ public sealed partial class MalfAiRuleSystem
         {
             TickFinaleHints(rule);
             if (previous != (int) rule.Held)
-                rule.Window?.StateDirty();
+                rule.Window?.MarkDirty();
             return;
         }
 
@@ -62,7 +62,7 @@ public sealed partial class MalfAiRuleSystem
         rule.FinaleLinks.Clear();
         rule.Fragments.Clear();
         EndBorg(rule, notify: false);
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
 
         var transmitted = rule.Route == MalfAiRoute.Extraction;
         _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString(transmitted

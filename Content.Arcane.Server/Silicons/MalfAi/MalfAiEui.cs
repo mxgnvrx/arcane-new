@@ -11,11 +11,19 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 {
     // Used only to avoid resending an unchanged preview. Commands always revalidate on the server.
     internal Dictionary<EntityUid, (string Id, string Name)>? LastSources;
+    internal bool PendingStateUpdate { get; private set; }
 
-    public override void Opened() => StateDirty();
+    internal void MarkDirty()
+    {
+        PendingStateUpdate = true;
+        StateDirty();
+    }
+
+    public override void Opened() => MarkDirty();
 
     public override void Closed()
     {
+        PendingStateUpdate = false;
         if (rule.Window == this)
             rule.Window = null;
     }
@@ -29,6 +37,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 
     public override EuiStateBase GetNewState()
     {
+        PendingStateUpdate = false;
         if (!Authorized(out var role))
             return new MalfAiState();
 
@@ -131,7 +140,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 return;
         }
 
-        StateDirty();
+        MarkDirty();
     }
 }
 

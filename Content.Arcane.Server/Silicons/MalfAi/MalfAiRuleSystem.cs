@@ -180,7 +180,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             return;
 
         role.Specialization = specialization;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
     }
 
     internal bool CanBuyProtocol(MalfAiRuleComponent rule, MalfAiRoleComponent role)

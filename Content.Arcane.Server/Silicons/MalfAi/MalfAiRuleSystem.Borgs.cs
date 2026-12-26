@@ -78,7 +78,7 @@ public sealed partial class MalfAiRuleSystem
                 rule.Borg = new MalfAiBorgConnection(borg, source, brain, owner, window, Timing.CurTime + BorgOfferDuration);
                 rule.BorgReady = Timing.CurTime + BorgInviteCooldown;
                 _eui.OpenEui(window, borg.Player);
-                rule.Window?.StateDirty();
+                rule.Window?.MarkDirty();
                 return;
             }
         }
@@ -207,7 +207,7 @@ public sealed partial class MalfAiRuleSystem
         link.Linked = true;
         EnsureComp<MalfAiBorgLinkComponent>(borg);
         window.StateDirty();
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-borg-accepted"), link.Owner);
     }
 
@@ -278,7 +278,7 @@ public sealed partial class MalfAiRuleSystem
             RemComp<MalfAiBorgLinkComponent>(link.Identity.Body);
         if (!closed && !link.Window.IsShutDown && link.Identity.Player.Status != SessionStatus.Disconnected)
             link.Window.Close();
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         if (notify && !EntityManager.ShuttingDown && CanUseShop(rule, link.Controller, link.Owner, out _))
             _popup.PopupCursor(Loc.GetString("malf-ai-borg-ended"), link.Owner);
     }

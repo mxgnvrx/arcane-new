@@ -24,6 +24,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     private MalfAiState? _state;
     private readonly List<MalfAiSector> _sectors = new();
+    private readonly Dictionary<RichTextLabel, string> _richText = new();
     private NetEntity? _selectedApc;
     private NetEntity? _collectingApc;
     private bool _showingEmptyPlaceholder;
@@ -177,6 +178,8 @@ public sealed partial class MalfAiWindow : FancyWindow
     {
         base.EnteredTree();
         _localization.CultureChanged += OnCultureChanged;
+        _richText.Clear();
+        RefreshStaticText();
         _showingEmptyPlaceholder = false;
         _collectingApc = null;
         _sectors.Clear();
@@ -194,6 +197,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         if (Disposed)
             return;
 
+        _richText.Clear();
+        RefreshStaticText();
         _showingEmptyPlaceholder = false;
         _collectingApc = null;
         _sectors.Clear();
@@ -293,17 +298,33 @@ public sealed partial class MalfAiWindow : FancyWindow
         return true;
     }
 
+    private void RefreshStaticText()
+    {
+        Title = Loc.GetString("malf-ai-title");
+        SetRichText(Directive, Loc.GetString("malf-ai-directive"));
+        SetRichText(Priority, Loc.GetString("malf-ai-priority"));
+        UpgradesHeader.Text = Loc.GetString("malf-ai-upgrades-header");
+        SetRichText(MonitorHint, Loc.GetString("malf-ai-monitor-hint"));
+        AbilitiesHeader.Text = Loc.GetString("malf-ai-abilities-header");
+        SectorLabel.Text = Loc.GetString("malf-ai-sector-label");
+        BorgHeader.Text = Loc.GetString("malf-ai-borg-header");
+        SetRichText(BorgHint, Loc.GetString("malf-ai-borg-hint"));
+        SectionTabs.SetTabTitle(0, Loc.GetString("malf-ai-ui-tab-actions"));
+        SectionTabs.SetTabTitle(1, Loc.GetString("malf-ai-ui-tab-modules"));
+        SectionTabs.SetTabTitle(2, Loc.GetString("malf-ai-ui-tab-finale"));
+
+        SpecializationHeader.Text = Loc.GetString("malf-ai-spec-header");
+        SetRichText(SpecializationIntro, Loc.GetString("malf-ai-spec-intro"));
+        StealthOption.Text = Loc.GetString("malf-ai-spec-stealth-name");
+        SetRichText(StealthSummary, Loc.GetString("malf-ai-spec-stealth-summary"));
+        ExpansionOption.Text = Loc.GetString("malf-ai-spec-expansion-name");
+        SetRichText(ExpansionSummary, Loc.GetString("malf-ai-spec-expansion-summary"));
+        ControlOption.Text = Loc.GetString("malf-ai-spec-control-name");
+        SetRichText(ControlSummary, Loc.GetString("malf-ai-spec-control-summary"));
+    }
+
     private void RefreshSpecialization()
     {
-        SpecializationHeader.Text = Loc.GetString("malf-ai-spec-header");
-        SpecializationIntro.Text = Loc.GetString("malf-ai-spec-intro");
-        StealthOption.Text = Loc.GetString("malf-ai-spec-stealth-name");
-        StealthSummary.Text = Loc.GetString("malf-ai-spec-stealth-summary");
-        ExpansionOption.Text = Loc.GetString("malf-ai-spec-expansion-name");
-        ExpansionSummary.Text = Loc.GetString("malf-ai-spec-expansion-summary");
-        ControlOption.Text = Loc.GetString("malf-ai-spec-control-name");
-        ControlSummary.Text = Loc.GetString("malf-ai-spec-control-summary");
-
         if (_state is not { } state)
         {
             SpecializationSetup.Visible = false;
@@ -329,9 +350,9 @@ public sealed partial class MalfAiWindow : FancyWindow
             if (IsValidSpecialization(_pendingSpecialization))
             {
                 var specName = Loc.GetString(SpecializationNameKey(_pendingSpecialization));
-                ConfirmHint.Text = Loc.GetString(
+                SetRichText(ConfirmHint, Loc.GetString(
                     _confirmSubmitted ? "malf-ai-spec-confirm-pending" : "malf-ai-spec-confirm-hint",
-                    ("spec", specName));
+                    ("spec", specName)));
                 ConfirmSpecialization.Text = Loc.GetString(
                     _confirmSubmitted ? "malf-ai-spec-confirm-pending" : "malf-ai-spec-confirm-button",
                     ("spec", specName));
@@ -339,7 +360,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             }
             else
             {
-                ConfirmHint.Text = Loc.GetString("malf-ai-spec-confirm-idle");
+                SetRichText(ConfirmHint, Loc.GetString("malf-ai-spec-confirm-idle"));
                 ConfirmSpecialization.Text = Loc.GetString("malf-ai-spec-confirm-button-idle");
                 ConfirmSpecialization.Disabled = true;
             }
@@ -349,7 +370,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
         var activeName = Loc.GetString(SpecializationNameKey(state.Specialization));
         SpecializationActive.Text = Loc.GetString("malf-ai-spec-active", ("spec", activeName));
-        SpecializationEffect.Text = state.Specialization switch
+        SetRichText(SpecializationEffect, state.Specialization switch
         {
             MalfAiSpecialization.Stealth => state.Protocol
                 ? Loc.GetString("malf-ai-spec-stealth-active-protocol",
@@ -373,26 +394,13 @@ public sealed partial class MalfAiWindow : FancyWindow
                     ("cameras", state.CamerasCooldown), ("normal", state.CaptureDuration),
                     ("fast", state.AcceleratedDuration)),
             _ => string.Empty,
-        };
+        });
     }
 
     private void Refresh()
     {
         if (Disposed)
             return;
-
-        Title = Loc.GetString("malf-ai-title");
-        Directive.Text = Loc.GetString("malf-ai-directive");
-        Priority.Text = Loc.GetString("malf-ai-priority");
-        UpgradesHeader.Text = Loc.GetString("malf-ai-upgrades-header");
-        MonitorHint.Text = Loc.GetString("malf-ai-monitor-hint");
-        AbilitiesHeader.Text = Loc.GetString("malf-ai-abilities-header");
-        SectorLabel.Text = Loc.GetString("malf-ai-sector-label");
-        BorgHeader.Text = Loc.GetString("malf-ai-borg-header");
-        BorgHint.Text = Loc.GetString("malf-ai-borg-hint");
-        SectionTabs.SetTabTitle(0, Loc.GetString("malf-ai-ui-tab-actions"));
-        SectionTabs.SetTabTitle(1, Loc.GetString("malf-ai-ui-tab-modules"));
-        SectionTabs.SetTabTitle(2, Loc.GetString("malf-ai-ui-tab-finale"));
 
         RefreshSpecialization();
 
@@ -403,36 +411,36 @@ public sealed partial class MalfAiWindow : FancyWindow
         SyncSectors(state.Sectors, state.Collecting);
         SectorSelection.Disabled = !specialized || _sectors.Count == 0;
 
-        LightsHint.Text = Loc.GetString("malf-ai-lights-hint", ("duration", state.LightsDuration),
-            ("cooldown", state.LightsCooldown));
-        LockdownHint.Text = state.LockdownUnlock > 0
+        SetRichText(LightsHint, Loc.GetString("malf-ai-lights-hint", ("duration", state.LightsDuration),
+            ("cooldown", state.LightsCooldown)));
+        SetRichText(LockdownHint, state.LockdownUnlock > 0
             ? Loc.GetString("malf-ai-lockdown-hint-unlock", ("duration", state.LockdownDuration),
                 ("cooldown", state.LockdownCooldown), ("required", state.LockdownUnlock))
             : Loc.GetString("malf-ai-lockdown-hint", ("duration", state.LockdownDuration),
-                ("cooldown", state.LockdownCooldown));
-        CamerasHint.Text = Loc.GetString("malf-ai-cameras-hint", ("limit", state.CameraLimit),
-            ("radius", state.CameraRadius), ("cooldown", state.CamerasCooldown));
-        DecoyHint.Text = Loc.GetString("malf-ai-decoy-hint", ("duration", state.DecoyDuration),
-            ("cooldown", state.DecoyCooldown));
-        MaskHint.Text = Loc.GetString("malf-ai-mask-hint", ("duration", state.MaskDuration),
-            ("cooldown", state.MaskCooldown));
-        SpoofHint.Text = Loc.GetString("malf-ai-spoof-hint", ("duration", state.SpoofDuration),
-            ("cooldown", state.SpoofCooldown));
-        ScoutHint.Text = Loc.GetString("malf-ai-scout-hint", ("duration", state.ScoutDuration),
-            ("cooldown", state.ScoutCooldown));
-        SensorHint.Text = Loc.GetString("malf-ai-sensor-hint", ("duration", state.SensorDuration),
-            ("cooldown", state.SensorCooldown));
-        OverloadHint.Text = Loc.GetString("malf-ai-overload-hint", ("duration", state.OverloadDuration),
-            ("cooldown", state.OverloadCooldown));
-        AcceleratorHint.Text = state.AcceleratorUnlock > 0
+                ("cooldown", state.LockdownCooldown)));
+        SetRichText(CamerasHint, Loc.GetString("malf-ai-cameras-hint", ("limit", state.CameraLimit),
+            ("radius", state.CameraRadius), ("cooldown", state.CamerasCooldown)));
+        SetRichText(DecoyHint, Loc.GetString("malf-ai-decoy-hint", ("duration", state.DecoyDuration),
+            ("cooldown", state.DecoyCooldown)));
+        SetRichText(MaskHint, Loc.GetString("malf-ai-mask-hint", ("duration", state.MaskDuration),
+            ("cooldown", state.MaskCooldown)));
+        SetRichText(SpoofHint, Loc.GetString("malf-ai-spoof-hint", ("duration", state.SpoofDuration),
+            ("cooldown", state.SpoofCooldown)));
+        SetRichText(ScoutHint, Loc.GetString("malf-ai-scout-hint", ("duration", state.ScoutDuration),
+            ("cooldown", state.ScoutCooldown)));
+        SetRichText(SensorHint, Loc.GetString("malf-ai-sensor-hint", ("duration", state.SensorDuration),
+            ("cooldown", state.SensorCooldown)));
+        SetRichText(OverloadHint, Loc.GetString("malf-ai-overload-hint", ("duration", state.OverloadDuration),
+            ("cooldown", state.OverloadCooldown)));
+        SetRichText(AcceleratorHint, state.AcceleratorUnlock > 0
             ? Loc.GetString("malf-ai-accelerator-hint-unlock", ("normal", state.CaptureDuration),
                 ("fast", state.AcceleratedDuration), ("required", state.AcceleratorUnlock))
             : Loc.GetString("malf-ai-accelerator-hint", ("normal", state.CaptureDuration),
-                ("fast", state.AcceleratedDuration));
+                ("fast", state.AcceleratedDuration)));
 
         RefreshRoute(state, specialized);
 
-        Capture.Text = !specialized
+        SetRichText(Capture, !specialized
             ? Loc.GetString("malf-ai-specialization-required")
             : state.CaptureRemaining > 0
                 ? Loc.GetString("malf-ai-capturing", ("seconds", state.CaptureRemaining))
@@ -443,9 +451,9 @@ public sealed partial class MalfAiWindow : FancyWindow
                             ("seconds", state.FragmentRemaining))
                         : Loc.GetString("malf-ai-route-ui-collecting-status-unknown",
                             ("seconds", state.FragmentRemaining))
-                    : Loc.GetString("malf-ai-idle");
-        Balance.Text = Loc.GetString("malf-ai-cpu", ("cpu", state.Cpu), ("capacity", state.Capacity),
-            ("interval", state.IncomeInterval), ("limit", state.IncomeLimit));
+                    : Loc.GetString("malf-ai-idle"));
+        SetRichText(Balance, Loc.GetString("malf-ai-cpu", ("cpu", state.Cpu), ("capacity", state.Capacity),
+            ("interval", state.IncomeInterval), ("limit", state.IncomeLimit)));
         Monitor.Text = Loc.GetString(state.Monitor ? "malf-ai-monitor-installed" : "malf-ai-monitor",
             ("cost", state.MonitorCost));
         var acceleratorLocked = !state.Accelerator && state.AcceleratorUnlock > 0 && state.Links < state.AcceleratorUnlock;
@@ -512,7 +520,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                 ("seconds", state.HoldRemaining));
         }
 
-        RouteStatus.Text = state.Completed
+        SetRichText(RouteStatus, state.Completed
             ? Loc.GetString(state.Route == MalfAiRoute.Extraction
                 ? "malf-ai-route-ui-status-done-extraction"
                 : "malf-ai-route-ui-status-done-takeover")
@@ -531,7 +539,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                         ? Loc.GetString("malf-ai-route-ui-status-undecided-collecting",
                             ("fragments", state.Fragments), ("seconds", state.FragmentRemaining))
                         : Loc.GetString("malf-ai-route-ui-status-undecided", ("fragments", state.Fragments)),
-            };
+            });
 
         StartFinaleButton.Visible = state.Route != MalfAiRoute.Extraction;
         StartFinaleButton.Text = state.Completed
@@ -572,77 +580,77 @@ public sealed partial class MalfAiWindow : FancyWindow
                                            !state.CanTransmit;
 
         SelectionHint.Visible = ToggleLink.Visible = specialized && !state.Completed && !state.Finalizing;
-        SelectionHint.Text = state.Route == MalfAiRoute.Extraction
+        SetRichText(SelectionHint, state.Route == MalfAiRoute.Extraction
             ? Loc.GetString("malf-ai-route-ui-selection-extraction", ("count", state.FinaleCount),
                 ("required", state.Required), ("max", state.FinaleLimit))
             : state.Route == MalfAiRoute.Undecided && hasSources
                 ? Loc.GetString("malf-ai-route-ui-selection-undecided", ("count", state.FinaleCount),
                     ("required", state.Required), ("max", state.FinaleLimit))
                 : Loc.GetString("malf-ai-finale-selection", ("count", state.FinaleCount),
-                    ("required", state.Required), ("max", state.FinaleLimit));
+                    ("required", state.Required), ("max", state.FinaleLimit)));
 
         if (!specialized || state.Completed || state.Finalizing || state.Route == MalfAiRoute.Takeover)
         {
             RouteHint.Visible = false;
-            RouteHint.Text = string.Empty;
+            SetRichText(RouteHint, string.Empty);
             return;
         }
 
         RouteHint.Visible = true;
         if (state.Route == MalfAiRoute.Undecided && !hasSources)
         {
-            RouteHint.Text = state.Required < RequiredFragments
+            SetRichText(RouteHint, state.Required < RequiredFragments
                 ? Loc.GetString("malf-ai-route-ui-reason-quota", ("required", state.Required))
-                : Loc.GetString("malf-ai-route-ui-reason-areas");
+                : Loc.GetString("malf-ai-route-ui-reason-areas"));
             return;
         }
 
         if (state.RetryRemaining > 0)
         {
-            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-retry", ("seconds", state.RetryRemaining));
+            SetRichText(RouteHint, Loc.GetString("malf-ai-route-ui-reason-retry", ("seconds", state.RetryRemaining)));
             return;
         }
 
         if (state.CanTransmit)
         {
-            RouteHint.Text = state.Route == MalfAiRoute.Undecided
+            SetRichText(RouteHint, state.Route == MalfAiRoute.Undecided
                 ? Loc.GetString("malf-ai-route-ui-ready-undecided", ("seconds", transmitSeconds))
-                : Loc.GetString("malf-ai-route-ui-ready-extraction", ("seconds", transmitSeconds));
+                : Loc.GetString("malf-ai-route-ui-ready-extraction", ("seconds", transmitSeconds)));
             return;
         }
 
         if (state.FragmentRemaining > 0 || state.Collecting != null)
         {
-            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-collecting", ("seconds", state.FragmentRemaining));
+            SetRichText(RouteHint, Loc.GetString("malf-ai-route-ui-reason-collecting", ("seconds", state.FragmentRemaining)));
             return;
         }
 
         if (state.CaptureRemaining > 0)
         {
-            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-capturing", ("seconds", state.CaptureRemaining));
+            SetRichText(RouteHint, Loc.GetString("malf-ai-route-ui-reason-capturing", ("seconds", state.CaptureRemaining)));
             return;
         }
 
         if (state.Route == MalfAiRoute.Extraction && !hasSources)
         {
-            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-areas-extraction");
+            SetRichText(RouteHint, Loc.GetString("malf-ai-route-ui-reason-areas-extraction"));
             return;
         }
 
         if (state.Fragments < RequiredFragments)
         {
-            RouteHint.Text = state.Route == MalfAiRoute.Undecided
+            SetRichText(RouteHint, state.Route == MalfAiRoute.Undecided
                 ? Loc.GetString("malf-ai-route-ui-reason-fragments-undecided", ("count", state.Fragments),
                     ("duration", state.FragmentDuration))
                 : Loc.GetString("malf-ai-route-ui-reason-fragments-extraction", ("count", state.Fragments),
-                    ("duration", state.FragmentDuration));
+                    ("duration", state.FragmentDuration)));
             return;
         }
 
         if (state.FinaleCount < state.Required)
         {
-            RouteHint.Text = Loc.GetString("malf-ai-route-ui-reason-keys", ("count", state.FinaleCount),
-                ("required", state.Required));
+            SetRichText(RouteHint, Loc.GetString("malf-ai-route-ui-reason-keys", ("count", state.FinaleCount),
+                ("required", state.Required)));
             return;
         }
 
@@ -653,9 +661,9 @@ public sealed partial class MalfAiWindow : FancyWindow
                 selectedFragmentSectors++;
         }
 
-        RouteHint.Text = selectedFragmentSectors < RequiredFragments
+        SetRichText(RouteHint, selectedFragmentSectors < RequiredFragments
             ? Loc.GetString("malf-ai-route-ui-reason-fragment-keys", ("count", selectedFragmentSectors))
-            : Loc.GetString("malf-ai-route-ui-reason-unavailable");
+            : Loc.GetString("malf-ai-route-ui-reason-unavailable"));
     }
 
     private void RefreshProtocol(MalfAiState state)
@@ -663,7 +671,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         if (!IsValidSpecialization(state.Specialization))
         {
             Protocol.Text = string.Empty;
-            ProtocolHint.Text = string.Empty;
+            SetRichText(ProtocolHint, string.Empty);
             Protocol.Disabled = true;
             SetReason(ProtocolReason, null);
             SetReason(ProtocolRisk, null);
@@ -703,7 +711,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
         if (state.Protocol)
         {
-            ProtocolHint.Text = state.Specialization switch
+            SetRichText(ProtocolHint, state.Specialization switch
             {
                 MalfAiSpecialization.Stealth => Loc.GetString("malf-ai-protocol-stealth-installed-hint",
                     ("cost", state.MaskCost),
@@ -715,12 +723,12 @@ public sealed partial class MalfAiWindow : FancyWindow
                     ("cost", state.LockdownCost),
                     ("duration", state.LockdownDuration), ("cooldown", state.LockdownCooldown)),
                 _ => string.Empty,
-            };
+            });
             return;
         }
 
         var hasUnlock = state.ProtocolUnlock > 0;
-        ProtocolHint.Text = state.Specialization switch
+        SetRichText(ProtocolHint, state.Specialization switch
         {
             MalfAiSpecialization.Stealth => hasUnlock
                 ? Loc.GetString("malf-ai-protocol-stealth-hint-unlock",
@@ -753,7 +761,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                     ("cooldownBefore", state.LockdownCooldown), ("cooldownAfter", state.ProtocolCooldown),
                     ("durationBefore", state.LockdownDuration), ("durationAfter", state.ProtocolDuration)),
             _ => string.Empty,
-        };
+        });
     }
 
     private void RefreshAbilityButtons()
@@ -856,13 +864,13 @@ public sealed partial class MalfAiWindow : FancyWindow
         SetReason(OverloadReason, GetAbilityReason(specialized && hasSelection, state.OverloadRemaining, state.Cpu,
             state.OverloadCost));
 
-        BorgStatus.Text = state.BorgLinked
+        SetRichText(BorgStatus, state.BorgLinked
             ? Loc.GetString("malf-ai-borg-status-linked")
             : state.BorgPending
                 ? Loc.GetString("malf-ai-borg-status-pending")
                 : state.BorgRemaining > 0
                     ? Loc.GetString("malf-ai-borg-status-cooldown", ("seconds", state.BorgRemaining))
-                    : Loc.GetString("malf-ai-borg-status-idle");
+                    : Loc.GetString("malf-ai-borg-status-idle"));
         BorgInvite.Text = state.BorgLinked
             ? Loc.GetString("malf-ai-borg-invite-linked")
             : state.BorgPending
@@ -891,12 +899,12 @@ public sealed partial class MalfAiWindow : FancyWindow
                 isThis ? "malf-ai-route-ui-collect-cancel" : "malf-ai-route-ui-collect-cancel-other",
                 ("seconds", state.FragmentRemaining));
             CollectFragmentButton.Disabled = false;
-            CollectHint.Text = isThis
+            SetRichText(CollectHint, isThis
                 ? Loc.GetString("malf-ai-route-ui-collect-hint-active-this", ("seconds", state.FragmentRemaining),
                     ("count", state.Fragments))
                 : Loc.GetString("malf-ai-route-ui-collect-hint-active-other",
                     ("sector", GetSectorDisplayName(collectingApc)),
-                    ("seconds", state.FragmentRemaining), ("count", state.Fragments));
+                    ("seconds", state.FragmentRemaining), ("count", state.Fragments)));
             return;
         }
 
@@ -905,8 +913,8 @@ public sealed partial class MalfAiWindow : FancyWindow
             CollectFragmentButton.Text = Loc.GetString("malf-ai-route-ui-collect-running",
                 ("seconds", state.FragmentRemaining));
             CollectFragmentButton.Disabled = true;
-            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-hint-running",
-                ("seconds", state.FragmentRemaining), ("count", state.Fragments));
+            SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-hint-running",
+                ("seconds", state.FragmentRemaining), ("count", state.Fragments)));
             return;
         }
 
@@ -922,36 +930,36 @@ public sealed partial class MalfAiWindow : FancyWindow
 
         if (!state.CanExtract && state.Fragments < RequiredFragments && !state.CanTransmit)
         {
-            CollectHint.Text = state.Required < RequiredFragments
+            SetRichText(CollectHint, state.Required < RequiredFragments
                 ? Loc.GetString("malf-ai-route-ui-reason-quota", ("required", state.Required))
-                : Loc.GetString("malf-ai-route-ui-reason-areas");
+                : Loc.GetString("malf-ai-route-ui-reason-areas"));
             return;
         }
 
         if (!hasSelection)
         {
-            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-no-sector");
+            SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-reason-no-sector"));
             return;
         }
 
         if (sector.Fragment)
         {
-            CollectHint.Text = Loc.GetString(sector.Selected
+            SetRichText(CollectHint, Loc.GetString(sector.Selected
                 ? "malf-ai-route-ui-collect-hint-collected-key"
-                : "malf-ai-route-ui-collect-hint-collected-not-key");
+                : "malf-ai-route-ui-collect-hint-collected-not-key"));
             return;
         }
 
         if (state.Fragments >= RequiredFragments)
         {
-            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-hint-full");
+            SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-hint-full"));
             return;
         }
 
         if (state.CaptureRemaining > 0)
         {
-            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-capturing",
-                ("seconds", state.CaptureRemaining));
+            SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-reason-capturing",
+                ("seconds", state.CaptureRemaining)));
             return;
         }
 
@@ -959,30 +967,40 @@ public sealed partial class MalfAiWindow : FancyWindow
         {
             if (string.IsNullOrEmpty(sector.Beacon))
             {
-                CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-no-beacon");
+                SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-reason-no-beacon"));
                 return;
             }
 
             if (HasFragmentInBeacon(sector.Apc, sector.Beacon))
             {
-                CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-duplicate-area",
-                    ("area", sector.Beacon));
+                SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-reason-duplicate-area",
+                    ("area", sector.Beacon)));
                 return;
             }
 
-            CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-reason-sector-unavailable");
+            SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-reason-sector-unavailable"));
             return;
         }
 
-        CollectHint.Text = Loc.GetString("malf-ai-route-ui-collect-hint-ready",
-            ("duration", state.FragmentDuration), ("count", state.Fragments));
+        SetRichText(CollectHint, Loc.GetString("malf-ai-route-ui-collect-hint-ready",
+            ("duration", state.FragmentDuration), ("count", state.Fragments)));
     }
 
-    private static void SetReason(RichTextLabel label, string? text)
+    // Assigning Text reparses markup even when only an unrelated countdown changed.
+    private void SetRichText(RichTextLabel label, string text)
+    {
+        if (_richText.TryGetValue(label, out var previous) && previous == text)
+            return;
+
+        _richText[label] = text;
+        label.Text = text;
+    }
+
+    private void SetReason(RichTextLabel label, string? text)
     {
         var visible = !string.IsNullOrEmpty(text);
         label.Visible = visible;
-        label.Text = text ?? string.Empty;
+        SetRichText(label, text ?? string.Empty);
     }
 
     private static string? GetAbilityReason(bool canCheck, int remaining, int cpu, int cost)

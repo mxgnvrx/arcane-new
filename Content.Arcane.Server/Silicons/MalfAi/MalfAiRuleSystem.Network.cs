@@ -137,7 +137,7 @@ public sealed partial class MalfAiRuleSystem
             ? EffectiveAcceleratedDuration(rule, role)
             : EffectiveCaptureDuration(rule, role);
         rule.VisionDelay = 0;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-start", ("seconds", rule.Remaining)), ent.Owner);
     }
 
@@ -145,7 +145,7 @@ public sealed partial class MalfAiRuleSystem
     {
         rule.Target = null;
         rule.Remaining = 0;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-cancelled"), brain);
     }
 
@@ -187,7 +187,7 @@ public sealed partial class MalfAiRuleSystem
         if (msg.Selected
                 ? rule.FinaleLinks.Count < rule.FinaleLimit && rule.FinaleLinks.Add(uid)
                 : rule.FinaleLinks.Remove(uid))
-            rule.Window?.StateDirty();
+            rule.Window?.MarkDirty();
     }
 
     private bool CanStartFinale(MalfAiRuleComponent rule, MalfAiRoute route)
@@ -237,7 +237,7 @@ public sealed partial class MalfAiRuleSystem
         rule.Finalizing = true;
         rule.Held = 0;
         rule.FinaleStage = 0;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         var announcement = Loc.GetString(transmit ? "malf-ai-transmission-start" : "malf-ai-finale-start",
             ("seconds", rule.FinaleDuration),
             ("needed", rule.FinaleLinks.Count - rule.Required + 1));
@@ -256,7 +256,7 @@ public sealed partial class MalfAiRuleSystem
         rule.FinaleStage = 0;
         rule.FinaleReady = Timing.CurTime + rule.FinaleRetry;
         rule.Held = 0;
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         if (!cleanup && rule.Outcome == MalfAiOutcome.Pending && GameTicker.RunLevel == GameRunLevel.InRound &&
             !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
         {
@@ -293,7 +293,7 @@ public sealed partial class MalfAiRuleSystem
             {
                 role.Cpu++;
                 time = 0;
-                rule.Window?.StateDirty();
+                rule.Window?.MarkDirty();
             }
 
             rule.Links[uid] = time;
@@ -324,7 +324,7 @@ public sealed partial class MalfAiRuleSystem
         var old = MathF.Ceiling(rule.Remaining);
         rule.Remaining -= dt;
         if (old != MathF.Ceiling(rule.Remaining))
-            rule.Window?.StateDirty();
+            rule.Window?.MarkDirty();
         if (rule.Remaining > 0)
             return;
 
@@ -341,7 +341,7 @@ public sealed partial class MalfAiRuleSystem
         var name = _nav.TryGetNearestBeacon(target, out var beacon, out _) ? beacon.Value.Comp.Text : null;
         rule.Sectors[target] = new MalfAiSector(GetNetEntity(target), name ?? string.Empty);
         EnsureComp<MalfAiLinkedComponent>(target);
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-linked", ("count", rule.Links.Count)), brain);
     }
 
@@ -362,6 +362,6 @@ public sealed partial class MalfAiRuleSystem
             AbortFinale(rule);
         if (rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
             _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count), ("sector", sector.DisplayName())), brain);
-        rule.Window?.StateDirty();
+        rule.Window?.MarkDirty();
     }
 }
