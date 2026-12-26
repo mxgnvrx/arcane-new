@@ -1,92 +1,189 @@
 <ui:FancyWindow xmlns="https://spacestation14.io"
                 xmlns:ui="clr-namespace:Content.Client.UserInterface.Controls;assembly=Content.Client"
-                MinSize="500 540"
-                SetSize="520 580">
-    <ScrollContainer HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
-        <BoxContainer Orientation="Vertical" Margin="12" SeparationOverride="6" HorizontalExpand="True">
-            <Label Name="Directive" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
-            <RichTextLabel Name="Priority" MaxWidth="460"/>
-            <Control MinHeight="4"/>
-            <BoxContainer Name="SpecializationSetup" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" Visible="False">
-                <Label Name="SpecializationHeader" StyleClasses="LabelHeading"/>
-                <RichTextLabel Name="SpecializationIntro" MaxWidth="460"/>
-                <PanelContainer StyleClasses="PanelBackgroundBaseDark">
-                    <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
-                        <Button Name="StealthOption" ToggleMode="True" HorizontalExpand="True"/>
-                        <RichTextLabel Name="StealthSummary" MaxWidth="444"/>
-                    </BoxContainer>
-                </PanelContainer>
-                <PanelContainer StyleClasses="PanelBackgroundBaseDark">
-                    <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
-                        <Button Name="ExpansionOption" ToggleMode="True" HorizontalExpand="True"/>
-                        <RichTextLabel Name="ExpansionSummary" MaxWidth="444"/>
-                    </BoxContainer>
-                </PanelContainer>
-                <PanelContainer StyleClasses="PanelBackgroundBaseDark">
-                    <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
-                        <Button Name="ControlOption" ToggleMode="True" HorizontalExpand="True"/>
-                        <RichTextLabel Name="ControlSummary" MaxWidth="444"/>
-                    </BoxContainer>
-                </PanelContainer>
-                <Control MinHeight="2"/>
-                <RichTextLabel Name="ConfirmHint" MaxWidth="460" Modulate="#ffbc82"/>
-                <Button Name="ConfirmSpecialization" Disabled="True" HorizontalExpand="True"/>
-            </BoxContainer>
-            <PanelContainer Name="SpecializationSummary" StyleClasses="PanelBackgroundBaseDark" Visible="False">
-                <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="2" HorizontalExpand="True">
-                    <Label Name="SpecializationActive" Modulate="#9befff" StyleClasses="LabelKeyText"/>
-                    <RichTextLabel Name="SpecializationEffect" MaxWidth="444"/>
+                MinSize="540 560"
+                SetSize="580 640">
+    <BoxContainer Orientation="Vertical" Margin="10" SeparationOverride="6" HorizontalExpand="True" VerticalExpand="True">
+        <RichTextLabel Name="Directive" HorizontalExpand="True" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
+        <RichTextLabel Name="Priority" HorizontalExpand="True"/>
+        <BoxContainer Name="SpecializationSetup" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" VerticalExpand="True" Visible="False">
+            <ScrollContainer HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
+                <BoxContainer Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True">
+                    <Label Name="SpecializationHeader" StyleClasses="LabelHeading"/>
+                    <RichTextLabel Name="SpecializationIntro" HorizontalExpand="True"/>
+                    <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                        <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                            <Button Name="StealthOption" ToggleMode="True" HorizontalExpand="True"/>
+                            <RichTextLabel Name="StealthSummary" HorizontalExpand="True"/>
+                        </BoxContainer>
+                    </PanelContainer>
+                    <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                        <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                            <Button Name="ExpansionOption" ToggleMode="True" HorizontalExpand="True"/>
+                            <RichTextLabel Name="ExpansionSummary" HorizontalExpand="True"/>
+                        </BoxContainer>
+                    </PanelContainer>
+                    <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                        <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                            <Button Name="ControlOption" ToggleMode="True" HorizontalExpand="True"/>
+                            <RichTextLabel Name="ControlSummary" HorizontalExpand="True"/>
+                        </BoxContainer>
+                    </PanelContainer>
+                </BoxContainer>
+            </ScrollContainer>
+            <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                    <RichTextLabel Name="ConfirmHint" HorizontalExpand="True" Modulate="#ffbc82"/>
+                    <Button Name="ConfirmSpecialization" Disabled="True" HorizontalExpand="True"/>
                 </BoxContainer>
             </PanelContainer>
-            <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" Visible="False">
-                <Label Name="Network" StyleClasses="LabelHeading"/>
-                <RichTextLabel Name="RouteStatus" MaxWidth="460" Modulate="#9befff"/>
-                <RichTextLabel Name="SelectionHint" MaxWidth="460"/>
-                <Button Name="StartFinaleButton" Disabled="True"/>
-                <Button Name="StartTransmissionButton" Disabled="True"/>
-                <RichTextLabel Name="RouteHint" MaxWidth="460"/>
-                <RichTextLabel Name="Capture" MaxWidth="460"/>
-                <RichTextLabel Name="Balance" MaxWidth="460" Modulate="#9befff"/>
-                <Control MinHeight="4"/>
-                <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
-                <Button Name="Monitor" Disabled="True"/>
-                <RichTextLabel Name="MonitorHint" MaxWidth="460"/>
-                <Button Name="Accelerator" Disabled="True"/>
-                <RichTextLabel Name="AcceleratorHint" MaxWidth="460"/>
-                <Button Name="Protocol" Disabled="True"/>
-                <RichTextLabel Name="ProtocolHint" MaxWidth="460"/>
-                <Control MinHeight="4"/>
-                <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
-                <Label Name="SectorLabel"/>
-                <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
-                <Button Name="ToggleLink" Disabled="True"/>
-                <Button Name="CollectFragmentButton" Disabled="True"/>
-                <RichTextLabel Name="CollectHint" MaxWidth="460"/>
-                <Button Name="Lights" Disabled="True"/>
-                <RichTextLabel Name="LightsHint" MaxWidth="460"/>
-                <Button Name="Lockdown" Disabled="True"/>
-                <RichTextLabel Name="LockdownHint" MaxWidth="460"/>
-                <Button Name="Cameras" Disabled="True"/>
-                <RichTextLabel Name="CamerasHint" MaxWidth="460"/>
-                <Button Name="Decoy" Disabled="True"/>
-                <RichTextLabel Name="DecoyHint" MaxWidth="460"/>
-                <Button Name="Mask" Disabled="True"/>
-                <RichTextLabel Name="MaskHint" MaxWidth="460"/>
-                <Button Name="Spoof" Disabled="True"/>
-                <RichTextLabel Name="SpoofHint" MaxWidth="460"/>
-                <Button Name="Scout" Disabled="True"/>
-                <RichTextLabel Name="ScoutHint" MaxWidth="460"/>
-                <Button Name="Sensor" Disabled="True"/>
-                <RichTextLabel Name="SensorHint" MaxWidth="460"/>
-                <Button Name="Overload" Disabled="True"/>
-                <RichTextLabel Name="OverloadHint" MaxWidth="460"/>
-                <Control MinHeight="4"/>
-                <Label Name="BorgHeader" StyleClasses="LabelSubText"/>
-                <RichTextLabel Name="BorgStatus" MaxWidth="460" Modulate="#9befff"/>
-                <Button Name="BorgInvite" Disabled="True"/>
-                <Button Name="BorgCancel" Disabled="True" Visible="False"/>
-                <RichTextLabel Name="BorgHint" MaxWidth="460"/>
-            </BoxContainer>
         </BoxContainer>
-    </ScrollContainer>
+        <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" VerticalExpand="True" Visible="False">
+            <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="3" HorizontalExpand="True">
+                    <Label Name="Network" StyleClasses="LabelKeyText"/>
+                    <RichTextLabel Name="Balance" HorizontalExpand="True" Modulate="#9befff"/>
+                    <RichTextLabel Name="Capture" HorizontalExpand="True"/>
+                </BoxContainer>
+            </PanelContainer>
+            <BoxContainer Orientation="Horizontal" SeparationOverride="8" HorizontalExpand="True">
+                <Label Name="SectorLabel" StyleClasses="LabelSubText" VerticalAlignment="Center"/>
+                <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
+            </BoxContainer>
+            <TabContainer Name="SectionTabs" HorizontalExpand="True" VerticalExpand="True">
+                <ScrollContainer Name="ActionsTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
+                    <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6" HorizontalExpand="True">
+                        <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
+                        <RichTextLabel Name="ActionsUnavailable" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Lights" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="LightsReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="LightsHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Lockdown" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="LockdownReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="LockdownHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Cameras" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="CamerasReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="CamerasHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Decoy" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="DecoyReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="DecoyHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Mask" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="MaskReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="MaskHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Spoof" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="SpoofReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="SpoofHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Scout" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="ScoutReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="ScoutHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Sensor" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="SensorReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="SensorHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Overload" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="OverloadReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="OverloadHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Label Name="BorgHeader" StyleClasses="LabelSubText"/>
+                                <RichTextLabel Name="BorgStatus" HorizontalExpand="True" Modulate="#9befff"/>
+                                <Button Name="BorgInvite" Disabled="True" HorizontalExpand="True"/>
+                                <Button Name="BorgCancel" Disabled="True" Visible="False" HorizontalExpand="True"/>
+                                <RichTextLabel Name="BorgHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                    </BoxContainer>
+                </ScrollContainer>
+                <ScrollContainer Name="ModulesTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
+                    <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6" HorizontalExpand="True">
+                        <PanelContainer Name="SpecializationSummary" StyleClasses="PanelBackgroundBaseDark" Visible="False">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="2" HorizontalExpand="True">
+                                <Label Name="SpecializationActive" Modulate="#9befff" StyleClasses="LabelKeyText"/>
+                                <RichTextLabel Name="SpecializationEffect" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Monitor" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="MonitorReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="MonitorHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Accelerator" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="AcceleratorReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="AcceleratorHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="Protocol" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="ProtocolReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="ProtocolRisk" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <RichTextLabel Name="ProtocolHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                    </BoxContainer>
+                </ScrollContainer>
+                <ScrollContainer Name="FinaleTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
+                    <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6" HorizontalExpand="True">
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <RichTextLabel Name="RouteStatus" HorizontalExpand="True" Modulate="#9befff"/>
+                                <RichTextLabel Name="SelectionHint" HorizontalExpand="True"/>
+                                <Button Name="ToggleLink" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="ToggleLinkReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <Button Name="CollectFragmentButton" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="CollectHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Button Name="StartFinaleButton" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="TakeoverReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <Button Name="StartTransmissionButton" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="RouteHint" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                    </BoxContainer>
+                </ScrollContainer>
+            </TabContainer>
+        </BoxContainer>
+    </BoxContainer>
 </ui:FancyWindow>

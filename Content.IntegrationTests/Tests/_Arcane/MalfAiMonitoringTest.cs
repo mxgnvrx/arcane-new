@@ -13,6 +13,7 @@ using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Input;
 using Robust.Shared.Localization;
+using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -20,11 +21,49 @@ public sealed partial class MalfAiTest
 {
     private async Task ClickButton(BaseButton button)
     {
-        await Client.WaitPost(() => button.Mode = BaseButton.ActionMode.Press);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(button.VisibleInTree, Is.True, button.Name);
+            Assert.That(button.Disabled, Is.False, button.Name);
+            button.Mode = BaseButton.ActionMode.Press;
+        });
         await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(
             EngineKeyFunctions.UIClick, BoundKeyState.Down, default, default, default, default));
         await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(
             EngineKeyFunctions.UIClick, BoundKeyState.Up, default, default, default, default));
+    }
+
+    private enum ShopTab { Actions, Modules, Finale }
+
+    private static void SelectShopTab(MalfAiWindow window, ShopTab tab)
+    {
+        var tabs = window.FindControl<TabContainer>("SectionTabs");
+        Assert.That(tabs.VisibleInTree, Is.True);
+        tabs.CurrentTab = (int) tab;
+        foreach (var page in Enum.GetValues<ShopTab>())
+            Assert.That(window.FindControl<ScrollContainer>($"{page}Tab").VisibleInTree, Is.EqualTo(page == tab));
+        Assert.That(window.FindControl<OptionButton>("SectorSelection").VisibleInTree, Is.True);
+    }
+
+    private static void CheckShopLayout(MalfAiWindow window, Control target)
+    {
+        var bounds = UIBox2.FromDimensions(Vector2.Zero, new Vector2(540, 560));
+        window.SetSize = bounds.Size;
+        for (Control? child = target; child != null; child = child.Parent)
+        {
+            child.InvalidateMeasure();
+            child.InvalidateArrange();
+            if (child == window)
+                break;
+        }
+        window.Measure(bounds.Size);
+        window.Arrange(bounds);
+        Assert.That(window.Size, Is.EqualTo(bounds.Size));
+        Assert.That(window.DesiredSize.X, Is.LessThanOrEqualTo(bounds.Width));
+        Assert.That(window.DesiredSize.Y, Is.LessThanOrEqualTo(bounds.Height));
+        Assert.That(target.VisibleInTree, Is.True);
+        Assert.That(target.Size.Y, Is.Positive);
+        Assert.That(target.Size.X, Is.InRange(1f, bounds.Width));
     }
 
     [Test]
@@ -211,6 +250,10 @@ public sealed partial class MalfAiTest
             {
                 window.UpdateState(state);
                 Assert.That(setup.Visible, Is.True);
+                Assert.That(window.FindControl<TabContainer>("SectionTabs").VisibleInTree, Is.False);
+                Assert.That(sectors.VisibleInTree, Is.False);
+                Assert.That(lights.VisibleInTree || monitor.VisibleInTree || start.VisibleInTree, Is.False);
+                CheckShopLayout(window, confirm);
                 Assert.That(summary.Visible, Is.False);
                 Assert.That(operations.Visible, Is.False);
                 Assert.That(confirm.Disabled, Is.True);
@@ -408,7 +451,10 @@ public sealed partial class MalfAiTest
                 state.Links = 2;
                 state.CamerasRemaining = 12;
                 state.Sectors = [med, engKey];
+                SelectShopTab(window, ShopTab.Finale);
                 window.UpdateState(state);
+                Assert.That(window.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(2));
+                CheckShopLayout(window, start);
                 Assert.That(sectors.Disabled, Is.False);
                 Assert.That(sectors.SelectedId, Is.EqualTo(1), "Keep the selected APC when the list is reordered.");
                 Assert.That(start.Disabled, Is.True, "Enough linked APCs alone must not start an incomplete selection.");
@@ -434,6 +480,8 @@ public sealed partial class MalfAiTest
                 {
                     Client.CfgMan.SetCVar(CVars.LocCultureName, language);
                     Assert.That(sectors.SelectedId, Is.EqualTo(1));
+                    Assert.That(window.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(2));
+                    CheckShopLayout(window, start);
                     var selected = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
                     Assert.That(selected.Text, Does.Contain(language == "ru-RU" ? "Ключевой · " : "Key · "));
                     Assert.That(selected.Text, Does.Contain(language == "ru-RU" ? "ЛКП №" : "APC #"));
@@ -501,6 +549,18 @@ public sealed partial class MalfAiTest
                 var reopenedLabel = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
                 Assert.That(reopenedLabel.Text, Does.Contain("ЛКП №"));
                 Assert.That(reopenedLabel.Text, Does.Contain("Engineering"));
+                Assert.That(window.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(2));
+                state.Sectors = [med];
+                window.UpdateState(state);
+                Assert.That(sectors.SelectedId, Is.Zero);
+                Assert.That(sectors.Disabled, Is.False);
+                state.Sectors = [];
+                window.UpdateState(state);
+                Assert.That(sectors.Disabled, Is.True);
+                Assert.That(window.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(2));
+                SelectShopTab(window, ShopTab.Actions);
+                Assert.That(lights.Disabled, Is.True);
+                Assert.That(window.FindControl<RichTextLabel>("ActionsUnavailable").VisibleInTree, Is.True);
             });
         }
         finally

@@ -191,6 +191,7 @@ public sealed partial class MalfAiTest
             firstMessage = Chat.History.Count;
             CEntMan.System<MalfAiLurePopupSystem>().Messages = new();
             var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+            SelectShopTab(window, ShopTab.Actions);
             CheckButton("Decoy", "10", "30", "48");
             CheckButton("Mask", "20", "60", "72");
             CheckButton("Spoof", "25", "45", "96");

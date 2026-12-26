@@ -84,6 +84,7 @@ public sealed partial class MalfAiTest
     private void AssertRetryButtons(MalfAiRoute route)
     {
         var window = RouteWindow;
+        SelectShopTab(window, ShopTab.Finale);
         var takeover = window.FindControl<Button>("StartFinaleButton");
         var transmit = window.FindControl<Button>("StartTransmissionButton");
         var extraction = route == MalfAiRoute.Extraction;
@@ -103,6 +104,7 @@ public sealed partial class MalfAiTest
         await Client.WaitAssertion(() =>
         {
             var window = RouteWindow;
+            SelectShopTab(window, ShopTab.Finale);
             sectors = window.FindControl<OptionButton>("SectorSelection");
             collect = window.FindControl<Button>("CollectFragmentButton");
             transmit = window.FindControl<Button>("StartTransmissionButton");
@@ -126,6 +128,8 @@ public sealed partial class MalfAiTest
                 {
                     Client.CfgMan.SetCVar(CVars.LocCultureName, language);
                     Assert.That(sectors.SelectedId, Is.EqualTo(2));
+                    Assert.That(RouteWindow.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(2));
+                    CheckShopLayout(RouteWindow, collect);
                     Assert.That(collect.Text,
                         Is.EqualTo(loc.GetString("malf-ai-route-ui-collect-cancel-other", ("seconds", 10))));
                     Assert.That(hint.Text, Is.EqualTo(loc.GetString("malf-ai-route-ui-collect-hint-active-other",

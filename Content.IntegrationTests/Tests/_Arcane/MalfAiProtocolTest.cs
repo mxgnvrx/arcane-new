@@ -261,7 +261,11 @@ public sealed partial class MalfAiTest
         });
         await RunTicksSync(5);
         Button buy = null!;
-        await Client.WaitAssertion(() => CheckWindow(false));
+        await Client.WaitAssertion(() =>
+        {
+            SelectShopTab(RouteWindow, ShopTab.Modules);
+            CheckWindow(false);
+        });
         await ClickButton(buy);
         await RunTicksSync(5);
         await Server.WaitAssertion(() =>
@@ -285,6 +289,9 @@ public sealed partial class MalfAiTest
                 foreach (var language in new[] { "en-US", "ru-RU" })
                 {
                     Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(window.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(1));
+                    CheckShopLayout(window, buy);
+                    Assert.That(window.FindControl<RichTextLabel>("ProtocolRisk").VisibleInTree, Is.EqualTo(!installed));
                     Assert.That(buy.Disabled, Is.EqualTo(installed));
                     if (!installed)
                         Assert.That(buy.Text, Does.Contain("10"));
@@ -309,5 +316,50 @@ public sealed partial class MalfAiTest
                 Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
             }
         }
+    }
+
+    [TestCase(MalfAiSpecialization.Stealth, "Mask")]
+    [TestCase(MalfAiSpecialization.Control, "Lockdown")]
+    public async Task ProtocolActionShowsShortfallAndSpendsExactCost(MalfAiSpecialization choice, string name)
+    {
+        await StartSabotage(choice);
+        var spent = 0;
+        await Server.WaitAssertion(() =>
+        {
+            if (choice == MalfAiSpecialization.Control)
+                SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(SpawnInSector("Airlock", 2), false);
+            BuyProtocol();
+            spent = _rule.CpuSpent;
+            _role.Cpu = 11;
+            _rule.Window!.StateDirty();
+        });
+        await RunTicksSync(5);
+        Button action = null!;
+        RichTextLabel reason = null!;
+        await Client.WaitAssertion(() =>
+        {
+            SelectShopTab(RouteWindow, ShopTab.Actions);
+            action = RouteWindow.FindControl<Button>(name);
+            reason = RouteWindow.FindControl<RichTextLabel>(name + "Reason");
+            CheckShopLayout(RouteWindow, action);
+            Assert.That(action.Disabled, Is.True);
+            Assert.That(reason.VisibleInTree, Is.True);
+            Assert.That(reason.Text, Is.EqualTo(Client.ResolveDependency<ILocalizationManager>()
+                .GetString("malf-ai-ui-reason-cpu", ("missing", 1), ("cpu", 11), ("cost", 12))));
+        });
+        await Server.WaitAssertion(() =>
+        {
+            _role.Cpu = 12;
+            _rule.Window!.StateDirty();
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(reason.VisibleInTree, Is.False);
+            Assert.That(reason.Text, Is.Empty);
+        });
+        await ClickButton(action);
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => Assert.That((_role.Cpu, _rule.CpuSpent), Is.EqualTo((0, spent + 12))));
     }
 }
