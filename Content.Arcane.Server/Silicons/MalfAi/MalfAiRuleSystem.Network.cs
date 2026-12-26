@@ -39,6 +39,18 @@ public sealed partial class MalfAiRuleSystem
         return count;
     }
 
+    internal int ActiveLinks(MalfAiRuleComponent rule)
+    {
+        var count = 0;
+        foreach (var uid in rule.Links.Keys)
+        {
+            if (!IsRemoving(uid) && HasComp<MalfAiLinkedComponent>(uid) && Online(rule, uid))
+                count++;
+        }
+
+        return count;
+    }
+
     private bool Online(MalfAiRuleComponent rule, EntityUid target)
     {
         if (IsRemoving(target) || Paused(target) ||
@@ -84,6 +96,12 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         args.Handled = true;
+        if (role.Specialization == MalfAiSpecialization.None)
+        {
+            _popup.PopupCursor(Loc.GetString("malf-ai-specialization-required"), ent.Owner);
+            return;
+        }
+
         if (rule.Target == args.Target)
         {
             CancelCapture(rule, ent.Owner);
@@ -112,7 +130,9 @@ public sealed partial class MalfAiRuleSystem
 
         rule.Target = args.Target;
         _sparks.DoSparks(args.Target, maxSparks: 2);
-        rule.Remaining = role.Accelerator ? rule.AcceleratedDuration : rule.CaptureDuration;
+        rule.Remaining = role.Accelerator
+            ? EffectiveAcceleratedDuration(rule, role)
+            : EffectiveCaptureDuration(rule, role);
         rule.VisionDelay = 0;
         rule.Window?.StateDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-start", ("seconds", rule.Remaining)), ent.Owner);
@@ -170,6 +190,7 @@ public sealed partial class MalfAiRuleSystem
     internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain)
     {
         if (!TryActive(brain, out var current, out var role) || current != rule ||
+            role.Specialization == MalfAiSpecialization.None ||
             rule.Finalizing || role.Completed || Timing.CurTime < rule.FinaleReady ||
             rule.FinaleLinks.Count < rule.Required || rule.FinaleLinks.Count > rule.FinaleLimit)
             return;
@@ -211,6 +232,7 @@ public sealed partial class MalfAiRuleSystem
     private void TickNetwork(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid brain, float dt)
     {
         TickAbilities(rule, role);
+        var incomeInterval = EffectiveIncomeInterval(rule, role);
         // Count only uninterrupted simulation time. Never catch up on missed ticks.
         var earners = 0;
         foreach (var (uid, elapsed) in rule.Links)
@@ -228,7 +250,7 @@ public sealed partial class MalfAiRuleSystem
             }
 
             var time = elapsed + dt;
-            if (time >= rule.IncomeInterval)
+            if (time >= incomeInterval)
             {
                 role.Cpu++;
                 time = 0;

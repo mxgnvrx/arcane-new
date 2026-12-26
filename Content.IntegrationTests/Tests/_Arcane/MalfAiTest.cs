@@ -33,6 +33,8 @@ using Content.Shared.Mind;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Objectives.Systems;
+using Content.Shared.Popups;
+using Content.Shared.Power;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Roles;
 using Content.Shared.Silicons.Laws;
@@ -177,7 +179,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             Assert.That(_rule.Required, Is.EqualTo(5));
             _role = SComp<MalfAiRoleComponent>(_rule.Role);
-            OpenShop();
+            Specialize(MalfAiSpecialization.Control);
         });
         foreach (var target in targets.Take(6))
         {
@@ -225,6 +227,7 @@ public sealed partial class MalfAiTest : GameTest
         var targets = new List<EntityUid> { _apc };
         await Server.WaitAssertion(() =>
         {
+            Specialize(MalfAiSpecialization.Control);
             Assert.That(_rule.Required, Is.EqualTo(1));
             for (var x = 1; x <= 3; x++)
                 targets.Add(SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(x, 0))));
@@ -305,7 +308,11 @@ public sealed partial class MalfAiTest : GameTest
     public async Task CrewSeesKeyLinksOnlyDuringTakeoverAndRepairInstructionsUpClose()
     {
         await StartNetwork();
-        await Server.WaitAssertion(Capture);
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
@@ -351,13 +358,23 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.Required, Is.EqualTo(2), "The third APC is behind an opaque wall.");
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            _role = role!.Value.Comp2;
             OpenShop();
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            _rule.Window.HandleMessage(new MalfAiStartMessage());
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(_rule.HoldDuration, Is.EqualTo(180));
             Assert.That(_rule.CpuCapacity, Is.EqualTo(80));
             Assert.That(_rule.IncomeInterval, Is.EqualTo(15));
+            Assert.That(_rule.CaptureDuration, Is.EqualTo(15));
+            Assert.That(_rule.AcceleratedDuration, Is.EqualTo(9));
             Assert.That(_rule.IncomeLimit, Is.EqualTo(5));
+            var state = (MalfAiState) _rule.Window.GetNewState();
+            Assert.That(state.IncomeInterval, Is.EqualTo(15f));
+            Assert.That(state.CaptureDuration, Is.EqualTo(18f));
+            Assert.That(state.AcceleratedDuration, Is.EqualTo(11f));
         });
     }
 
@@ -370,6 +387,7 @@ public sealed partial class MalfAiTest : GameTest
         var apcs = SEntMan.System<ApcSystem>();
         await Server.WaitAssertion(() =>
         {
+            Specialize(MalfAiSpecialization.Control);
             second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
             Assert.That(_rule.BackupGrace, Is.EqualTo(TimeSpan.FromSeconds(20)));
         });
@@ -433,7 +451,11 @@ public sealed partial class MalfAiTest : GameTest
     public async Task CameraRecoveryClearsSixEmpEffectsAndRespectsPowerAndWires()
     {
         await StartNetwork();
-        await Server.WaitAssertion(Capture);
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
         await RunSeconds(0.5f);
         var emp = SEntMan.System<SharedEmpSystem>();
         var power = SEntMan.System<SharedPowerReceiverSystem>();
@@ -499,7 +521,7 @@ public sealed partial class MalfAiTest : GameTest
             }
             Assert.That(_role.Cpu, Is.EqualTo(65));
             var state = (MalfAiState) window.GetNewState();
-            Assert.That(state.CamerasRemaining, Is.EqualTo(45));
+            Assert.That(state.CamerasRemaining, Is.EqualTo(36));
             Assert.That(state.Sectors.Single().Apc, Is.EqualTo(_netApc));
         });
     }
@@ -508,7 +530,11 @@ public sealed partial class MalfAiTest : GameTest
     public async Task LockdownRequiresAiControlAndAccessBeforeClosingAndBolting()
     {
         await StartNetwork();
-        await Server.WaitAssertion(Capture);
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
         await RunSeconds(0.5f);
         EntityUid door = default;
         var doors = SEntMan.System<SharedDoorSystem>();
@@ -569,7 +595,11 @@ public sealed partial class MalfAiTest : GameTest
     public async Task CuttingAirlockWiresCancelsLockdownAndPreservesPinnedBolts()
     {
         await StartNetwork();
-        await Server.WaitAssertion(Capture);
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
         await RunSeconds(0.5f);
         EntityUid door = default, pinned = default;
         var doors = SEntMan.System<SharedDoorSystem>();
@@ -612,7 +642,11 @@ public sealed partial class MalfAiTest : GameTest
     public async Task OpenAirlockClosesBeforeBoltingAndTimesOutWithoutOpening()
     {
         await StartNetwork();
-        await Server.WaitAssertion(Capture);
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
         await RunSeconds(0.5f);
         EntityUid door = default;
         var doors = SEntMan.System<SharedDoorSystem>();
@@ -663,7 +697,11 @@ public sealed partial class MalfAiTest : GameTest
         await StartNetwork();
         EntityUid light = default, door = default, bolted = default, manual = default;
         var doors = SEntMan.System<SharedDoorSystem>();
-        await Server.WaitAssertion(Capture);
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+        });
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
@@ -715,8 +753,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(doors.IsBolted(bolted), Is.True);
             Assert.That(doors.IsBolted(manual), Is.True);
             var state = (MalfAiState) _rule.Window!.GetNewState();
-            Assert.That(state.LightsRemaining, Is.InRange(29, 31));
-            Assert.That(state.LockdownRemaining, Is.InRange(54, 56));
+            Assert.That(state.LightsRemaining, Is.InRange(22, 24));
+            Assert.That(state.LockdownRemaining, Is.InRange(42, 44));
         });
     }
 
@@ -726,6 +764,7 @@ public sealed partial class MalfAiTest : GameTest
         await StartNetwork();
         await Server.WaitAssertion(() =>
         {
+            Specialize(MalfAiSpecialization.Control);
             // Both deadlines fall on the first tick after the link is established.
             _rule.CaptureDuration = _rule.IncomeInterval = _rule.HoldDuration = 0.001f;
             Capture();
@@ -772,6 +811,8 @@ public sealed partial class MalfAiTest : GameTest
         await StartNetwork();
         await Server.WaitAssertion(() =>
         {
+            Specialize(MalfAiSpecialization.Control);
+            OpenShop();
             Capture();
             Assert.That(_rule.Target, Is.EqualTo(_apc));
             Assert.That(SEntMan.System<SharedEmpSystem>().TryEmpEffects(_camera, 0, TimeSpan.FromSeconds(1)), Is.True);
@@ -875,6 +916,7 @@ public sealed partial class MalfAiTest : GameTest
         await StartNetwork();
         await Server.WaitAssertion(() =>
         {
+            Specialize(MalfAiSpecialization.Control);
             Capture();
             Assert.That(_rule.Target, Is.EqualTo(_apc));
             SEntMan.System<SharedMindSystem>().WipeMind(_mind);
@@ -898,7 +940,8 @@ public sealed partial class MalfAiTest : GameTest
             Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
             Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
             _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
-            _rule.CaptureDuration = 0.3f;
+            // Control scales capture; tune the base value so legacy tests keep 0.3s effective capture.
+            _rule.CaptureDuration = 0.3f * 15f / 18f;
             _rule.IncomeInterval = 1;
         });
         await RunTicksSync(5);
@@ -907,6 +950,124 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
             _role = role!.Value.Comp2;
         });
+    }
+
+    [TestCase(MalfAiSpecialization.Stealth, 15, 9, 20, 4)]
+    [TestCase(MalfAiSpecialization.Expansion, 12, 7, 15, 1)]
+    public async Task SpecializationControlsTimingAndTelemetry(MalfAiSpecialization choice,
+        int capture, int accelerated, int income, int threshold)
+    {
+        await StartNetwork();
+        var targets = new List<EntityUid> { _apc };
+        await Server.WaitAssertion(() =>
+        {
+            _rule.CaptureDuration = _rule.IncomeInterval = 15;
+            OpenShop();
+            var window = _rule.Window!;
+            window.HandleMessage(new MalfAiSpecializeMessage((MalfAiSpecialization) 255));
+            _role.Cpu = _rule.MonitorCost;
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Capture();
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.None));
+            Assert.That(_role.Monitor, Is.False);
+            Assert.That(_role.Cpu, Is.EqualTo(_rule.MonitorCost));
+            Assert.That(_rule.Target, Is.Null);
+            _role.Cpu = 0;
+            window.HandleMessage(new MalfAiSpecializeMessage(choice));
+            window.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
+            var state = (MalfAiState) window.GetNewState();
+            Assert.That(state.Specialization, Is.EqualTo(choice));
+            Assert.That(state.IncomeInterval, Is.EqualTo(income));
+            Assert.That(state.AcceleratedDuration, Is.EqualTo(accelerated));
+            Capture();
+            Assert.That(_rule.Remaining, Is.EqualTo(capture));
+        });
+        await RunSeconds(capture + income - 0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Count, Is.EqualTo(1));
+            Assert.That(_role.Cpu, Is.Zero);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(1));
+            for (var x = 1; x <= 3; x++)
+                targets.Add(SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(x, 0))));
+            _rule.CaptureDuration = 0.1f;
+        });
+        await RunTicksSync(5);
+        for (var i = 0; i < targets.Count; i++)
+        {
+            if (i > 0)
+            {
+                await Server.WaitAssertion(() => Capture(targets[i]));
+                await RunSeconds(0.3f);
+            }
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(_rule.Links.Count, Is.EqualTo(i + 1));
+                var ev = new PowerMonitoringDeviceLoadEvent(SComp<TransformComponent>(_apc).GridUid!.Value, _apc);
+                SEntMan.EventBus.RaiseEvent(EventSource.Local, ref ev);
+                Assert.That(ev.ExtraLoad, Is.EqualTo(i + 1 >= threshold ? 2500d : 0d));
+            });
+        }
+    }
+
+    [Test]
+    public async Task UnlocksRequireLiveLinksEvenBeforeNextNetworkTick()
+    {
+        await StartNetwork();
+        EntityUid second = default, third = default, door = default;
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Required = 3;
+            _rule.IncomeInterval = 100;
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            third = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(3, 0)));
+            door = SpawnAtCenter("Airlock");
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(door, false);
+            Specialize(MalfAiSpecialization.Control);
+            OpenShop();
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        var lockdown = new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc);
+        var buy = new MalfAiPurchaseMessage(MalfAiModule.Accelerator);
+        await Server.WaitAssertion(() =>
+        {
+            _role.Cpu = _rule.AcceleratorCost + _rule.LockdownCost;
+            _rule.Window!.HandleMessage(lockdown);
+            Assert.That(_rule.Doors, Is.Empty);
+            Capture(second);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.HandleMessage(buy);
+            Assert.That(_role.Accelerator, Is.False);
+            _rule.Window.HandleMessage(lockdown);
+            Assert.That(_rule.Doors.ContainsKey(door), Is.True);
+            Assert.That(_role.Cpu, Is.EqualTo(_rule.AcceleratorCost));
+            Capture(third);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Count, Is.EqualTo(3));
+            var apcs = SEntMan.System<ApcSystem>();
+            apcs.ApcToggleBreaker(third);
+            _rule.Window!.HandleMessage(buy);
+            Assert.That(_role.Accelerator, Is.False);
+            Assert.That(_role.Cpu, Is.EqualTo(_rule.AcceleratorCost));
+            apcs.ApcToggleBreaker(third);
+            _rule.Window.HandleMessage(buy);
+            Assert.That(_role.Accelerator, Is.True);
+            Assert.That(_role.Cpu, Is.Zero);
+            apcs.ApcToggleBreaker(third);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() => Assert.That(_role.Accelerator, Is.True));
     }
 
     [Test]
@@ -929,6 +1090,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
             _role = role!.Value.Comp2;
+            Specialize(MalfAiSpecialization.Control);
             Capture();
             Capture(second);
             Assert.That(_rule.Target, Is.EqualTo(_apc));
@@ -977,7 +1139,10 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
-            Assert.That(role!.Value.Comp2.Cpu, Is.Zero);
+            _role = role!.Value.Comp2;
+            Assert.That(_role.Cpu, Is.Zero);
+            Specialize(MalfAiSpecialization.Control);
+            Assert.That(_role.Cpu, Is.Zero, "Specialization selection must not grant CPU.");
             Assert.That(ActionCount(_brain), Is.EqualTo(2));
             Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
             Capture(second);
@@ -1036,8 +1201,9 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
             _ruleId = gameRule!.Value.Owner;
             _rule = SComp<MalfAiRuleComponent>(_ruleId);
-            _rule.CaptureDuration = 1;
-            _rule.AcceleratedDuration = 0.5f;
+            // Control scales capture durations; tune base values to preserve this harness's effective timings.
+            _rule.CaptureDuration = 1f * 15f / 18f;
+            _rule.AcceleratedDuration = 0.5f * 9f / 11f;
             _rule.IncomeInterval = 1;
             _rule.HoldDuration = 3;
             _rule.MonitorCost = 1;
@@ -1064,7 +1230,11 @@ public sealed partial class MalfAiTest : GameTest
             var laws = SEntMan.System<SiliconLawSystem>();
             laws.SetLaws([new SiliconLaw { LawString = "Test upload", Order = 1 }], _brain);
             Assert.That(laws.GetLaws(_brain).Laws.Single().LawString, Is.EqualTo("Test upload"));
-            Assert.That(_rule.Window.GetNewState(), Is.TypeOf<MalfAiState>());
+            var state = (MalfAiState) _rule.Window.GetNewState();
+            Assert.That(state.Specialization, Is.EqualTo(MalfAiSpecialization.None));
+            _rule.Window.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(((MalfAiState) _rule.Window.GetNewState()).Specialization, Is.EqualTo(MalfAiSpecialization.Control));
             Assert.That(Ticker.StartGameRule(Rule), Is.True);
         });
 
@@ -1094,8 +1264,11 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             AssertNoRole();
+            Assert.That(SEntMan.EntityQuery<MalfAiRoleComponent>().Any(), Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
             Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+            var laws = SEntMan.System<SiliconLawSystem>();
+            Assert.That(laws.GetLaws(_brain).Laws.Single().LawString, Is.EqualTo("Test upload"));
             Ticker.RestartRound();
             Ticker.PauseStart();
         });
@@ -1251,7 +1424,7 @@ public sealed partial class MalfAiTest : GameTest
             var wire = SEntMan.System<WiresSystem>().TryGetWires<AiInteractWireAction>(_apc).Single();
             Assert.That(wire.Action!.Mend(engineer, wire), Is.True);
             Capture();
-            Assert.That(_rule.Remaining, Is.EqualTo(0.5f));
+            Assert.That(_rule.Remaining, Is.EqualTo(0.5f).Within(0.001f));
         });
         await RunSeconds(0.7f);
     }
@@ -1282,6 +1455,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
             Assert.That(SComp<PowerNetworkBatteryComponent>(_apc).NetworkBattery.CurrentStorage, Is.Positive);
             Assert.That(_role.Completed, Is.True);
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(_role.Accelerator, Is.True, "The accelerator stays after links fall below its unlock.");
             _rule.CpuCapacity = 12;
             Capture();
             Assert.That(_rule.Target, Is.Null, "A repair must protect this APC against immediate recapture.");
@@ -1312,6 +1487,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Window, Is.Null);
             Assert.That(_rule.Links, Is.Empty);
             Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(_role.Accelerator, Is.True);
             shop.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
         });
         await RunSeconds(1.2f);
@@ -1330,6 +1507,8 @@ public sealed partial class MalfAiTest : GameTest
         {
             Assert.That(ActionCount(_brain), Is.EqualTo(2));
             Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(_role.Accelerator, Is.True);
             // Install a fresh shell on the same station, before physics can move it off the test tile.
             _borg = SpawnAtCenter("BorgChassisGeneric");
             var tracker = SEntMan.AddComponent<StationTrackerComponent>(_borg);
@@ -1349,6 +1528,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(ActionCount(_borg), Is.Zero);
             Assert.That(ActionCount(_brain), Is.Zero);
             Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(_role.Accelerator, Is.True);
             Remove(board);
             Assert.That(ServerSession.AttachedEntity, Is.EqualTo(_brain));
         });
@@ -1358,6 +1539,9 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_role.Cpu, Is.EqualTo(cpu));
             Assert.That(ActionCount(_brain), Is.EqualTo(2));
             Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+            Assert.That(_rule.Window, Is.Not.Null);
+            _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Expansion));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control), "A returned AI cannot choose again.");
             Capture();
         });
         await RunSeconds(0.7f);
@@ -1372,13 +1556,20 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Window, Is.Null);
             Assert.That(_rule.Links, Is.Empty);
             Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(_role.Accelerator, Is.True);
             Assert.That(ActionCount(_brain), Is.Zero);
         });
         Client.SetConnectTarget(Server);
         await Client.WaitPost(() => net.ClientConnect(null!, 0, name));
         await RunTicksSync(20);
         await RunUntilSynced();
-        await Server.WaitAssertion(() => Assert.That(ActionCount(_brain), Is.EqualTo(2)));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(_role.Accelerator, Is.True);
+        });
     }
 
     private async Task CheckCorePower()
@@ -1412,6 +1603,15 @@ public sealed partial class MalfAiTest : GameTest
     {
         if (_rule.Window == null)
             Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+    }
+
+    private void Specialize(MalfAiSpecialization specialization)
+    {
+        OpenShop();
+        var window = _rule.Window!;
+        window.HandleMessage(new MalfAiSpecializeMessage(specialization));
+        Assert.That(_role.Specialization, Is.EqualTo(specialization));
+        window.Close();
     }
 
     private void StartFinale()

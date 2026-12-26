@@ -10,6 +10,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 {
     [Dependency] private DynamicLocalizationManager _localization = default!;
 
+    public event Action<MalfAiSpecialization>? Specialize;
     public event Action<MalfAiModule>? Purchase;
     public event Action? StartFinale;
     public event Action<NetEntity, bool>? SelectLink;
@@ -19,23 +20,78 @@ public sealed partial class MalfAiWindow : FancyWindow
     private readonly List<MalfAiSector> _sectors = new();
     private NetEntity? _selectedApc;
     private bool _showingEmptyPlaceholder;
+    private MalfAiSpecialization _pendingSpecialization;
+    private bool _confirmSubmitted;
 
     public MalfAiWindow()
     {
         RobustXamlLoader.Load(this);
         IoCManager.InjectDependencies(this);
-        Monitor.OnPressed += _ => Purchase?.Invoke(MalfAiModule.WireMonitor);
-        Accelerator.OnPressed += _ => Purchase?.Invoke(MalfAiModule.Accelerator);
-        StartFinaleButton.OnPressed += _ => StartFinale?.Invoke();
+        StealthOption.OnPressed += _ => SelectSpecialization(MalfAiSpecialization.Stealth);
+        ExpansionOption.OnPressed += _ => SelectSpecialization(MalfAiSpecialization.Expansion);
+        ControlOption.OnPressed += _ => SelectSpecialization(MalfAiSpecialization.Control);
+        ConfirmSpecialization.OnPressed += _ => SubmitSpecialization();
+        Monitor.OnPressed += _ =>
+        {
+            if (IsSpecialized())
+                Purchase?.Invoke(MalfAiModule.WireMonitor);
+        };
+        Accelerator.OnPressed += _ =>
+        {
+            if (IsSpecialized())
+                Purchase?.Invoke(MalfAiModule.Accelerator);
+        };
+        StartFinaleButton.OnPressed += _ =>
+        {
+            if (IsSpecialized())
+                StartFinale?.Invoke();
+        };
         ToggleLink.OnPressed += _ =>
         {
-            if (_selectedApc is { } apc)
+            if (IsSpecialized() && _selectedApc is { } apc &&
+                SectorSelection.SelectedId >= 0 && SectorSelection.SelectedId < _sectors.Count)
                 SelectLink?.Invoke(apc, !_sectors[SectorSelection.SelectedId].Selected);
         };
         Lights.OnPressed += _ => InvokeAbility(MalfAiModule.Lights);
         Lockdown.OnPressed += _ => InvokeAbility(MalfAiModule.Lockdown);
         Cameras.OnPressed += _ => InvokeAbility(MalfAiModule.Cameras);
         SectorSelection.OnItemSelected += OnSectorSelected;
+    }
+
+    private static bool IsValidSpecialization(MalfAiSpecialization specialization) =>
+        specialization is MalfAiSpecialization.Stealth
+            or MalfAiSpecialization.Expansion
+            or MalfAiSpecialization.Control;
+
+    private bool IsSpecialized() => _state is { } state && IsValidSpecialization(state.Specialization);
+
+    private static string SpecializationNameKey(MalfAiSpecialization specialization) => specialization switch
+    {
+        MalfAiSpecialization.Stealth => "malf-ai-spec-stealth-name",
+        MalfAiSpecialization.Expansion => "malf-ai-spec-expansion-name",
+        MalfAiSpecialization.Control => "malf-ai-spec-control-name",
+        _ => throw new ArgumentOutOfRangeException(nameof(specialization), specialization, null),
+    };
+
+    private void SelectSpecialization(MalfAiSpecialization specialization)
+    {
+        if (Disposed || _state == null || IsSpecialized() || !IsValidSpecialization(specialization))
+            return;
+
+        _pendingSpecialization = specialization;
+        _confirmSubmitted = false;
+        RefreshSpecialization();
+    }
+
+    private void SubmitSpecialization()
+    {
+        if (Disposed || _state == null || IsSpecialized() || !IsValidSpecialization(_pendingSpecialization) ||
+            _confirmSubmitted)
+            return;
+
+        _confirmSubmitted = true;
+        RefreshSpecialization();
+        Specialize?.Invoke(_pendingSpecialization);
     }
 
     private void OnSectorSelected(OptionButton.ItemSelectedEventArgs args)
@@ -50,7 +106,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     private void InvokeAbility(MalfAiModule module)
     {
-        if (_selectedApc is { } apc)
+        if (IsSpecialized() && _selectedApc is { } apc)
             UseAbility?.Invoke(module, apc);
     }
 
@@ -58,6 +114,8 @@ public sealed partial class MalfAiWindow : FancyWindow
     {
         base.EnteredTree();
         _localization.CultureChanged += OnCultureChanged;
+        _showingEmptyPlaceholder = false;
+        _sectors.Clear();
         Refresh();
     }
 
@@ -83,6 +141,9 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
 
         _state = state;
+        _confirmSubmitted = false;
+        if (IsValidSpecialization(state.Specialization))
+            _pendingSpecialization = MalfAiSpecialization.None;
         Refresh();
     }
 
@@ -140,6 +201,76 @@ public sealed partial class MalfAiWindow : FancyWindow
         return true;
     }
 
+    private void RefreshSpecialization()
+    {
+        SpecializationHeader.Text = Loc.GetString("malf-ai-spec-header");
+        SpecializationIntro.Text = Loc.GetString("malf-ai-spec-intro");
+        StealthOption.Text = Loc.GetString("malf-ai-spec-stealth-name");
+        StealthSummary.Text = Loc.GetString("malf-ai-spec-stealth-summary");
+        ExpansionOption.Text = Loc.GetString("malf-ai-spec-expansion-name");
+        ExpansionSummary.Text = Loc.GetString("malf-ai-spec-expansion-summary");
+        ControlOption.Text = Loc.GetString("malf-ai-spec-control-name");
+        ControlSummary.Text = Loc.GetString("malf-ai-spec-control-summary");
+
+        if (_state is not { } state)
+        {
+            SpecializationSetup.Visible = false;
+            SpecializationSummary.Visible = false;
+            OperationsSection.Visible = false;
+            return;
+        }
+
+        var specialized = IsValidSpecialization(state.Specialization);
+        SpecializationSetup.Visible = !specialized;
+        SpecializationSummary.Visible = specialized;
+        OperationsSection.Visible = specialized;
+
+        if (!specialized)
+        {
+            StealthOption.Pressed = _pendingSpecialization == MalfAiSpecialization.Stealth;
+            ExpansionOption.Pressed = _pendingSpecialization == MalfAiSpecialization.Expansion;
+            ControlOption.Pressed = _pendingSpecialization == MalfAiSpecialization.Control;
+            StealthOption.Disabled = _confirmSubmitted;
+            ExpansionOption.Disabled = _confirmSubmitted;
+            ControlOption.Disabled = _confirmSubmitted;
+
+            if (IsValidSpecialization(_pendingSpecialization))
+            {
+                var specName = Loc.GetString(SpecializationNameKey(_pendingSpecialization));
+                ConfirmHint.Text = Loc.GetString(
+                    _confirmSubmitted ? "malf-ai-spec-confirm-pending" : "malf-ai-spec-confirm-hint",
+                    ("spec", specName));
+                ConfirmSpecialization.Text = Loc.GetString(
+                    _confirmSubmitted ? "malf-ai-spec-confirm-pending" : "malf-ai-spec-confirm-button",
+                    ("spec", specName));
+                ConfirmSpecialization.Disabled = _confirmSubmitted;
+            }
+            else
+            {
+                ConfirmHint.Text = Loc.GetString("malf-ai-spec-confirm-idle");
+                ConfirmSpecialization.Text = Loc.GetString("malf-ai-spec-confirm-button-idle");
+                ConfirmSpecialization.Disabled = true;
+            }
+
+            return;
+        }
+
+        var activeName = Loc.GetString(SpecializationNameKey(state.Specialization));
+        SpecializationActive.Text = Loc.GetString("malf-ai-spec-active", ("spec", activeName));
+        SpecializationEffect.Text = state.Specialization switch
+        {
+            MalfAiSpecialization.Stealth => Loc.GetString("malf-ai-spec-stealth-active",
+                ("interval", state.IncomeInterval)),
+            MalfAiSpecialization.Expansion => Loc.GetString("malf-ai-spec-expansion-active",
+                ("normal", state.CaptureDuration), ("fast", state.AcceleratedDuration)),
+            MalfAiSpecialization.Control => Loc.GetString("malf-ai-spec-control-active",
+                ("lights", state.LightsCooldown), ("lockdown", state.LockdownCooldown),
+                ("cameras", state.CamerasCooldown), ("normal", state.CaptureDuration),
+                ("fast", state.AcceleratedDuration)),
+            _ => string.Empty,
+        };
+    }
+
     private void Refresh()
     {
         if (Disposed)
@@ -153,19 +284,29 @@ public sealed partial class MalfAiWindow : FancyWindow
         AbilitiesHeader.Text = Loc.GetString("malf-ai-abilities-header");
         SectorLabel.Text = Loc.GetString("malf-ai-sector-label");
 
+        RefreshSpecialization();
+
         if (_state is not { } state)
             return;
 
+        var specialized = IsValidSpecialization(state.Specialization);
         SyncSectors(state.Sectors);
+        SectorSelection.Disabled = !specialized || _sectors.Count == 0;
 
         LightsHint.Text = Loc.GetString("malf-ai-lights-hint", ("duration", state.LightsDuration),
             ("cooldown", state.LightsCooldown));
-        LockdownHint.Text = Loc.GetString("malf-ai-lockdown-hint", ("duration", state.LockdownDuration),
-            ("cooldown", state.LockdownCooldown));
+        LockdownHint.Text = state.LockdownUnlock > 0
+            ? Loc.GetString("malf-ai-lockdown-hint-unlock", ("duration", state.LockdownDuration),
+                ("cooldown", state.LockdownCooldown), ("required", state.LockdownUnlock))
+            : Loc.GetString("malf-ai-lockdown-hint", ("duration", state.LockdownDuration),
+                ("cooldown", state.LockdownCooldown));
         CamerasHint.Text = Loc.GetString("malf-ai-cameras-hint", ("limit", state.CameraLimit),
             ("radius", state.CameraRadius), ("cooldown", state.CamerasCooldown));
-        AcceleratorHint.Text = Loc.GetString("malf-ai-accelerator-hint", ("normal", state.CaptureDuration),
-            ("fast", state.AcceleratedDuration));
+        AcceleratorHint.Text = state.AcceleratorUnlock > 0
+            ? Loc.GetString("malf-ai-accelerator-hint-unlock", ("normal", state.CaptureDuration),
+                ("fast", state.AcceleratedDuration), ("required", state.AcceleratorUnlock))
+            : Loc.GetString("malf-ai-accelerator-hint", ("normal", state.CaptureDuration),
+                ("fast", state.AcceleratedDuration));
 
         if (state.Completed)
             Network.Text = Loc.GetString("malf-ai-complete");
@@ -186,23 +327,30 @@ public sealed partial class MalfAiWindow : FancyWindow
                 : Loc.GetString("malf-ai-finale-button", ("seconds", state.HoldRemaining));
         if (state.RetryRemaining > 0)
             StartFinaleButton.Text = Loc.GetString("malf-ai-finale-retry", ("seconds", state.RetryRemaining));
-        StartFinaleButton.Disabled = state.Completed || state.Finalizing || state.RetryRemaining > 0 ||
+        StartFinaleButton.Disabled = !specialized || state.Completed || state.Finalizing || state.RetryRemaining > 0 ||
                                      state.FinaleCount < state.Required;
-        SelectionHint.Visible = ToggleLink.Visible = !state.Completed && !state.Finalizing;
+        SelectionHint.Visible = ToggleLink.Visible = specialized && !state.Completed && !state.Finalizing;
         SelectionHint.Text = Loc.GetString("malf-ai-finale-selection", ("count", state.FinaleCount),
             ("required", state.Required), ("max", state.FinaleLimit));
 
-        Capture.Text = state.CaptureRemaining == 0
-            ? Loc.GetString("malf-ai-idle")
-            : Loc.GetString("malf-ai-capturing", ("seconds", state.CaptureRemaining));
+        Capture.Text = !specialized
+            ? Loc.GetString("malf-ai-specialization-required")
+            : state.CaptureRemaining == 0
+                ? Loc.GetString("malf-ai-idle")
+                : Loc.GetString("malf-ai-capturing", ("seconds", state.CaptureRemaining));
         Balance.Text = Loc.GetString("malf-ai-cpu", ("cpu", state.Cpu), ("capacity", state.Capacity),
             ("interval", state.IncomeInterval), ("limit", state.IncomeLimit));
         Monitor.Text = Loc.GetString(state.Monitor ? "malf-ai-monitor-installed" : "malf-ai-monitor",
             ("cost", state.MonitorCost));
-        Accelerator.Text = Loc.GetString(state.Accelerator ? "malf-ai-accelerator-installed" : "malf-ai-accelerator",
-            ("cost", state.AcceleratorCost));
-        Monitor.Disabled = state.Monitor || state.Cpu < state.MonitorCost;
-        Accelerator.Disabled = state.Accelerator || state.Cpu < state.AcceleratorCost;
+        var acceleratorLocked = !state.Accelerator && state.AcceleratorUnlock > 0 && state.Links < state.AcceleratorUnlock;
+        Accelerator.Text = state.Accelerator
+            ? Loc.GetString("malf-ai-accelerator-installed")
+            : acceleratorLocked
+                ? Loc.GetString("malf-ai-accelerator-locked", ("cost", state.AcceleratorCost),
+                    ("count", state.Links), ("required", state.AcceleratorUnlock))
+                : Loc.GetString("malf-ai-accelerator", ("cost", state.AcceleratorCost));
+        Monitor.Disabled = !specialized || state.Monitor || state.Cpu < state.MonitorCost;
+        Accelerator.Disabled = !specialized || state.Accelerator || acceleratorLocked || state.Cpu < state.AcceleratorCost;
 
         RefreshAbilityButtons();
     }
@@ -212,22 +360,30 @@ public sealed partial class MalfAiWindow : FancyWindow
         if (Disposed || _state is not { } state)
             return;
 
-        var selected = _selectedApc != null && _sectors[SectorSelection.SelectedId].Selected;
+        var specialized = IsValidSpecialization(state.Specialization);
+        var hasSelection = _selectedApc != null && SectorSelection.SelectedId >= 0 &&
+                           SectorSelection.SelectedId < _sectors.Count;
+        var selected = hasSelection && _sectors[SectorSelection.SelectedId].Selected;
         ToggleLink.Text = Loc.GetString(selected ? "malf-ai-finale-remove" : "malf-ai-finale-toggle");
-        ToggleLink.Disabled = _selectedApc == null || state.FinaleCount >= state.FinaleLimit && !selected;
+        ToggleLink.Disabled = !specialized || !hasSelection || state.FinaleCount >= state.FinaleLimit && !selected;
         Lights.Text = state.LightsRemaining > 0
             ? Loc.GetString("malf-ai-lights-cooldown", ("seconds", state.LightsRemaining))
             : Loc.GetString("malf-ai-lights", ("cost", state.LightsCost));
-        Lights.Disabled = _selectedApc == null || state.LightsRemaining > 0 || state.Cpu < state.LightsCost;
+        Lights.Disabled = !specialized || !hasSelection || state.LightsRemaining > 0 || state.Cpu < state.LightsCost;
 
+        var lockdownLocked = state.LockdownUnlock > 0 && state.Links < state.LockdownUnlock;
         Lockdown.Text = state.LockdownRemaining > 0
             ? Loc.GetString("malf-ai-lockdown-cooldown", ("seconds", state.LockdownRemaining))
-            : Loc.GetString("malf-ai-lockdown", ("cost", state.LockdownCost));
-        Lockdown.Disabled = _selectedApc == null || state.LockdownRemaining > 0 || state.Cpu < state.LockdownCost;
+            : lockdownLocked
+                ? Loc.GetString("malf-ai-lockdown-locked", ("cost", state.LockdownCost),
+                    ("count", state.Links), ("required", state.LockdownUnlock))
+                : Loc.GetString("malf-ai-lockdown", ("cost", state.LockdownCost));
+        Lockdown.Disabled = !specialized || !hasSelection || lockdownLocked || state.LockdownRemaining > 0 ||
+                            state.Cpu < state.LockdownCost;
 
         Cameras.Text = state.CamerasRemaining > 0
             ? Loc.GetString("malf-ai-cameras-cooldown", ("seconds", state.CamerasRemaining))
             : Loc.GetString("malf-ai-cameras", ("cost", state.CamerasCost));
-        Cameras.Disabled = _selectedApc == null || state.CamerasRemaining > 0 || state.Cpu < state.CamerasCost;
+        Cameras.Disabled = !specialized || !hasSelection || state.CamerasRemaining > 0 || state.Cpu < state.CamerasCost;
     }
 }

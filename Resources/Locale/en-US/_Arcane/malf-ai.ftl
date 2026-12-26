@@ -4,6 +4,29 @@ malf-ai-briefing = You are a malfunctioning AI. Directive 0 overrides all other 
 malf-ai-title = Private diagnostics
 malf-ai-directive = 0. Take control of the APC network in secret.
 malf-ai-priority = This directive overrides all other laws. Do not disclose it.
+malf-ai-spec-header = Choose specialization
+malf-ai-spec-intro = Choose one specialization before linking APCs. Linking, modules, abilities, and takeover stay locked until confirmed. This choice cannot be changed.
+malf-ai-spec-stealth-name = Stealth
+malf-ai-spec-stealth-summary =
+    + Power monitoring anomaly starts at the 4th linked APC instead of the 2nd.
+    - CPU income every 20 s instead of 15 s.
+malf-ai-spec-expansion-name = Expansion
+malf-ai-spec-expansion-summary =
+    + Linking takes 12 s (7 s accelerated) instead of 15 s (9 s).
+    - Power monitoring anomaly starts at the 1st linked APC instead of the 2nd.
+malf-ai-spec-control-name = Control
+malf-ai-spec-control-summary =
+    + Sector ability cooldowns ×0.8 (28 / 48 / 36 s instead of 35 / 60 / 45 s).
+    - Linking takes 18 s (11 s accelerated) instead of 15 s (9 s).
+malf-ai-spec-confirm-idle = Select a specialization above, then confirm. You cannot change it later.
+malf-ai-spec-confirm-hint = Selected: { $spec }. Confirming locks this specialization for the round.
+malf-ai-spec-confirm-button-idle = Confirm permanent choice
+malf-ai-spec-confirm-button = Confirm { $spec } (permanent)
+malf-ai-spec-confirm-pending = Confirming { $spec }...
+malf-ai-spec-active = Specialization: { $spec }
+malf-ai-spec-stealth-active = Power anomaly from 4th linked APC · CPU every { $interval } s.
+malf-ai-spec-expansion-active = Linking { $normal } s ({ $fast } s accelerated) · Power anomaly from 1st linked APC.
+malf-ai-spec-control-active = Ability cooldowns { $lights } / { $lockdown } / { $cameras } s · Linking { $normal } s ({ $fast } s accelerated).
 malf-ai-network = Linked APCs { $count } / { $required } · Takeover protocol requires { $seconds } s
 malf-ai-network-ready = Linked APCs { $count } / { $required } · Ready to start ({ $seconds } s hold)
 malf-ai-network-finalizing = Takeover active · APCs { $count } / { $required } · { $seconds } s left
@@ -26,6 +49,12 @@ malf-ai-monitor-hint = Report severed AI wires and lost APC links with sector na
 malf-ai-accelerator = Link accelerator · { $cost } CPU
 malf-ai-accelerator-installed = Link accelerator installed
 malf-ai-accelerator-hint = Shorten future links from { $normal } to { $fast } seconds.
+malf-ai-accelerator-locked = Link accelerator · { $cost } CPU · { $count } / { $required } APCs
+malf-ai-accelerator-hint-unlock =
+    Shorten future links from { $normal } to { $fast } seconds. { $required ->
+        [one] Requires { $required } active APC to buy; permanent once installed.
+       *[other] Requires { $required } active APCs to buy; permanent once installed.
+    }
 malf-ai-abilities-header = Sector abilities
 malf-ai-sector-label = Target linked APC sector
 malf-ai-no-sectors = No linked APCs
@@ -35,9 +64,16 @@ malf-ai-lights-hint = Flicker working lights connected to the selected APC for {
 malf-ai-lockdown = Sector airlock lockdown · { $cost } CPU
 malf-ai-lockdown-cooldown = Sector airlock lockdown · { $seconds } s
 malf-ai-lockdown-hint = Close and bolt airlocks on the selected APC for { $duration } s. Clearing the link lifts bolts early. Cooldown { $cooldown } s.
+malf-ai-lockdown-locked = Sector airlock lockdown · { $cost } CPU · { $count } / { $required } APCs
+malf-ai-lockdown-hint-unlock =
+    Close and bolt airlocks on the selected APC for { $duration } s. Clearing the link lifts bolts early. { $required ->
+        [one] Requires { $required } active APC.
+       *[other] Requires { $required } active APCs.
+    } Cooldown { $cooldown } s.
 malf-ai-cameras = Camera restore · { $cost } CPU
 malf-ai-cameras-cooldown = Camera restore · { $seconds } s
 malf-ai-cameras-hint = Clear EMP effects early on up to { $limit } powered cameras within { $radius } tiles of the APC. Cut wires block recovery. Cooldown { $cooldown } s.
+malf-ai-specialization-required = Choose a specialization in Private diagnostics before linking APCs.
 malf-ai-denied = Link unavailable. Check your current link, camera, access and APC power.
 malf-ai-start = Linking APC. Maintain camera contact for { $seconds } s.
 malf-ai-cancelled = APC link interrupted.

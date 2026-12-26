@@ -26,6 +26,21 @@ public enum MalfAiModule : byte
 }
 
 [Serializable, NetSerializable]
+public enum MalfAiSpecialization : byte
+{
+    None,
+    Stealth,
+    Expansion,
+    Control,
+}
+
+[Serializable, NetSerializable]
+public sealed class MalfAiSpecializeMessage(MalfAiSpecialization specialization) : EuiMessageBase
+{
+    public readonly MalfAiSpecialization Specialization = specialization;
+}
+
+[Serializable, NetSerializable]
 public sealed class MalfAiStartMessage : EuiMessageBase;
 
 [Serializable, NetSerializable]
@@ -67,6 +82,9 @@ public sealed class MalfAiState : EuiStateBase
     public int Required;
     public int HoldRemaining;
     public int CaptureRemaining;
+    public MalfAiSpecialization Specialization;
+    public int AcceleratorUnlock;
+    public int LockdownUnlock;
     public int MonitorCost;
     public int AcceleratorCost;
     public float IncomeInterval;

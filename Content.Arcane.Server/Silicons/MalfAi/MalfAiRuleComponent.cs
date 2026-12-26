@@ -40,6 +40,8 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public bool Finalizing;
     [ViewVariables] public TimeSpan FinaleReady;
     public int FinaleLimit => Required + FinaleReserves;
+    public int AcceleratorUnlock => Math.Min(3, Required);
+    public int LockdownUnlock => Math.Min(2, Required);
     [ViewVariables] public TimeSpan? BackupUntil;
     public int LastCooldown;
     [ViewVariables] public readonly Dictionary<EntityUid, TimeSpan> ProtectedUntil = new();

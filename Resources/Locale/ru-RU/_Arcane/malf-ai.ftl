@@ -4,6 +4,29 @@ malf-ai-briefing = Вы — сбойный ИИ. Директива № 0 име
 malf-ai-title = Закрытая диагностика
 malf-ai-directive = 0. Тайно захватите сеть ЛКП.
 malf-ai-priority = Эта директива важнее всех законов. Храните её в тайне.
+malf-ai-spec-header = Выбор специализации
+malf-ai-spec-intro = Подтвердите специализацию, чтобы захватывать ЛКП, покупать модули и управлять сетью. Выбор действует до конца раунда.
+malf-ai-spec-stealth-name = Скрытность
+malf-ai-spec-stealth-summary =
+    + Консоль питания покажет аномалию только после захвата 4 ЛКП вместо 2.
+    − CPU начисляются раз в 20 с вместо 15 с.
+malf-ai-spec-expansion-name = Экспансия
+malf-ai-spec-expansion-summary =
+    + Захват занимает 12 с вместо 15 с, с ускорителем — 7 с вместо 9 с.
+    − Консоль питания покажет аномалию уже при захвате первого ЛКП.
+malf-ai-spec-control-name = Контроль
+malf-ai-spec-control-summary =
+    + Способности перезаряжаются на 20 % быстрее. Свет — 28 с, шлюзы — 48 с, камеры — 36 с.
+    − Захват занимает 18 с вместо 15 с, с ускорителем — 11 с вместо 9 с.
+malf-ai-spec-confirm-idle = Выберите вариант выше и подтвердите. Позже сменить специализацию нельзя.
+malf-ai-spec-confirm-hint = Выбрано: { $spec }. Подтверждение закрепит эту специализацию до конца раунда.
+malf-ai-spec-confirm-button-idle = Подтвердить необратимый выбор
+malf-ai-spec-confirm-button = Подтвердить: { $spec } (необратимо)
+malf-ai-spec-confirm-pending = Подтверждение: { $spec }...
+malf-ai-spec-active = Специализация: { $spec }
+malf-ai-spec-stealth-active = Аномалия энергоконсоли с 4-го ЛКП · CPU раз в { $interval } с.
+malf-ai-spec-expansion-active = Захват — { $normal } с, с ускорителем — { $fast } с. Аномалия видна с первого ЛКП.
+malf-ai-spec-control-active = Перезарядка света — { $lights } с, шлюзов — { $lockdown } с, камер — { $cameras } с. Захват — { $normal } с, с ускорителем — { $fast } с.
 malf-ai-network = ЛКП { $count } / { $required } · Удерживайте сеть { $seconds } с после запуска
 malf-ai-network-ready = ЛКП под контролем { $count } / { $required } · Готово к запуску ({ $seconds } с)
 malf-ai-network-finalizing = Перехват активен · ЛКП { $count } / { $required } · Осталось { $seconds } с
@@ -26,6 +49,12 @@ malf-ai-monitor-hint = Сообщает о перерезанных провод
 malf-ai-accelerator = Ускоритель захвата · { $cost } CPU
 malf-ai-accelerator-installed = Ускоритель захвата установлен
 malf-ai-accelerator-hint = Сокращает время следующих захватов с { $normal } до { $fast } с.
+malf-ai-accelerator-locked = Ускоритель захвата · { $cost } CPU · ЛКП { $count } / { $required }
+malf-ai-accelerator-hint-unlock =
+    Сокращает время следующих захватов с { $normal } до { $fast } с. { $required ->
+        [one] Для покупки нужен { $required } действующий ЛКП.
+       *[other] Для покупки нужны { $required } действующих ЛКП.
+    } Ускоритель останется у вас даже при потере связи.
 malf-ai-abilities-header = Секторные способности
 malf-ai-sector-label = Целевой захваченный ЛКП
 malf-ai-no-sectors = Нет захваченных ЛКП
@@ -35,9 +64,16 @@ malf-ai-lights-hint = Исправные лампы в сети выбранно
 malf-ai-lockdown = Блокировка шлюзов · { $cost } CPU
 malf-ai-lockdown-cooldown = Блокировка шлюзов · { $seconds } с
 malf-ai-lockdown-hint = Закрывает шлюзы и опускает болты на { $duration } с. Сброс подключения снимает блокировку досрочно. Перезарядка { $cooldown } с.
+malf-ai-lockdown-locked = Блокировка шлюзов · { $cost } CPU · ЛКП { $count } / { $required }
+malf-ai-lockdown-hint-unlock =
+    Закрывает шлюзы и опускает болты на { $duration } с. Сброс подключения снимает блокировку досрочно. { $required ->
+        [one] Доступно от { $required } действующего ЛКП.
+       *[other] Доступно от { $required } действующих ЛКП.
+    } Перезарядка { $cooldown } с.
 malf-ai-cameras = Восстановление камер · { $cost } CPU
 malf-ai-cameras-cooldown = Восстановление камер · { $seconds } с
 malf-ai-cameras-hint = Досрочно снимает эффект ЭМИ с камер в радиусе { $radius } клеток от ЛКП. До { $limit } камер за раз. Нужны питание и целые провода. Перезарядка { $cooldown } с.
+malf-ai-specialization-required = Для захвата ЛКП подтвердите специализацию в окне «Закрытая диагностика».
 malf-ai-denied = Захват недоступен. Проверьте камеру, доступ и питание ЛКП. Одновременно можно захватывать только один ЛКП.
 malf-ai-start = Захват начат. Не теряйте ЛКП из поля зрения камеры в течение { $seconds } с.
 malf-ai-cancelled = Захват ЛКП прерван.

@@ -37,14 +37,17 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             Required = rule.Required,
             HoldRemaining = role.Completed ? 0 : (int) MathF.Ceiling(rule.HoldDuration - rule.Held),
             CaptureRemaining = (int) MathF.Ceiling(rule.Remaining),
+            Specialization = role.Specialization,
+            AcceleratorUnlock = rule.AcceleratorUnlock,
+            LockdownUnlock = rule.LockdownUnlock,
             Monitor = role.Monitor,
             Accelerator = role.Accelerator,
             MonitorCost = rule.MonitorCost,
             AcceleratorCost = rule.AcceleratorCost,
-            IncomeInterval = rule.IncomeInterval,
+            IncomeInterval = MalfAiRuleSystem.EffectiveIncomeInterval(rule, role),
             IncomeLimit = rule.IncomeLimit,
-            CaptureDuration = rule.CaptureDuration,
-            AcceleratedDuration = rule.AcceleratedDuration,
+            CaptureDuration = MalfAiRuleSystem.EffectiveCaptureDuration(rule, role),
+            AcceleratedDuration = MalfAiRuleSystem.EffectiveAcceleratedDuration(rule, role),
         };
         system.FillNetworkState(rule, role, state);
         return state;
@@ -55,7 +58,8 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
         if (rule.Window != this || IsShutDown)
             return;
 
-        if (msg is not (MalfAiPurchaseMessage or MalfAiStartMessage or MalfAiAbilityMessage or MalfAiSelectMessage))
+        if (msg is not (MalfAiSpecializeMessage or MalfAiPurchaseMessage or MalfAiStartMessage or
+            MalfAiAbilityMessage or MalfAiSelectMessage))
         {
             base.HandleMessage(msg);
             return;
@@ -66,6 +70,15 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             Close();
             return;
         }
+
+        if (msg is MalfAiSpecializeMessage specialize)
+        {
+            system.TrySpecialize(rule, role, specialize.Specialization);
+            return;
+        }
+
+        if (role.Specialization == MalfAiSpecialization.None)
+            return;
 
         switch (msg)
         {
@@ -82,7 +95,8 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 role.Cpu -= rule.MonitorCost;
                 role.Monitor = true;
                 break;
-            case MalfAiPurchaseMessage { Module: MalfAiModule.Accelerator } when !role.Accelerator && role.Cpu >= rule.AcceleratorCost:
+            case MalfAiPurchaseMessage { Module: MalfAiModule.Accelerator } when !role.Accelerator &&
+                system.ActiveLinks(rule) >= rule.AcceleratorUnlock && role.Cpu >= rule.AcceleratorCost:
                 role.Cpu -= rule.AcceleratorCost;
                 role.Accelerator = true;
                 break;

@@ -7,28 +7,61 @@
             <Label Name="Directive" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
             <RichTextLabel Name="Priority" MaxWidth="460"/>
             <Control MinHeight="4"/>
-            <Label Name="Network" StyleClasses="LabelHeading"/>
-            <RichTextLabel Name="SelectionHint" MaxWidth="460"/>
-            <Button Name="StartFinaleButton" Disabled="True"/>
-            <RichTextLabel Name="Capture" MaxWidth="460"/>
-            <RichTextLabel Name="Balance" MaxWidth="460" Modulate="#9befff"/>
-            <Control MinHeight="4"/>
-            <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
-            <Button Name="Monitor" Disabled="True"/>
-            <RichTextLabel Name="MonitorHint" MaxWidth="460"/>
-            <Button Name="Accelerator" Disabled="True"/>
-            <RichTextLabel Name="AcceleratorHint" MaxWidth="460"/>
-            <Control MinHeight="4"/>
-            <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
-            <Label Name="SectorLabel"/>
-            <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
-            <Button Name="ToggleLink" Disabled="True"/>
-            <Button Name="Lights" Disabled="True"/>
-            <RichTextLabel Name="LightsHint" MaxWidth="460"/>
-            <Button Name="Lockdown" Disabled="True"/>
-            <RichTextLabel Name="LockdownHint" MaxWidth="460"/>
-            <Button Name="Cameras" Disabled="True"/>
-            <RichTextLabel Name="CamerasHint" MaxWidth="460"/>
+            <BoxContainer Name="SpecializationSetup" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" Visible="False">
+                <Label Name="SpecializationHeader" StyleClasses="LabelHeading"/>
+                <RichTextLabel Name="SpecializationIntro" MaxWidth="460"/>
+                <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                    <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                        <Button Name="StealthOption" ToggleMode="True" HorizontalExpand="True"/>
+                        <RichTextLabel Name="StealthSummary" MaxWidth="444"/>
+                    </BoxContainer>
+                </PanelContainer>
+                <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                    <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                        <Button Name="ExpansionOption" ToggleMode="True" HorizontalExpand="True"/>
+                        <RichTextLabel Name="ExpansionSummary" MaxWidth="444"/>
+                    </BoxContainer>
+                </PanelContainer>
+                <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                    <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                        <Button Name="ControlOption" ToggleMode="True" HorizontalExpand="True"/>
+                        <RichTextLabel Name="ControlSummary" MaxWidth="444"/>
+                    </BoxContainer>
+                </PanelContainer>
+                <Control MinHeight="2"/>
+                <RichTextLabel Name="ConfirmHint" MaxWidth="460" Modulate="#ffbc82"/>
+                <Button Name="ConfirmSpecialization" Disabled="True" HorizontalExpand="True"/>
+            </BoxContainer>
+            <PanelContainer Name="SpecializationSummary" StyleClasses="PanelBackgroundBaseDark" Visible="False">
+                <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="2" HorizontalExpand="True">
+                    <Label Name="SpecializationActive" Modulate="#9befff" StyleClasses="LabelKeyText"/>
+                    <RichTextLabel Name="SpecializationEffect" MaxWidth="444"/>
+                </BoxContainer>
+            </PanelContainer>
+            <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" Visible="False">
+                <Label Name="Network" StyleClasses="LabelHeading"/>
+                <RichTextLabel Name="SelectionHint" MaxWidth="460"/>
+                <Button Name="StartFinaleButton" Disabled="True"/>
+                <RichTextLabel Name="Capture" MaxWidth="460"/>
+                <RichTextLabel Name="Balance" MaxWidth="460" Modulate="#9befff"/>
+                <Control MinHeight="4"/>
+                <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
+                <Button Name="Monitor" Disabled="True"/>
+                <RichTextLabel Name="MonitorHint" MaxWidth="460"/>
+                <Button Name="Accelerator" Disabled="True"/>
+                <RichTextLabel Name="AcceleratorHint" MaxWidth="460"/>
+                <Control MinHeight="4"/>
+                <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
+                <Label Name="SectorLabel"/>
+                <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
+                <Button Name="ToggleLink" Disabled="True"/>
+                <Button Name="Lights" Disabled="True"/>
+                <RichTextLabel Name="LightsHint" MaxWidth="460"/>
+                <Button Name="Lockdown" Disabled="True"/>
+                <RichTextLabel Name="LockdownHint" MaxWidth="460"/>
+                <Button Name="Cameras" Disabled="True"/>
+                <RichTextLabel Name="CamerasHint" MaxWidth="460"/>
+            </BoxContainer>
         </BoxContainer>
     </ScrollContainer>
 </ui:FancyWindow>

@@ -11,6 +11,7 @@ public sealed class MalfAiEui : BaseEui
     public override void Opened()
     {
         _window.OnClose += RequestClose;
+        _window.Specialize += Specialize;
         _window.Purchase += Purchase;
         _window.StartFinale += StartFinale;
         _window.SelectLink += SelectLink;
@@ -19,6 +20,8 @@ public sealed class MalfAiEui : BaseEui
     }
 
     private void RequestClose() => SendMessage(new CloseEuiMessage());
+
+    private void Specialize(MalfAiSpecialization specialization) => SendMessage(new MalfAiSpecializeMessage(specialization));
 
     private void Purchase(MalfAiModule module) => SendMessage(new MalfAiPurchaseMessage(module));
 
@@ -37,6 +40,7 @@ public sealed class MalfAiEui : BaseEui
     public override void Closed()
     {
         _window.OnClose -= RequestClose;
+        _window.Specialize -= Specialize;
         _window.Purchase -= Purchase;
         _window.StartFinale -= StartFinale;
         _window.SelectLink -= SelectLink;

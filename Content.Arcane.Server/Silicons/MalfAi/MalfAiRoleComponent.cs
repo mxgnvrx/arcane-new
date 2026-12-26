@@ -1,3 +1,5 @@
+using Content.Arcane.Shared.Silicons.MalfAi;
+
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
 /// <summary>Private state on the antagonist mind role, never on a core, card or borg.</summary>
@@ -7,6 +9,7 @@ public sealed partial class MalfAiRoleComponent : Component
     [ViewVariables] public int Cpu;
     [ViewVariables] public bool Monitor;
     [ViewVariables] public bool Accelerator;
+    [ViewVariables] public MalfAiSpecialization Specialization;
     [ViewVariables] public bool Completed;
     [ViewVariables] public TimeSpan LightsReady;
     [ViewVariables] public TimeSpan LockdownReady;

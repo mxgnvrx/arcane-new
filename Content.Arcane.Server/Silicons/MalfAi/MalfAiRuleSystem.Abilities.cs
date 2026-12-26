@@ -39,10 +39,10 @@ public sealed partial class MalfAiRuleSystem
         state.LockdownRemaining = SecondsLeft(role.LockdownReady);
         state.CamerasRemaining = SecondsLeft(role.CamerasReady);
         state.LightsDuration = rule.LightsDuration.TotalSeconds;
-        state.LightsCooldown = rule.LightsCooldown.TotalSeconds;
+        state.LightsCooldown = EffectiveCooldown(rule.LightsCooldown, role).TotalSeconds;
         state.LockdownDuration = rule.LockdownDuration.TotalSeconds;
-        state.LockdownCooldown = rule.LockdownCooldown.TotalSeconds;
-        state.CamerasCooldown = rule.CamerasCooldown.TotalSeconds;
+        state.LockdownCooldown = EffectiveCooldown(rule.LockdownCooldown, role).TotalSeconds;
+        state.CamerasCooldown = EffectiveCooldown(rule.CamerasCooldown, role).TotalSeconds;
         state.CameraLimit = rule.CameraLimit;
         state.CameraRadius = rule.CameraRadius;
         foreach (var (uid, sector) in rule.Sectors)
@@ -54,7 +54,8 @@ public sealed partial class MalfAiRuleSystem
 
     internal void TryUseAbility(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity apc)
     {
-        if (!TryActive(brain, out var current, out var role) || current != rule)
+        if (!TryActive(brain, out var current, out var role) || current != rule ||
+            role.Specialization == MalfAiSpecialization.None)
             return;
 
         if (!TryGetEntity(apc, out var resolved) || resolved is not { } target ||
@@ -70,17 +71,18 @@ public sealed partial class MalfAiRuleSystem
         {
             case MalfAiModule.Lights when role.Cpu >= rule.LightsCost && now >= role.LightsReady &&
                                           AffectReceivers(rule, target, lights: true):
-                role.LightsReady = now + rule.LightsCooldown;
+                role.LightsReady = now + EffectiveCooldown(rule.LightsCooldown, role);
                 cost = rule.LightsCost;
                 break;
             case MalfAiModule.Lockdown when role.Cpu >= rule.LockdownCost && now >= role.LockdownReady &&
+                                            ActiveLinks(rule) >= rule.LockdownUnlock &&
                                             AffectReceivers(rule, target, lights: false):
-                role.LockdownReady = now + rule.LockdownCooldown;
+                role.LockdownReady = now + EffectiveCooldown(rule.LockdownCooldown, role);
                 cost = rule.LockdownCost;
                 break;
             case MalfAiModule.Cameras when role.Cpu >= rule.CamerasCost && now >= role.CamerasReady &&
                                            RestoreCameras(rule, target):
-                role.CamerasReady = now + rule.CamerasCooldown;
+                role.CamerasReady = now + EffectiveCooldown(rule.CamerasCooldown, role);
                 cost = rule.CamerasCost;
                 break;
             default:

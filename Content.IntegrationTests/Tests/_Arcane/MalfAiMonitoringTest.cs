@@ -7,15 +7,26 @@ using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Shared.Power;
 using Content.Shared.Power.EntitySystems;
+using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
 using Robust.Shared.Localization;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
+    private async Task ClickButton(BaseButton button)
+    {
+        await Client.WaitPost(() => button.Mode = BaseButton.ActionMode.Press);
+        await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(
+            EngineKeyFunctions.UIClick, BoundKeyState.Down, default, default, default, default));
+        await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(
+            EngineKeyFunctions.UIClick, BoundKeyState.Up, default, default, default, default));
+    }
+
     [Test]
     public async Task PowerMonitoringTelemetryAndFinaleFlag()
     {
@@ -25,6 +36,9 @@ public sealed partial class MalfAiTest
         const PowerMonitoringConsoleUiKey key = PowerMonitoringConsoleUiKey.Key;
         await Server.WaitAssertion(() =>
         {
+            OpenShop();
+            _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
+            Assert.That(((MalfAiState) _rule.Window.GetNewState()).Specialization, Is.EqualTo(MalfAiSpecialization.Control));
             second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
             console = SEntMan.SpawnAttachedTo("ComputerPowerMonitoring", _center.Offset(new Vector2(1, 0)));
             SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(console, false);
@@ -87,35 +101,286 @@ public sealed partial class MalfAiTest
     [Test]
     public async Task WindowRendersPhasesSectorsAbilitiesAndLocale()
     {
-        await Client.WaitAssertion(() =>
+        MalfAiWindow window = null!;
+        string culture = string.Empty;
+        var submitted = new List<MalfAiSpecialization>();
+        BoxContainer setup = null!;
+        PanelContainer summary = null!;
+        BoxContainer operations = null!;
+        Button stealth = null!;
+        Button expansion = null!;
+        Button control = null!;
+        Button confirm = null!;
+        RichTextLabel confirmHint = null!;
+        Label active = null!;
+        RichTextLabel effect = null!;
+        Button start = null!;
+        Button toggle = null!;
+        RichTextLabel hint = null!;
+        RichTextLabel capture = null!;
+        Label network = null!;
+        OptionButton sectors = null!;
+        Button monitor = null!;
+        Button accelerator = null!;
+        RichTextLabel acceleratorHint = null!;
+        Button lights = null!;
+        Button lockdown = null!;
+        RichTextLabel lockdownHint = null!;
+        Button cameras = null!;
+        RichTextLabel camerasHint = null!;
+        RichTextLabel lightsHint = null!;
+
+        await Client.WaitPost(() =>
         {
-            var window = new MalfAiWindow();
-            var culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
-            try
+            culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
+            window = new MalfAiWindow();
+            window.Specialize += spec => submitted.Add(spec);
+            window.OpenCentered();
+            setup = window.FindControl<BoxContainer>("SpecializationSetup");
+            summary = window.FindControl<PanelContainer>("SpecializationSummary");
+            operations = window.FindControl<BoxContainer>("OperationsSection");
+            stealth = window.FindControl<Button>("StealthOption");
+            expansion = window.FindControl<Button>("ExpansionOption");
+            control = window.FindControl<Button>("ControlOption");
+            confirm = window.FindControl<Button>("ConfirmSpecialization");
+            confirmHint = window.FindControl<RichTextLabel>("ConfirmHint");
+            active = window.FindControl<Label>("SpecializationActive");
+            effect = window.FindControl<RichTextLabel>("SpecializationEffect");
+            start = window.FindControl<Button>("StartFinaleButton");
+            toggle = window.FindControl<Button>("ToggleLink");
+            hint = window.FindControl<RichTextLabel>("SelectionHint");
+            capture = window.FindControl<RichTextLabel>("Capture");
+            network = window.FindControl<Label>("Network");
+            sectors = window.FindControl<OptionButton>("SectorSelection");
+            monitor = window.FindControl<Button>("Monitor");
+            accelerator = window.FindControl<Button>("Accelerator");
+            acceleratorHint = window.FindControl<RichTextLabel>("AcceleratorHint");
+            lights = window.FindControl<Button>("Lights");
+            lightsHint = window.FindControl<RichTextLabel>("LightsHint");
+            lockdown = window.FindControl<Button>("Lockdown");
+            lockdownHint = window.FindControl<RichTextLabel>("LockdownHint");
+            cameras = window.FindControl<Button>("Cameras");
+            camerasHint = window.FindControl<RichTextLabel>("CamerasHint");
+        });
+
+        try
+        {
+            var eng = new MalfAiSector(new NetEntity(10), "Engineering");
+            var med = new MalfAiSector(new NetEntity(11), "Medbay");
+            var sci = new MalfAiSector(new NetEntity(12), "Science");
+            var engKey = eng with { Selected = true };
+            var medKey = med with { Selected = true };
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+
+            var state = new MalfAiState
             {
-                window.OpenCentered();
-                var eng = new MalfAiSector(new NetEntity(10), "Engineering");
-                var med = new MalfAiSector(new NetEntity(11), "Medbay");
-                var sci = new MalfAiSector(new NetEntity(12), "Science");
-                var engKey = eng with { Selected = true };
-                var medKey = med with { Selected = true };
-                var state = new MalfAiState
-                {
-                    Cpu = 5, Capacity = 80, Links = 1, Required = 2, HoldRemaining = 180,
-                    FinaleCount = 1, FinaleLimit = 4,
-                    MonitorCost = 10, AcceleratorCost = 18, LightsCost = 12, LockdownCost = 20, CamerasCost = 15,
-                    IncomeInterval = 15, IncomeLimit = 5, CaptureDuration = 15, AcceleratedDuration = 9,
-                    Sectors = [engKey],
-                };
-                var start = window.FindControl<Button>("StartFinaleButton");
-                var toggle = window.FindControl<Button>("ToggleLink");
-                var hint = window.FindControl<RichTextLabel>("SelectionHint");
-                var network = window.FindControl<Label>("Network");
-                var sectors = window.FindControl<OptionButton>("SectorSelection");
+                Specialization = MalfAiSpecialization.None,
+                Cpu = 50, Capacity = 80, Links = 1, Required = 4, HoldRemaining = 180,
+                FinaleCount = 1, FinaleLimit = 6,
+                AcceleratorUnlock = 3, LockdownUnlock = 2,
+                MonitorCost = 10, AcceleratorCost = 18, LightsCost = 12, LockdownCost = 20, CamerasCost = 15,
+                IncomeInterval = 15, IncomeLimit = 5, CaptureDuration = 15, AcceleratedDuration = 9,
+                LightsDuration = 18, LightsCooldown = 35, LockdownDuration = 20, LockdownCooldown = 60,
+                CamerasCooldown = 45, CameraLimit = 6, CameraRadius = 14,
+                Sectors = [engKey],
+            };
+
+            await Client.WaitAssertion(() =>
+            {
                 window.UpdateState(state);
+                Assert.That(setup.Visible, Is.True);
+                Assert.That(summary.Visible, Is.False);
+                Assert.That(operations.Visible, Is.False);
+                Assert.That(confirm.Disabled, Is.True);
+                Assert.That(sectors.Disabled, Is.True);
                 Assert.That(start.Disabled, Is.True);
-                Assert.That(window.FindControl<Button>("Monitor").Disabled, Is.True);
-                Assert.That(window.FindControl<Button>("Lights").Disabled, Is.True);
+                Assert.That(monitor.Disabled, Is.True);
+                Assert.That(accelerator.Disabled, Is.True);
+                Assert.That(lights.Disabled, Is.True);
+                Assert.That(lockdown.Disabled, Is.True);
+                Assert.That(cameras.Disabled, Is.True);
+                Assert.That(toggle.Visible, Is.False);
+                Assert.That(hint.Visible, Is.False);
+                Assert.That(capture.Text, Is.EqualTo(loc.GetString("malf-ai-specialization-required")));
+
+                foreach (var language in new[] { "en-US", "ru-RU" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(stealth.Text, Is.EqualTo(loc.GetString("malf-ai-spec-stealth-name")));
+                    Assert.That(expansion.Text, Is.EqualTo(loc.GetString("malf-ai-spec-expansion-name")));
+                    Assert.That(control.Text, Is.EqualTo(loc.GetString("malf-ai-spec-control-name")));
+                    Assert.That(window.FindControl<RichTextLabel>("StealthSummary").Text,
+                        Is.EqualTo(loc.GetString("malf-ai-spec-stealth-summary")));
+                    Assert.That(window.FindControl<RichTextLabel>("ExpansionSummary").Text,
+                        Is.EqualTo(loc.GetString("malf-ai-spec-expansion-summary")));
+                    Assert.That(window.FindControl<RichTextLabel>("ControlSummary").Text,
+                        Is.EqualTo(loc.GetString("malf-ai-spec-control-summary")));
+                    Assert.That(confirmHint.Text, Is.EqualTo(loc.GetString("malf-ai-spec-confirm-idle")));
+                    Assert.That(confirm.Text, Is.EqualTo(loc.GetString("malf-ai-spec-confirm-button-idle")));
+                    Assert.That(capture.Text, Is.EqualTo(loc.GetString("malf-ai-specialization-required")));
+                }
+            });
+
+            await ClickButton(stealth);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(stealth.Pressed, Is.True);
+                Assert.That(expansion.Pressed, Is.False);
+                Assert.That(control.Pressed, Is.False);
+                Assert.That(confirm.Disabled, Is.False);
+                Assert.That(submitted, Is.Empty);
+
+                foreach (var language in new[] { "ru-RU", "en-US" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    var stealthName = loc.GetString("malf-ai-spec-stealth-name");
+                    Assert.That(stealth.Pressed, Is.True);
+                    Assert.That(confirmHint.Text, Is.EqualTo(loc.GetString("malf-ai-spec-confirm-hint", ("spec", stealthName))));
+                    Assert.That(confirm.Text, Is.EqualTo(loc.GetString("malf-ai-spec-confirm-button", ("spec", stealthName))));
+                }
+            });
+
+            await ClickButton(expansion);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(stealth.Pressed, Is.False);
+                Assert.That(expansion.Pressed, Is.True);
+                Assert.That(control.Pressed, Is.False);
+                Assert.That(confirm.Disabled, Is.False);
+                Assert.That(submitted, Is.Empty);
+            });
+
+            await ClickButton(confirm);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(submitted, Is.EqualTo(new[] { MalfAiSpecialization.Expansion }));
+                Assert.That(stealth.Disabled, Is.True);
+                Assert.That(expansion.Disabled, Is.True);
+                Assert.That(control.Disabled, Is.True);
+                Assert.That(confirm.Disabled, Is.True);
+                Assert.That(operations.Visible, Is.False, "Wait for server confirmation before unlocking operations.");
+
+                window.UpdateState(state);
+                Assert.That(stealth.Disabled, Is.False);
+                Assert.That(expansion.Disabled, Is.False);
+                Assert.That(control.Disabled, Is.False);
+                Assert.That(confirm.Disabled, Is.False);
+                Assert.That(operations.Visible, Is.False);
+            });
+
+            await Client.WaitAssertion(() =>
+            {
+                state.Specialization = MalfAiSpecialization.Stealth;
+                state.IncomeInterval = 20;
+                state.Links = 1;
+                state.Cpu = 50;
+                state.AcceleratorUnlock = 3;
+                state.LockdownUnlock = 2;
+                window.UpdateState(state);
+                Assert.That(setup.Visible, Is.False);
+                Assert.That(summary.Visible, Is.True);
+                Assert.That(operations.Visible, Is.True);
+                Assert.That(monitor.Disabled, Is.False);
+                Assert.That(lights.Disabled, Is.False);
+                Assert.That(cameras.Disabled, Is.False);
+                Assert.That(lockdown.Disabled, Is.True);
+                Assert.That(accelerator.Disabled, Is.True);
+                Assert.That(lockdown.Text, Does.Contain("1 / 2"));
+                Assert.That(accelerator.Text, Does.Contain("1 / 3"));
+
+                foreach (var language in new[] { "en-US", "ru-RU" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(active.Text, Is.EqualTo(loc.GetString("malf-ai-spec-active",
+                        ("spec", loc.GetString("malf-ai-spec-stealth-name")))));
+                    Assert.That(effect.Text, Is.EqualTo(loc.GetString("malf-ai-spec-stealth-active", ("interval", 20))));
+                    Assert.That(lockdown.Text, Is.EqualTo(loc.GetString("malf-ai-lockdown-locked",
+                        ("cost", 20), ("count", 1), ("required", 2))));
+                    Assert.That(accelerator.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator-locked",
+                        ("cost", 18), ("count", 1), ("required", 3))));
+                    Assert.That(lockdownHint.Text, Is.EqualTo(loc.GetString("malf-ai-lockdown-hint-unlock",
+                        ("duration", 20), ("cooldown", 60), ("required", 2))));
+                    Assert.That(acceleratorHint.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator-hint-unlock",
+                        ("normal", 15), ("fast", 9), ("required", 3))));
+                }
+
+                state.Links = 2;
+                window.UpdateState(state);
+                Assert.That(lockdown.Disabled, Is.False);
+                Assert.That(accelerator.Disabled, Is.True);
+                Assert.That(accelerator.Text, Does.Contain("2 / 3"));
+
+                state.Links = 3;
+                state.Cpu = 10;
+                window.UpdateState(state);
+                Assert.That(accelerator.Disabled, Is.True);
+                Assert.That(accelerator.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator", ("cost", 18))));
+
+                state.Cpu = 50;
+                window.UpdateState(state);
+                Assert.That(accelerator.Disabled, Is.False);
+
+                state.Accelerator = true;
+                state.Links = 1;
+                window.UpdateState(state);
+                Assert.That(accelerator.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator-installed")));
+                Assert.That(accelerator.Disabled, Is.True);
+                Assert.That(lockdown.Disabled, Is.True);
+                Assert.That(lockdown.Text, Does.Contain("1 / 2"));
+
+                state.Accelerator = false;
+                state.Specialization = MalfAiSpecialization.Expansion;
+                state.IncomeInterval = 15;
+                state.CaptureDuration = 12;
+                state.AcceleratedDuration = 7;
+                state.Required = 1;
+                state.AcceleratorUnlock = 1;
+                state.LockdownUnlock = 1;
+                window.UpdateState(state);
+                foreach (var language in new[] { "en-US", "ru-RU" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(active.Text, Is.EqualTo(loc.GetString("malf-ai-spec-active",
+                        ("spec", loc.GetString("malf-ai-spec-expansion-name")))));
+                    Assert.That(effect.Text, Is.EqualTo(loc.GetString("malf-ai-spec-expansion-active",
+                        ("normal", 12), ("fast", 7))));
+                    Assert.That(acceleratorHint.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator-hint-unlock",
+                        ("normal", 12), ("fast", 7), ("required", 1))));
+                    Assert.That(lockdownHint.Text, Is.EqualTo(loc.GetString("malf-ai-lockdown-hint-unlock",
+                        ("duration", 20), ("cooldown", 60), ("required", 1))));
+                }
+
+                state.Specialization = MalfAiSpecialization.Control;
+                state.Cpu = 5;
+                state.Links = 1;
+                state.Required = 2;
+                state.HoldRemaining = 180;
+                state.FinaleCount = 1;
+                state.FinaleLimit = 4;
+                state.AcceleratorUnlock = 2;
+                state.LockdownUnlock = 2;
+                state.CaptureDuration = 18;
+                state.AcceleratedDuration = 11;
+                state.LightsCooldown = 28;
+                state.LockdownCooldown = 48;
+                state.CamerasCooldown = 36;
+                state.Sectors = [engKey];
+                window.UpdateState(state);
+                foreach (var language in new[] { "en-US", "ru-RU" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(active.Text, Is.EqualTo(loc.GetString("malf-ai-spec-active",
+                        ("spec", loc.GetString("malf-ai-spec-control-name")))));
+                    Assert.That(effect.Text, Is.EqualTo(loc.GetString("malf-ai-spec-control-active",
+                        ("lights", 28), ("lockdown", 48), ("cameras", 36), ("normal", 18), ("fast", 11))));
+                    Assert.That(lightsHint.Text, Does.Contain("28"));
+                    Assert.That(lockdownHint.Text, Does.Contain("48"));
+                    Assert.That(camerasHint.Text, Does.Contain("36"));
+                }
+
+                Assert.That(start.Disabled, Is.True);
+                Assert.That(monitor.Disabled, Is.True);
+                Assert.That(lights.Disabled, Is.True);
 
                 state.Cpu = 25;
                 state.Links = 2;
@@ -125,8 +390,8 @@ public sealed partial class MalfAiTest
                 Assert.That(sectors.Disabled, Is.False);
                 Assert.That(sectors.SelectedId, Is.EqualTo(1), "Keep the selected APC when the list is reordered.");
                 Assert.That(start.Disabled, Is.True, "Enough linked APCs alone must not start an incomplete selection.");
-                Assert.That(window.FindControl<Button>("Cameras").Disabled, Is.True);
-                Assert.That(window.FindControl<Button>("Lights").Disabled, Is.False);
+                Assert.That(cameras.Disabled, Is.True);
+                Assert.That(lights.Disabled, Is.False);
                 Assert.That(toggle.Visible, Is.True);
                 Assert.That(hint.Visible, Is.True);
 
@@ -143,7 +408,6 @@ public sealed partial class MalfAiTest
                 Assert.That(start.Text, Does.Contain("30"));
                 Assert.That(toggle.Visible, Is.True);
 
-                var loc = Client.ResolveDependency<ILocalizationManager>();
                 foreach (var language in new[] { "en-US", "ru-RU" })
                 {
                     Client.CfgMan.SetCVar(CVars.LocCultureName, language);
@@ -196,14 +460,146 @@ public sealed partial class MalfAiTest
                     Assert.That(selected.Text, Does.Contain(language == "ru-RU" ? "ЛКП №" : "APC #"));
                     Assert.That(selected.Text, Does.Contain("Engineering"));
                     Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-complete")));
-                    foreach (var control in new[] { "StartFinaleButton", "Monitor", "Accelerator", "Lights", "Lockdown", "Cameras" })
-                        Assert.That(window.FindControl<Button>(control).Text, Does.Not.Contain("malf-ai-"), control);
+                    foreach (var controlName in new[] { "StartFinaleButton", "Monitor", "Accelerator", "Lights", "Lockdown", "Cameras" })
+                        Assert.That(window.FindControl<Button>(controlName).Text, Does.Not.Contain("malf-ai-"), controlName);
+                }
+
+                // Change language while the window is detached from CultureChanged.
+                Client.CfgMan.SetCVar(CVars.LocCultureName, "en-US");
+                Assert.That(active.Text, Does.Contain("Control"));
+                window.Close();
+                Client.CfgMan.SetCVar(CVars.LocCultureName, "ru-RU");
+                window.OpenCentered();
+                Assert.That(setup.Visible, Is.False);
+                Assert.That(summary.Visible, Is.True);
+                Assert.That(operations.Visible, Is.True);
+                Assert.That(active.Text, Is.EqualTo(loc.GetString("malf-ai-spec-active",
+                    ("spec", loc.GetString("malf-ai-spec-control-name")))));
+                Assert.That(sectors.SelectedId, Is.EqualTo(1));
+                var reopenedLabel = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
+                Assert.That(reopenedLabel.Text, Does.Contain("ЛКП №"));
+                Assert.That(reopenedLabel.Text, Does.Contain("Engineering"));
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
+                window.Close();
+                window.Dispose();
+            });
+        }
+    }
+
+    [Test]
+    public async Task SpecializationEuiAuthorizationAndReopen()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        MalfAiWindow GetWindow() =>
+            Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow();
+            Assert.That(window.FindControl<BoxContainer>("SpecializationSetup").Visible, Is.True);
+            Assert.That(window.FindControl<PanelContainer>("SpecializationSummary").Visible, Is.False);
+            Assert.That(window.FindControl<BoxContainer>("OperationsSection").Visible, Is.False);
+            Assert.That(window.FindControl<Button>("ConfirmSpecialization").Disabled, Is.True);
+        });
+
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            OpenShop();
+        });
+        await RunTicksSync(5);
+
+        Button controlOption = null!;
+        Button confirmButton = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow();
+            Assert.That(window.FindControl<BoxContainer>("SpecializationSetup").Visible, Is.True);
+            controlOption = window.FindControl<Button>("ControlOption");
+            confirmButton = window.FindControl<Button>("ConfirmSpecialization");
+            Assert.That(confirmButton.Disabled, Is.True);
+        });
+
+        await ClickButton(controlOption);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(controlOption.Pressed, Is.True);
+            Assert.That(confirmButton.Disabled, Is.False);
+        });
+        await Server.WaitAssertion(() =>
+            Assert.That(((MalfAiState) _rule.Window!.GetNewState()).Specialization, Is.EqualTo(MalfAiSpecialization.None)));
+
+        await ClickButton(confirmButton);
+        await RunTicksSync(5);
+
+        await Server.WaitAssertion(() =>
+        {
+            var state = (MalfAiState) _rule.Window!.GetNewState();
+            Assert.That(state.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+            Assert.That(state.LightsCooldown, Is.EqualTo(28));
+            Assert.That(state.LockdownCooldown, Is.EqualTo(48));
+            Assert.That(state.CamerasCooldown, Is.EqualTo(36));
+            Assert.That(state.AcceleratorUnlock, Is.EqualTo(Math.Min(3, state.Required)));
+            Assert.That(state.LockdownUnlock, Is.EqualTo(Math.Min(2, state.Required)));
+
+            _rule.Window.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Stealth));
+            Assert.That(((MalfAiState) _rule.Window.GetNewState()).Specialization, Is.EqualTo(MalfAiSpecialization.Control));
+        });
+
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow();
+            Assert.That(window.FindControl<BoxContainer>("SpecializationSetup").Visible, Is.False);
+            Assert.That(window.FindControl<PanelContainer>("SpecializationSummary").Visible, Is.True);
+            Assert.That(window.FindControl<BoxContainer>("OperationsSection").Visible, Is.True);
+            Assert.That(window.FindControl<RichTextLabel>("LightsHint").Text, Does.Contain("28"));
+            Assert.That(window.FindControl<RichTextLabel>("LockdownHint").Text, Does.Contain("48"));
+            Assert.That(window.FindControl<RichTextLabel>("CamerasHint").Text, Does.Contain("36"));
+            Assert.That(window.FindControl<Button>("Accelerator").Disabled, Is.True);
+            Assert.That(window.FindControl<Button>("Lockdown").Disabled, Is.True);
+        });
+
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            OpenShop();
+        });
+        await RunTicksSync(5);
+
+        var culture = string.Empty;
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow();
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+            culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
+            try
+            {
+                Assert.That(window.FindControl<BoxContainer>("SpecializationSetup").Visible, Is.False);
+                Assert.That(window.FindControl<PanelContainer>("SpecializationSummary").Visible, Is.True);
+                Assert.That(window.FindControl<BoxContainer>("OperationsSection").Visible, Is.True);
+                Assert.That(window.FindControl<RichTextLabel>("LightsHint").Text, Does.Contain("28"));
+                Assert.That(window.FindControl<RichTextLabel>("LockdownHint").Text, Does.Contain("48"));
+                Assert.That(window.FindControl<RichTextLabel>("CamerasHint").Text, Does.Contain("36"));
+                foreach (var language in new[] { "en-US", "ru-RU" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    Assert.That(window.FindControl<Label>("SpecializationActive").Text,
+                        Is.EqualTo(loc.GetString("malf-ai-spec-active",
+                            ("spec", loc.GetString("malf-ai-spec-control-name")))));
                 }
             }
             finally
             {
                 Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
-                window.Close();
             }
         });
     }

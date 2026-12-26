@@ -161,6 +161,41 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         TickNetwork(rule, role, brain, frameTime);
     }
 
+    internal void TrySpecialize(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiSpecialization specialization)
+    {
+        if (specialization is not (MalfAiSpecialization.Stealth or MalfAiSpecialization.Expansion or MalfAiSpecialization.Control) ||
+            role.Specialization != MalfAiSpecialization.None || role.Completed || rule.Finalizing ||
+            rule.Target != null || rule.Links.Count > 0)
+            return;
+
+        role.Specialization = specialization;
+        rule.Window?.StateDirty();
+    }
+
+    internal static float EffectiveIncomeInterval(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
+        role.Specialization == MalfAiSpecialization.Stealth ? rule.IncomeInterval * 4f / 3f : rule.IncomeInterval;
+
+    internal static float EffectiveCaptureDuration(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
+        role.Specialization switch
+        {
+            MalfAiSpecialization.Expansion => rule.CaptureDuration * 4f / 5f,
+            MalfAiSpecialization.Control => rule.CaptureDuration * 6f / 5f,
+            _ => rule.CaptureDuration,
+        };
+
+    internal static float EffectiveAcceleratedDuration(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
+        role.Specialization switch
+        {
+            MalfAiSpecialization.Expansion => rule.AcceleratedDuration * 7f / 9f,
+            MalfAiSpecialization.Control => rule.AcceleratedDuration * 11f / 9f,
+            _ => rule.AcceleratedDuration,
+        };
+
+    internal static TimeSpan EffectiveCooldown(TimeSpan cooldown, MalfAiRoleComponent role) =>
+        role.Specialization == MalfAiSpecialization.Control
+            ? TimeSpan.FromTicks(cooldown.Ticks * 4 / 5)
+            : cooldown;
+
     private bool TrySelect(EntityUid uid, MalfAiRuleComponent rule)
     {
         var existing = AllEntityQuery<MalfAiRoleComponent>();

@@ -40,7 +40,12 @@ public sealed class MalfAiMonitoringSystem : EntitySystem
         var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
         while (rules.MoveNext(out _, out var rule, out _))
         {
-            if (rule.Links.Count >= TelemetryThreshold && rule.Links.ContainsKey(args.Device) &&
+            var specialization = MalfAiSpecialization.None;
+            if (rule.Role.IsValid() && !TerminatingOrDeleted(rule.Role) &&
+                TryComp<MalfAiRoleComponent>(rule.Role, out var role))
+                specialization = role.Specialization;
+
+            if (rule.Links.Count >= ThresholdFor(specialization) && rule.Links.ContainsKey(args.Device) &&
                 RuleMatchesGrid(rule, args.Grid))
             {
                 args.ExtraLoad += ParasiticLoadWatts;
@@ -48,6 +53,13 @@ public sealed class MalfAiMonitoringSystem : EntitySystem
             }
         }
     }
+
+    private static int ThresholdFor(MalfAiSpecialization specialization) => specialization switch
+    {
+        MalfAiSpecialization.Stealth => 4,
+        MalfAiSpecialization.Expansion => 1,
+        _ => TelemetryThreshold,
+    };
 
     private bool RuleMatchesGrid(MalfAiRuleComponent rule, EntityUid grid)
     {
