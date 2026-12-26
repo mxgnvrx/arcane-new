@@ -20,6 +20,7 @@ using Content.Shared.Actions;
 using Content.Shared.Actions.Components;
 using Content.Shared.CCVar;
 using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Emp;
 using Content.Shared.GameTicking;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Lock;
@@ -134,6 +135,168 @@ public sealed class MalfAiTest : GameTest
     }
 
     [Test]
+    public async Task DestroyedApcCannotFinishHoldOrPayOnDeletionTick()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            // Both deadlines fall on the first tick after the link is established.
+            _rule.CaptureDuration = _rule.IncomeInterval = _rule.HoldDuration = 0.001f;
+            Capture();
+        });
+        await RunTicksSync(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(_apc));
+            Assert.That(_role.Cpu, Is.Zero);
+            Assert.That(_role.Completed, Is.False);
+            SEntMan.QueueDeleteEntity(_apc);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(_apc), Is.True);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Held, Is.Zero);
+            Assert.That(_role.Cpu, Is.Zero);
+            Assert.That(_role.Completed, Is.False);
+            _apc = SpawnAtCenter("APCBasic");
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            SEntMan.QueueDeleteEntity(_camera);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(_camera), Is.True);
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Links, Is.Empty, "A removed camera cannot complete the pending capture.");
+            Assert.That(_role.Cpu, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task CameraLossAndApcRecovery()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            Assert.That(SEntMan.System<SharedEmpSystem>().TryEmpEffects(_camera, 0, TimeSpan.FromSeconds(1)), Is.True);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+        });
+        await RunSeconds(0.7f);
+        await Server.WaitAssertion(() =>
+        {
+            var user = SpawnAtCenter("MobHuman");
+            var wire = SEntMan.System<WiresSystem>().TryGetWires<AiVisionWireAction>(_camera).Single();
+            Assert.That(wire.Action!.Cut(user, wire), Is.True);
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(wire.Action.Mend(user, wire), Is.True);
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+        });
+        await RunSeconds(1.1f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(_apc));
+            Assert.That(_rule.Held, Is.Positive);
+            SEntMan.System<SharedBatterySystem>().SetCharge(_apc, 0);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<PowerNetworkBatteryComponent>(_apc).NetworkBattery.CurrentStorage, Is.Zero);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Held, Is.Zero);
+            Assert.That(_role.Cpu, Is.Zero);
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+            SEntMan.System<SharedBatterySystem>().SetCharge(_apc, 1000);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.8f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(_apc));
+            Assert.That(_role.Cpu, Is.Zero, "A new link cannot inherit the previous partial interval.");
+            Capture();
+            Assert.That(_rule.Target, Is.Null);
+        });
+        await RunSeconds(0.7f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(1));
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value, predicted: false), Is.True);
+            Ticker.EndRound();
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.PostRound));
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(_role.Cpu, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task WipedMindReleasesRule()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            SEntMan.System<SharedMindSystem>().WipeMind(_mind);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+            AssertNoRole();
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+        });
+    }
+
+    private async Task StartNetwork()
+    {
+        await StartStation();
+        await Server.WaitAssertion(() =>
+        {
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
+            _rule.CaptureDuration = 0.3f;
+            _rule.IncomeInterval = 1;
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            _role = role!.Value.Comp2;
+        });
+    }
+
+    [Test]
     public async Task IncomeLimitAndActiveRoundRestart()
     {
         await StartStation();
@@ -183,6 +346,7 @@ public sealed class MalfAiTest : GameTest
         {
             Assert.That(_role.Cpu, Is.EqualTo(2));
             Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
         });
         await RunTicksSync(3);
         await Server.WaitAssertion(() =>
@@ -192,7 +356,6 @@ public sealed class MalfAiTest : GameTest
             Assert.That(_rule.Links, Is.Empty);
             Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
             Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(second), Is.False);
-            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
             Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
             _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
             _rule.CaptureDuration = 0.3f;
@@ -227,12 +390,20 @@ public sealed class MalfAiTest : GameTest
     public async Task StationAiNetworkLifecycle()
     {
         await StartStation();
-        await Server.WaitAssertion(() => Assert.That(Ticker.StartGameRule(Rule), Is.True));
+        await Server.WaitAssertion(() =>
+        {
+            var laws = SEntMan.System<SiliconLawSystem>();
+            laws.SetLaws([new SiliconLaw { LawString = "Ordinary AI", Order = 1 }], _brain);
+            Assert.That(Ticker.StartGameRule(Rule), Is.True);
+            AssertNoRole();
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+            Assert.That(laws.GetLaws(_brain).Laws.Single().LawString, Is.EqualTo("Ordinary AI"));
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+        });
         await RunTicksSync(3);
         await Server.WaitAssertion(() =>
         {
             AssertNoRole();
-            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
             Roles.MindAddJobRole(_mind, jobPrototype: "Passenger");
             Assert.That(Ticker.StartGameRule(Rule), Is.True);
         });

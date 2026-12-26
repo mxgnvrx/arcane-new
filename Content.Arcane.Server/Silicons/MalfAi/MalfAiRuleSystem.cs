@@ -12,6 +12,7 @@ using Content.Shared.GameTicking;
 using Content.Shared.GameTicking.Components;
 using Content.Shared.GameTicking.Rules;
 using Content.Shared.Mind;
+using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Objectives.Components;
@@ -47,6 +48,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         base.Initialize();
         UpdatesAfter.Add(typeof(ApcSystem));
         UpdatesAfter.Add(typeof(PowerNetSystem));
+        Subs.CVar(_config, ArcaneCVars.MalfAiEnabled, OnEnabledChanged);
+        SubscribeLocalEvent<MindContainerComponent, BeforeMindRemovedMessage>(OnBeforeMindRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, ComponentShutdown>(OnRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, PlayerDetachedEvent>(OnDetached);
         SubscribeLocalEvent<StationAiHeldComponent, MobStateChangedEvent>(OnMobState);
@@ -58,14 +61,39 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         InitializeRepair();
     }
 
-    protected override void ActiveTick(EntityUid uid, MalfAiRuleComponent rule, GameRuleComponent gameRule, float frameTime)
+    private void OnEnabledChanged(bool enabled)
+    {
+        if (enabled)
+            return;
+
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out var uid, out _, out _, out var gameRule))
+            GameTicker.EndGameRule((uid, gameRule));
+    }
+
+    private void OnBeforeMindRemoved(Entity<MindContainerComponent> ent, ref BeforeMindRemovedMessage args)
+    {
+        // WipeMind clears OwnedEntity before UserId. Remove the role while it still has a body.
+        // Body deletion can still transfer the mind to a ghost.
+        if (args.TransferEntity != null || TerminatingOrDeleted(ent.Owner) || EntityManager.ShuttingDown)
+            return;
+
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out var uid, out var rule, out _, out var gameRule))
+        {
+            if (rule.Mind == args.Mind.Owner)
+                GameTicker.EndGameRule((uid, gameRule));
+        }
+    }
+
+    protected override void Started(Entity<MalfAiRuleComponent, GameRuleComponent> rule, ref GameRuleStartedEvent args)
     {
         if (!_config.GetCVar(ArcaneCVars.MalfAiEnabled))
-        {
-            GameTicker.EndGameRule((uid, gameRule));
-            return;
-        }
+            GameTicker.EndGameRule((rule.Owner, rule.Comp2));
+    }
 
+    protected override void ActiveTick(EntityUid uid, MalfAiRuleComponent rule, GameRuleComponent gameRule, float frameTime)
+    {
         if (GameTicker.RunLevel != GameRunLevel.InRound)
         {
             Release(rule);
@@ -81,7 +109,11 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
         if (!TryController(rule, out var brain, out var core, out var role))
         {
-            Release(rule);
+            // A disconnect keeps the mind's owner. A wiped or reassigned mind cannot resume this rule.
+            if (!TryComp<MindComponent>(rule.Mind, out var mind) || mind.UserId != rule.User)
+                GameTicker.EndGameRule((uid, gameRule));
+            else
+                Release(rule);
             return;
         }
 
@@ -135,17 +167,20 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         return false;
     }
 
+    // Queued deletions are processed after systems, including the income and hold timers.
+    private bool IsRemoving(EntityUid uid) => TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid);
+
     private bool TryInstallation(EntityUid mind, MindComponent data, EntityUid brain, ICommonSession player,
         out EntityUid core, out EntityUid station)
     {
         core = station = default;
         if (player.Status != SessionStatus.InGame || player.AttachedEntity != brain ||
             data.UserId != player.UserId || data.IsVisitingEntity || data.CurrentEntity != brain ||
-            data.OwnedEntity != brain || TerminatingOrDeleted(brain) || Paused(brain) ||
+            data.OwnedEntity != brain || IsRemoving(brain) || Paused(brain) ||
             !HasComp<StationAiHeldComponent>(brain) || !_mobs.IsAlive(brain) ||
             !_minds.TryGetMind(brain, out var current, out _) || current != mind ||
             !_jobs.MindTryGetJobId(mind, out var job) || job != AiJob ||
-            !_ai.TryGetCore(brain, out var holder) || TerminatingOrDeleted(holder.Owner) ||
+            !_ai.TryGetCore(brain, out var holder) || IsRemoving(holder.Owner) ||
             !_ai.TryGetHeld(holder, out var held) || held != brain ||
             !Transform(holder.Owner).Anchored || Paused(holder.Owner) ||
             !TryComp<ApcPowerReceiverComponent>(holder.Owner, out var receiver) || !_power.IsPoweredCalculate(receiver) ||

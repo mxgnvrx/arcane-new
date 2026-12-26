@@ -24,7 +24,7 @@ public sealed partial class MalfAiRuleSystem
         var query = EntityQueryEnumerator<ApcComponent, StationAiWhitelistComponent, TransformComponent>();
         while (query.MoveNext(out var uid, out _, out var whitelist, out var xform))
         {
-            if (grid != null && xform.GridUid == grid && xform.Anchored && whitelist.Enabled &&
+            if (grid != null && xform.GridUid == grid && xform.Anchored && whitelist.Enabled && !IsRemoving(uid) &&
                 _stations.GetOwningStation(uid) == station)
                 count++;
         }
@@ -34,7 +34,7 @@ public sealed partial class MalfAiRuleSystem
 
     private bool Online(MalfAiRuleComponent rule, EntityUid target)
     {
-        if (TerminatingOrDeleted(target) || Paused(target) ||
+        if (IsRemoving(target) || Paused(target) ||
             !TryComp<ApcComponent>(target, out var apc) || !apc.MainBreakerEnabled || apc.Net == null ||
             !TryComp<PowerNetworkBatteryComponent>(target, out var battery) ||
             !battery.NetworkBattery.Enabled || !battery.NetworkBattery.CanDischarge ||
@@ -59,7 +59,7 @@ public sealed partial class MalfAiRuleSystem
 
         bool WorkingCamera(EntityUid uid)
         {
-            if (TerminatingOrDeleted(uid) || Paused(uid) ||
+            if (IsRemoving(uid) || Paused(uid) ||
                 !TryComp<SurveillanceCameraComponent>(uid, out var camera) || !camera.Active || camera.Mobile ||
                 !TryComp<ApcPowerReceiverComponent>(uid, out var receiver) || !_power.IsPoweredCalculate(receiver))
                 return false;
