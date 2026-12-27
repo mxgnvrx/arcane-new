@@ -89,6 +89,7 @@ public sealed partial class MalfAiRuleSystem
         // Otherwise it briefly has neither owner nor power, and misses the post-win isolation.
         StartIncident(rule);
         ClearMajorSabotage(rule, null);
+        ClearOccupation(rule);
         if (!transmitted)
         {
             var announcement = Loc.GetString("malf-ai-finale-success");

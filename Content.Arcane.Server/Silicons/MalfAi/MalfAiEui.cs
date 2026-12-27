@@ -13,6 +13,9 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
     internal Dictionary<EntityUid, (string Id, string Name)>? LastSources;
     internal TimeSpan? NextBeaconCheck;
     internal TimeSpan NextDeviceScan;
+    internal TimeSpan NextOccupationScan;
+    internal NetEntity? OccupationPreviewApc;
+    internal bool OccupationTargetReady;
     internal NetEntity? DeviceSector;
     internal List<MalfAiDeviceOption> Devices = new();
     internal bool PendingStateUpdate { get; private set; }
@@ -88,7 +91,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 
         if (msg is not (MalfAiSpecializeMessage or MalfAiPurchaseMessage or MalfAiStartMessage or
             MalfAiCollectMessage or MalfAiTransmitMessage or
-            MalfAiDeviceListMessage or MalfAiAbilityMessage or MalfAiSelectMessage or MalfAiBorgInviteMessage or MalfAiBorgCancelMessage))
+            MalfAiOccupationPreviewMessage or MalfAiDeviceListMessage or MalfAiAbilityMessage or MalfAiSelectMessage or MalfAiBorgInviteMessage or MalfAiBorgCancelMessage))
         {
             base.HandleMessage(msg);
             return;
@@ -128,6 +131,19 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 return;
             case MalfAiTransmitMessage transmit:
                 system.TryStartFinale(rule, brain, MalfAiRoute.Extraction, transmit.Targets);
+                return;
+            case MalfAiOccupationPreviewMessage preview:
+                system.PreviewOccupation(rule, role, this, preview.Apc);
+                return;
+            case MalfAiAbilityMessage { Module: MalfAiModule.Occupation } occupation:
+                if (OccupationPreviewApc == occupation.Apc && OccupationTargetReady)
+                    system.TryUseAbility(rule, brain, occupation.Module, occupation.Apc);
+                else
+                    system.RejectMajorPreview(brain);
+                // Recheck the target after a stale or completed attempt; a preview is never trusted.
+                OccupationPreviewApc = null;
+                OccupationTargetReady = false;
+                MarkDirty();
                 return;
             case MalfAiDeviceListMessage scan:
                 system.ScanMajorDevices(rule, this, scan.Apc);

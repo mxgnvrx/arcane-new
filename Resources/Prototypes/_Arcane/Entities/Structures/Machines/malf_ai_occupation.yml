@@ -1,0 +1,37 @@
+# A temporary, local objective. It is not station machinery or part of any network.
+- type: entity
+  id: MalfAiOccupationNode
+  name: occupation relay
+  description: An unauthorized relay that interferes with local industrial equipment.
+  parent: [BaseStructure, StructureHealthFurnitureStrong]
+  categories: [HideSpawnMenu]
+  components:
+  - type: MalfAiOccupationNode
+  - type: InteractionOutline
+  - type: Sprite
+    drawdepth: Objects
+    sprite: Structures/Machines/telecomms.rsi
+    layers:
+    - state: telecom-nopower
+    - state: telecom-on
+      shader: unshaded
+  - type: PointLight
+    radius: 3
+    energy: 1.8
+    color: "#FFAA33"
+    castShadows: false
+  - type: Anchorable
+  - type: Fixtures
+    fixtures:
+      fix1:
+        shape:
+          !type:PhysShapeAabb
+          bounds: "-0.29,-0.29,0.29,0.29"
+        density: 30
+        hard: false
+        mask:
+        - FullTileMask
+        layer:
+        - FullTileMask
+  - type: Damageable
+    damageModifierSet: Metallic

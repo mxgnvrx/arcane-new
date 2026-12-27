@@ -8,6 +8,10 @@ public sealed partial class ArcaneCVars
     public static readonly CVarDef<bool> MalfAiEnabled =
         CVarDef.Create("arcane.malf_ai_enabled", false, CVar.SERVERONLY);
 
+    /// <summary>Opt-in experimental pre-finale territorial occupation. Requires MalfAiEnabled.</summary>
+    public static readonly CVarDef<bool> MalfAiOccupationEnabled =
+        CVarDef.Create("arcane.malf_ai_occupation_enabled", false, CVar.SERVERONLY);
+
     /// <summary>Allow Secret+ to try MalfAi in place of a lone Traitor primary. Requires MalfAiEnabled.</summary>
     public static readonly CVarDef<bool> MalfAiSecretPlusEnabled =
         CVarDef.Create("arcane.malf_ai_secret_plus_enabled", false, CVar.SERVERONLY);

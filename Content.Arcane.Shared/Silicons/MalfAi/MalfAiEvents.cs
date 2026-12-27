@@ -43,6 +43,7 @@ public enum MalfAiModule : byte
     SectorSilence,
     Bastion,
     BorgHack,
+    Occupation,
 }
 
 [Serializable, NetSerializable]
@@ -117,6 +118,12 @@ public readonly record struct MalfAiSector(
 }
 
 [Serializable, NetSerializable]
+public sealed class MalfAiOccupationPreviewMessage(NetEntity apc) : EuiMessageBase
+{
+    public readonly NetEntity Apc = apc;
+}
+
+[Serializable, NetSerializable]
 public sealed class MalfAiDeviceListMessage(NetEntity apc) : EuiMessageBase
 {
     public readonly NetEntity Apc = apc;
@@ -170,6 +177,13 @@ public sealed class MalfAiState : EuiStateBase
     public NetEntity? DeviceSector;
     public List<MalfAiDeviceOption> Devices = new();
     public int BastionRemaining;
+    public int OccupationStage;
+    public int OccupationSeconds;
+    public int OccupationWarmup;
+    public NetEntity? OccupationAnchor;
+    public NetEntity? OccupationPreviewApc;
+    public bool OccupationCanStart;
+    public bool OccupationTargetReady;
     public int BorgHackStage;
     public int BorgHackSeconds;
     public int Links;

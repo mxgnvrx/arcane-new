@@ -74,11 +74,28 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         InitializeBorgRecovery();
         InitializeMajorBorgHack();
         InitializeMajorDefense();
+        InitializeOccupation();
+        Subs.CVar(_config, ArcaneCVars.MalfAiOccupationEnabled, OnOccupationEnabledChanged);
         InitializeInvestigation();
         InitializeCure();
         InitializeSnapshot();
         InitializeBlackout();
         InitializeSignal();
+    }
+
+    private void OnOccupationEnabledChanged(bool enabled)
+    {
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out _, out var rule, out _, out _))
+        {
+            if (!enabled)
+                ClearOccupation(rule);
+            if (rule.Window is not { } window)
+                continue;
+            window.OccupationPreviewApc = null;
+            window.OccupationTargetReady = false;
+            window.MarkDirty();
+        }
     }
 
     private void OnEnabledChanged(bool enabled)
@@ -128,6 +145,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         // A completed incident belongs to the station even when the AI is no longer installed.
         TickIncident(rule);
         TickMajorDefense(rule);
+        TickOccupation(rule);
         if (rule.Cured || rule.Outcome == MalfAiOutcome.Won && rule.Mind == null)
             return;
 

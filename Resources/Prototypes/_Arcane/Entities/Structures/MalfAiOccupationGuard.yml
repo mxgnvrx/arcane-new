@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+- type: entity
+  id: MalfAiOccupationGuard
+  name: occupation field sentry
+  description: A temporary autonomous projector that radiates a draining pulse when its light turns red.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Transform
+    anchored: true
+  - type: Clickable
+  - type: InteractionOutline
+  - type: Sprite
+    noRot: true
+    sprite: Structures/Machines/anomaly_sync.rsi
+    drawdepth: Objects
+    layers:
+    - state: base
+    - state: energy
+      shader: unshaded
+  - type: PointLight
+    color: "#7855c6"
+    radius: 3
+    energy: 2.5
+  - type: Physics
+    bodyType: Static
+  - type: Fixtures
+    fixtures:
+      fix1:
+        shape:
+          !type:PhysShapeAabb
+          bounds: "-0.3,-0.3,0.3,0.3"
+        density: 100
+        mask:
+        - None
+        layer:
+        - TabletopMachineLayer
+        hard: false
+  - type: Damageable
+  - type: Injurable
+    damageContainer: StructuralInorganic
+  - type: Destructible
+    thresholds:
+    - trigger:
+        !type:DamageTrigger
+        damage: 45
+      behaviors:
+      - !type:PlaySoundBehavior
+        sound:
+          collection: MetalGlassBreak
+      - !type:DoActsBehavior
+        acts: [ "Destruction" ]
+  - type: MalfAiOccupationGuard
+
+- type: entity
+  parent: StatusEffectSlowdown
+  id: MalfAiOccupationFieldSlowdown
+  name: drained by occupation field

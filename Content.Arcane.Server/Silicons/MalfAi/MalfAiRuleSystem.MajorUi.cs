@@ -1,3 +1,4 @@
+using Content.Arcane.Common.CCVar;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Power.Components;
 
@@ -8,7 +9,8 @@ public sealed partial class MalfAiRuleSystem
     private int MajorUiCountdown(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
         SecondsLeft(rule.MajorIsolationReady) + SecondsLeft(rule.MajorSilenceReady) +
         SecondsLeft(role.BastionReady) + (rule.Bastion is { } shield ? SecondsLeft(shield.Until) : 0) +
-        MajorBorgHackCooldown(rule) + MajorBorgHackSeconds(rule);
+        MajorBorgHackCooldown(rule) + MajorBorgHackSeconds(rule) +
+        (_config.GetCVar(ArcaneCVars.MalfAiOccupationEnabled) ? OccupationCooldownSeconds(rule) + OccupationSeconds(rule) : 0);
 
     internal void FillMajorState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state, MalfAiEui window)
     {
@@ -28,6 +30,7 @@ public sealed partial class MalfAiRuleSystem
         state.BastionRemaining = rule.Bastion is { } shield ? SecondsLeft(shield.Until) : 0;
         state.BorgHackStage = MajorBorgHackStage(rule);
         state.BorgHackSeconds = MajorBorgHackSeconds(rule);
+        FillOccupationState(rule, role, state, window);
 
         if (window.DeviceSector is not { } sector || !TryGetEntity(sector, out var uid) ||
             uid is not { } apc || !IsLiveLink(rule, apc))
@@ -38,6 +41,44 @@ public sealed partial class MalfAiRuleSystem
         }
         state.DeviceSector = sector;
         state.Devices = new(window.Devices);
+    }
+
+    private void FillOccupationState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state, MalfAiEui window)
+    {
+        if (!_config.GetCVar(ArcaneCVars.MalfAiOccupationEnabled))
+            return;
+
+        state.Operations.Add(new(MalfAiModule.Occupation, MalfAiRuleComponent.OccupationCost,
+            MalfAiRuleComponent.OccupationLinks, MalfAiRuleComponent.OccupationDuration,
+            MalfAiRuleComponent.OccupationCooldown, OccupationCooldownSeconds(rule)));
+        state.OccupationStage = OccupationStage(rule);
+        state.OccupationSeconds = OccupationSeconds(rule);
+        state.OccupationWarmup = MalfAiRuleComponent.OccupationWarmup;
+        state.OccupationAnchor = OccupationApc(rule) is { } anchor ? GetNetEntity(anchor) : null;
+        state.OccupationCanStart = CanStartOccupation(rule, role);
+        if (window.OccupationPreviewApc is { } sector && TryGetEntity(sector, out var uid) &&
+            uid is { } apc && IsLiveLink(rule, apc))
+        {
+            state.OccupationPreviewApc = sector;
+            state.OccupationTargetReady = window.OccupationTargetReady;
+        }
+    }
+
+    // Only check the selected APC on explicit request. Spatial and production checks
+    // are not run while serializing the controller state or ticking every linked APC.
+    internal void PreviewOccupation(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiEui window, NetEntity sector)
+    {
+        if (!_config.GetCVar(ArcaneCVars.MalfAiOccupationEnabled) || Timing.CurTime < window.NextOccupationScan)
+            return;
+        window.NextOccupationScan = Timing.CurTime + TimeSpan.FromSeconds(0.5);
+        window.OccupationPreviewApc = null;
+        window.OccupationTargetReady = false;
+        if (TryGetEntity(sector, out var uid) && uid is { } apc && IsLiveLink(rule, apc))
+        {
+            window.OccupationPreviewApc = sector;
+            window.OccupationTargetReady = CanStartOccupation(rule, role, apc);
+        }
+        window.MarkDirty();
     }
 
     // Only scan the selected APC when explicitly requested, never enumerate all station machinery each tick.

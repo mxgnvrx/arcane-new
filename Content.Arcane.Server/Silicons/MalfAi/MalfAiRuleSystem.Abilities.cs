@@ -1,3 +1,4 @@
+using Content.Arcane.Common.CCVar;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Light.Components;
 using Content.Server.Power;
@@ -141,6 +142,10 @@ public sealed partial class MalfAiRuleSystem
         string? feedback = null;
         switch (module)
         {
+            case MalfAiModule.Occupation when _config.GetCVar(ArcaneCVars.MalfAiOccupationEnabled) &&
+                                              !rule.Finalizing && TryStartOccupation(rule, role, target):
+                cost = MalfAiRuleComponent.OccupationCost;
+                break;
             case MalfAiModule.Bastion when TryStartBastion(rule, role, target):
                 cost = rule.BastionCost;
                 break;
@@ -503,6 +508,7 @@ public sealed partial class MalfAiRuleSystem
     {
         ClearMajorSabotage(rule, apc);
         ClearMajorDefense(rule, apc);
+        ClearOccupation(rule, apc);
         if (apc == null || rule.Decoy?.Source == apc)
             EndDecoy(rule);
         if (apc == null || rule.Mask?.Apc == apc)

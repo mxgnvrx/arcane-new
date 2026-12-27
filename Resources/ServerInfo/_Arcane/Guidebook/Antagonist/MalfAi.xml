@@ -40,6 +40,8 @@
 
   [bold]Bastion[/bold] ties core protection to the selected APC; resetting the anchor removes the protection. [bold]Rewrite borg directive[/bold] targets a nearby free borg, not the volunteer invitation. The borg keeps control of its body and gets a warning while the directive is written. Moving away interrupts the write. Once written, the crew can remove it with a multitool or by retaking the source APC.
 
+  If the server has enabled the experimental territorial occupation operation, you can deploy a hostile node at one linked APC. It costs 50 CPU and requires three live links, at least one eligible non-medical production machine and an accessible deployment tile. Up to six local machines will be isolated. The station receives a 12-second warning; the active occupation lasts up to 180 seconds, with a 240-second cooldown from the deployment attempt. You can attack only one sector at a time. Destroy the node, reset it with a multitool, or reset its source APC to end the occupation. Occupation cannot be started during a finale and does not itself count as a victory.
+
   ## Protecting your network
 
   Up to eight productive APCs earn 1 CPU each per interval, up to 120 CPU. Masking a link or collecting a fragment pauses income from that APC.

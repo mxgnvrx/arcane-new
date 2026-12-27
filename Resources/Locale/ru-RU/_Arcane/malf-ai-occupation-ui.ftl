@@ -1,0 +1,10 @@
+malf-ai-major-ui-occupation = Оккупировать сектор
+malf-ai-major-ui-occupation-hint = Разверните видимый враждебный узел возле выбранного ЛКП: до шести местных приборов перестанут работать. Экипаж может уничтожить узел, сбросить его мультитулом или вернуть ЛКП под контроль.
+malf-ai-major-ui-occupation-warmup = Предупреждение о захвате за { $seconds } с до начала оккупации.
+malf-ai-major-ui-occupation-check = Проверить этот ЛКП
+malf-ai-major-ui-occupation-check-first = Проверьте, есть ли у выбранного ЛКП действующее оборудование и свободное место для узла.
+malf-ai-major-ui-occupation-target-invalid = У этого ЛКП нет подходящего рабочего оборудования, свободного места для узла или действующей связи. Проверьте снова либо выберите другой ЛКП.
+malf-ai-major-ui-occupation-unavailable = Оккупация недоступна в текущем состоянии. Проверьте связь с сетью и состояние ядра.
+malf-ai-major-ui-occupation-finale = Нельзя начать новую оккупацию во время финала.
+malf-ai-major-ui-occupation-preparing = Развёртывается узел оккупации в секторе { $sector }: осталось { $seconds } с.
+malf-ai-major-ui-occupation-active = Оккупация сектора { $sector } продлится ещё { $seconds } с.

@@ -6,6 +6,8 @@ namespace Content.Arcane.Client.Silicons.MalfAi;
 public sealed partial class MalfAiWindow
 {
     public event Action<NetEntity>? ScanDevices;
+    public event Action<NetEntity>? PreviewOccupation;
+    private bool _occupationListed;
 
     private MalfAiModule _majorModule = MalfAiModule.DeviceIsolation;
     private List<MalfAiDeviceOption> _majorDevices = new();
@@ -28,7 +30,11 @@ public sealed partial class MalfAiWindow
         };
         MajorScan.OnPressed += _ =>
         {
-            if (_selectedApc is { } apc && IsSpecialized())
+            if (_selectedApc is not { } apc || !IsSpecialized())
+                return;
+            if (_majorModule == MalfAiModule.Occupation)
+                PreviewOccupation?.Invoke(apc);
+            else
                 ScanDevices?.Invoke(apc);
         };
         MajorExecute.OnPressed += _ =>
@@ -52,6 +58,7 @@ public sealed partial class MalfAiWindow
         MalfAiModule.SectorSilence => "malf-ai-major-ui-silence",
         MalfAiModule.Bastion => "malf-ai-major-ui-bastion",
         MalfAiModule.BorgHack => "malf-ai-major-ui-borg",
+        MalfAiModule.Occupation => "malf-ai-major-ui-occupation",
         _ => throw new ArgumentOutOfRangeException(nameof(module)),
     };
 
@@ -63,17 +70,25 @@ public sealed partial class MalfAiWindow
         foreach (var module in new[] { MalfAiModule.DeviceIsolation, MalfAiModule.SectorIsolation,
                      MalfAiModule.SectorSilence, MalfAiModule.Bastion, MalfAiModule.BorgHack })
             MajorOperation.AddItem(Loc.GetString(MajorKey(module)), (int) module);
+        _occupationListed = _state?.Operations.Exists(x => x.Module == MalfAiModule.Occupation) == true;
+        if (_occupationListed)
+            MajorOperation.AddItem(Loc.GetString(MajorKey(MalfAiModule.Occupation)), (int) MalfAiModule.Occupation);
+        else if (_majorModule == MalfAiModule.Occupation)
+            _majorModule = MalfAiModule.DeviceIsolation;
         MajorOperation.SelectId((int) _majorModule);
         MajorDevice.Clear();
     }
 
     private void RefreshMajorControls(MalfAiState state, bool hasSelection)
     {
+        if (_occupationListed != state.Operations.Exists(x => x.Module == MalfAiModule.Occupation))
+            ResetMajorChoices();
         MajorPanel.Visible = state.Operations.Count > 0 && IsSpecialized() && !state.Completed;
         if (!MajorPanel.Visible)
             return;
         var operation = state.Operations.Find(x => x.Module == _majorModule);
         var isDevice = _majorModule == MalfAiModule.DeviceIsolation;
+        var isOccupation = _majorModule == MalfAiModule.Occupation;
         var hasScan = hasSelection && state.DeviceSector == _selectedApc;
         var devices = hasScan ? state.Devices : null;
         if (_majorSector != _selectedApc || MajorDevice.ItemCount == 0 ||
@@ -99,14 +114,24 @@ public sealed partial class MalfAiWindow
             MajorDevice.SelectId(index);
         }
 
-        MajorScan.Visible = isDevice;
-        MajorScan.Disabled = !hasSelection;
+        MajorScan.Visible = isDevice || isOccupation;
+        MajorScan.Disabled = !hasSelection || isOccupation && !state.OccupationCanStart;
+        MajorScan.Text = Loc.GetString(isOccupation ? "malf-ai-major-ui-occupation-check" : "malf-ai-major-ui-scan");
         MajorDevice.Visible = isDevice && hasScan && _majorDevices.Count > 0;
         SetRichText(MajorHint, Loc.GetString(MajorKey(_majorModule) + "-hint") + "\n" +
             Loc.GetString("malf-ai-major-ui-stats", ("links", operation.Links), ("seconds", operation.Duration),
-                ("cooldown", operation.Cooldown)));
+                ("cooldown", operation.Cooldown)) + (isOccupation
+                ? "\n" + Loc.GetString("malf-ai-major-ui-occupation-warmup", ("seconds", state.OccupationWarmup))
+                : string.Empty));
         MajorExecute.Text = Loc.GetString("malf-ai-major-ui-activate", ("cost", operation.Cpu));
-        string? reason = !hasSelection ? Loc.GetString("malf-ai-ui-actions-no-sector")
+        string? reason = isOccupation && state.OccupationStage > 0
+            ? Loc.GetString(state.OccupationStage == 1
+                    ? "malf-ai-major-ui-occupation-preparing"
+                    : "malf-ai-major-ui-occupation-active",
+                ("seconds", state.OccupationSeconds),
+                ("sector", state.OccupationAnchor is { } anchor ? GetSectorDisplayName(anchor) : "—"))
+            : !hasSelection ? Loc.GetString("malf-ai-ui-actions-no-sector")
+            : isOccupation && state.Finalizing ? Loc.GetString("malf-ai-major-ui-occupation-finale")
             : _majorModule == MalfAiModule.BorgHack && state.BorgHackStage > 0
                 ? Loc.GetString(state.BorgHackStage == 1 ? "malf-ai-major-ui-writing" : "malf-ai-major-ui-directive",
                     ("seconds", state.BorgHackSeconds))
@@ -116,6 +141,10 @@ public sealed partial class MalfAiWindow
                 ? Loc.GetString("malf-ai-major-ui-links", ("current", state.LiveLinks), ("needed", operation.Links))
             : operation.Remaining > 0 ? Loc.GetString("malf-ai-major-ui-cooldown", ("seconds", operation.Remaining))
             : state.Cpu < operation.Cpu ? GetAbilityReason(true, 0, state.Cpu, operation.Cpu)
+            : isOccupation && !state.OccupationCanStart ? Loc.GetString("malf-ai-major-ui-occupation-unavailable")
+            : isOccupation && state.OccupationPreviewApc != _selectedApc
+                ? Loc.GetString("malf-ai-major-ui-occupation-check-first")
+            : isOccupation && !state.OccupationTargetReady ? Loc.GetString("malf-ai-major-ui-occupation-target-invalid")
             : isDevice && !hasScan ? Loc.GetString("malf-ai-major-ui-scan-first")
             : isDevice && _majorDevices.Count == 0 ? Loc.GetString("malf-ai-major-ui-no-devices")
             : isDevice && _majorDevice == null ? Loc.GetString("malf-ai-major-ui-select-device")
