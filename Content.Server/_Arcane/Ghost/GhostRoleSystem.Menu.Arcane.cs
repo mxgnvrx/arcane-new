@@ -122,7 +122,8 @@ public sealed partial class GhostRoleSystem
                 category = GhostRoleMenuCategory.Silicon;
         }
 
-        if (hostile || antags.Count > 0 && !independent)
+        var assignedAntag = antags.Count > (role.BanAntag is null ? 0 : 1);
+        if (hostile || assignedAntag && !independent)
             category = GhostRoleMenuCategory.Antagonists;
         else if (independent)
             category = GhostRoleMenuCategory.Independent;

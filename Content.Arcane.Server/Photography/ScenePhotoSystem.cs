@@ -1,4 +1,3 @@
-using System.Linq;
 using Content.Arcane.Shared.Photography;
 using Content.Shared.ActionBlocker;
 using Content.Shared.GameTicking;
@@ -23,6 +22,7 @@ public sealed partial class ScenePhotoSystem : EntitySystem
 
     [Dependency] private ActionBlockerSystem _blocker = default!;
     [Dependency] private INetManager _net = default!;
+    [Dependency] private PhotographySystem _photography = default!;
     [Dependency] private ScenePhotoAuditSystem _audit = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private ISharedPlayerManager _players = default!;
@@ -39,15 +39,17 @@ public sealed partial class ScenePhotoSystem : EntitySystem
     private readonly HashSet<(EntityUid Photo, EntityUid Viewer)> _sentImages = new();
     private readonly List<NetUserId> _expired = new();
     private TimeSpan _nextSweep;
+    private TimeSpan _nextExpiry;
     private uint _ticket;
     private int _roundShots;
 
-    private readonly record struct Capture(uint Ticket, EntityUid Actor, EntityUid Camera, EntityUid Photo, MapCoordinates Center, TimeSpan Until);
+    private readonly record struct Capture(uint Ticket, EntityUid Actor, EntityUid Camera, PhotographPrint Print,
+        EntityCoordinates Origin, MapCoordinates Center, TimeSpan Until);
 
     public override void Initialize()
     {
         base.Initialize();
-        SubscribeLocalEvent<PictureTakerComponent, PhotographPrintedEvent>(OnPrinted);
+        SubscribeLocalEvent<PictureTakerComponent, PhotographPrintingEvent>(OnPrinting);
         SubscribeLocalEvent<ScenePhotoComponent, ComponentStartup>(OnStartup);
         SubscribeLocalEvent<ScenePhotoComponent, ComponentShutdown>(OnShutdown);
         SubscribeLocalEvent<PhotographComponent, GetVerbsEvent<AlternativeVerb>>(OnVerbs);
@@ -96,7 +98,7 @@ public sealed partial class ScenePhotoSystem : EntitySystem
            _hands.IsHolding(actor, camera) && _blocker.CanInteract(actor, camera) &&
            TryComp<EyeComponent>(actor, out var eye) && eye.Target == null && eye.DrawFov;
 
-    private void OnPrinted(Entity<PictureTakerComponent> ent, ref PhotographPrintedEvent ev)
+    private void OnPrinting(Entity<PictureTakerComponent> ent, ref PhotographPrintingEvent ev)
     {
         if (!_players.TryGetSessionByEntity(ev.Photographer, out var session))
             return;
@@ -145,7 +147,12 @@ public sealed partial class ScenePhotoSystem : EntitySystem
         }
 
         var ticket = ++_ticket;
-        _pending[session.UserId] = new Capture(ticket, ev.Photographer, ent.Owner, ev.Photograph, center, now + CaptureTimeout);
+        var until = now + CaptureTimeout;
+        if (_pending.Count == 0)
+            _nextExpiry = until;
+        _pending[session.UserId] = new Capture(ticket, ev.Photographer, ent.Owner, ev.Print,
+            _transform.GetMoverCoordinates(ent.Owner), center, until);
+        ev.Deferred = true;
         _nextCapture[session.UserId] = now + CaptureInterval;
         var coordinates = _transform.ToCoordinates(map, center);
         RaiseNetworkEvent(new SceneCaptureRequest(ticket, GetNetCoordinates(coordinates)), session.Channel);
@@ -165,24 +172,22 @@ public sealed partial class ScenePhotoSystem : EntitySystem
             return;
 
         _pending.Remove(session.UserId);
-        if (session.AttachedEntity != shot.Actor)
-            return;
-
-        if (shot.Until <= _timing.RealTime ||
-            !CanFinishCapture(shot.Actor, shot.Camera) || TerminatingOrDeleted(shot.Photo) ||
+        if (session.AttachedEntity != shot.Actor || shot.Until <= _timing.RealTime ||
+            !CanFinishCapture(shot.Actor, shot.Camera) || Transform(shot.Actor).MapID != shot.Center.MapId ||
             !_visibility.CanPhotographScene(shot.Center) ||
             _stored.Count >= ScenePhotoRules.LiveLimit || _roundShots >= ScenePhotoRules.RoundLimit ||
             takePixels() is not { Length: ScenePhotoRules.PixelBytes } pixels)
         {
-            ShowPaperFallback(session);
+            PrintFallback(shot, session);
             return;
         }
 
-        var photo = EnsureComp<ScenePhotoComponent>(shot.Photo);
+        var uid = _photography.PrintPhotograph(shot.Print, Transform(shot.Camera).Coordinates, shot.Actor);
+        var photo = EnsureComp<ScenePhotoComponent>(uid);
         photo.Pixels = pixels;
         _roundShots++;
-        OnStartPhoto(shot.Photo);
-        _audit.LogCapture((shot.Photo, photo), shot.Actor, shot.Camera);
+        OnStartPhoto(uid);
+        _audit.LogCapture((uid, photo), shot.Actor, shot.Camera);
     }
 
     private bool CanView(EntityUid viewer, EntityUid photo)
@@ -226,13 +231,7 @@ public sealed partial class ScenePhotoSystem : EntitySystem
 
         var pixels = CompOrNull<ScenePhotoComponent>(ent)?.Pixels;
         if (!ScenePhotoRules.ValidImage(pixels))
-        {
-            // The camera hands over the print before the frame upload completes.
-            if (_pending.Values.Any(capture => capture.Photo == ent.Owner && capture.Until > _timing.RealTime))
-                return;
-
             pixels = null;
-        }
 
         if (_sentImages.Add((ent.Owner, args.Actor)))
             _ui.ServerSendUiMessage(ent.Owner, ScenePhotoUiKey.Key, new ScenePhotoImageMessage(pixels), args.Actor);
@@ -257,20 +256,41 @@ public sealed partial class ScenePhotoSystem : EntitySystem
     private void ShowPaperFallback(ICommonSession session)
         => _popup.PopupCursor(Loc.GetString("scene-photo-paper-fallback"), session, PopupType.SmallCaution);
 
-    private void ExpireCaptures(TimeSpan now)
+    private void PrintFallback(Capture shot, ICommonSession? session)
     {
+        // Keep a failed print at the shutter, not at a new body or a distant camera.
+        if (TerminatingOrDeleted(shot.Origin.EntityId) || _transform.GetMapId(shot.Origin) == MapId.Nullspace)
+            return;
+
+        if (session?.AttachedEntity != shot.Actor)
+            session = null;
+        EntityUid? recipient = session != null && CanFinishCapture(shot.Actor, shot.Camera) &&
+            _interaction.InRangeUnobstructed(shot.Actor, shot.Origin) ? shot.Actor : null;
+        _photography.PrintPhotograph(shot.Print, shot.Origin, recipient);
+        if (session != null)
+            ShowPaperFallback(session);
+    }
+
+    internal void ExpireCaptures(TimeSpan now)
+    {
+        if (_pending.Count == 0 || now < _nextExpiry)
+            return;
+
+        _nextExpiry = TimeSpan.MaxValue;
         foreach (var (user, shot) in _pending)
         {
             if (shot.Until <= now)
                 _expired.Add(user);
+            else if (shot.Until < _nextExpiry)
+                _nextExpiry = shot.Until;
         }
 
         foreach (var user in _expired)
         {
             var shot = _pending[user];
             _pending.Remove(user);
-            if (_players.TryGetSessionByEntity(shot.Actor, out var session) && session.UserId == user)
-                ShowPaperFallback(session);
+            _players.TryGetSessionById(user, out var session);
+            PrintFallback(shot, session);
         }
 
         _expired.Clear();
@@ -279,11 +299,11 @@ public sealed partial class ScenePhotoSystem : EntitySystem
     public override void Update(float frameTime)
     {
         var now = _timing.RealTime;
+        ExpireCaptures(now);
         if (now < _nextSweep)
             return;
 
         _nextSweep = now + SweepInterval;
-        ExpireCaptures(now);
         foreach (var (user, time) in _nextCapture)
         {
             if (time <= now)

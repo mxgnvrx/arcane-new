@@ -57,6 +57,8 @@ namespace Content.Server.Voting.Managers
         // Arcane-Start
         private (IVoteHandle Handle, int RoundId)? _lobbyMapVote;
         private (IVoteHandle Handle, int RoundId)? _lobbyPresetVote;
+        private readonly Dictionary<int, int> _restartVoteRounds = new();
+        private bool? _lastCanStartRestartVote;
         private bool? _lastCanStartMapVote;
         private bool? _lastCanStartPresetVote;
         // Arcane-End
@@ -167,6 +169,14 @@ namespace Content.Server.Voting.Managers
             var remQueue = new RemQueue<int>();
             foreach (var v in _votes.Values)
             {
+                // Arcane-Start
+                if (!v.Finished && _restartVoteRounds.TryGetValue(v.Id, out var startedRound))
+                {
+                    var ticker = _entityManager.System<ServerGameTicker>();
+                    if (ticker.RoundId != startedRound || !CanStartRestartVote(ticker))
+                        CancelVote(v);
+                }
+                // Arcane-End
                 // Logger.Debug($"{_timing.ServerTime}");
                 if (now >= v.EndTime) // Arcane-Edit: _timing.RealTime > the update timestamp
                     EndVote(v);
@@ -182,6 +192,7 @@ namespace Content.Server.Voting.Managers
             {
                 _votes.Remove(id);
                 _voteHandles.Remove(id);
+                _restartVoteRounds.Remove(id); // Arcane
             }
 
             // Handle player timeouts.
@@ -216,10 +227,12 @@ namespace Content.Server.Voting.Managers
             }
 
             // Arcane-Start
+            var canStartRestartVote = CanStartRestartVote();
             var canStartMapVote = CanStartMapVote();
             var canStartPresetVote = CanStartPresetVote();
-            if (_lastCanStartMapVote != canStartMapVote || _lastCanStartPresetVote != canStartPresetVote)
+            if (_lastCanStartRestartVote != canStartRestartVote || _lastCanStartMapVote != canStartMapVote || _lastCanStartPresetVote != canStartPresetVote)
             {
+                _lastCanStartRestartVote = canStartRestartVote;
                 _lastCanStartMapVote = canStartMapVote;
                 _lastCanStartPresetVote = canStartPresetVote;
                 DirtyCanCallVoteAll();
@@ -366,7 +379,8 @@ namespace Content.Server.Voting.Managers
             timeSpan = default;
 
             // Arcane-Start
-            if ((voteType == StandardVoteType.Map && !CanStartMapVote())
+            if ((voteType == StandardVoteType.Restart && !CanStartRestartVote())
+                || (voteType == StandardVoteType.Map && !CanStartMapVote())
                 || (voteType == StandardVoteType.Preset && !CanStartPresetVote()))
                 return false;
             // Arcane-End

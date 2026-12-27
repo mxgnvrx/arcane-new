@@ -34,6 +34,9 @@
     - Demon
     - HumanoidXeno
     - Milira
+    - Felinid
+    - Harpy
+    - Yowie
     # Arcane-End
 
 - type: loadoutEffectGroup
@@ -48,7 +51,7 @@
   id: EmergencyOxygen
   effects:
   - !type:GroupLoadoutEffect
-    proto: OxygenBreather
+    proto: OxygenBreatherNutri # Arcane-Edit: OxygenBreather > OxygenBreatherNutri
   storage:
     back:
     - BoxSurvivalSlots # Goobstation - Slots Based Survival Boxes
@@ -67,7 +70,7 @@
   id: EmergencyOxygenClown
   effects:
   - !type:GroupLoadoutEffect
-    proto: OxygenBreather
+    proto: OxygenBreatherNutri # Arcane-Edit: OxygenBreather > OxygenBreatherNutri
   storage:
     back:
     - BoxHugSlots # Goobstation - Slots Based Survival Boxes
@@ -86,7 +89,7 @@
   id: EmergencyOxygenExtended
   effects:
   - !type:GroupLoadoutEffect
-    proto: OxygenBreather
+    proto: OxygenBreatherNutri # Arcane-Edit: OxygenBreather > OxygenBreatherNutri
   storage:
     back:
     - BoxSurvivalSlotsEngineering # Goobstation - Slots Based Survival Boxes
@@ -105,7 +108,7 @@
   id: EmergencyOxygenMedical
   effects:
   - !type:GroupLoadoutEffect
-    proto: OxygenBreather
+    proto: OxygenBreatherNutri # Arcane-Edit: OxygenBreather > OxygenBreatherNutri
   storage:
     back:
     - BoxSurvivalSlotsMedical # Goobstation - Slots Based Survival Boxes
@@ -124,7 +127,7 @@
   id: EmergencyOxygenSecurity
   effects:
   - !type:GroupLoadoutEffect
-    proto: OxygenBreather
+    proto: OxygenBreatherNutri # Arcane-Edit: OxygenBreather > OxygenBreatherNutri
   storage:
     back:
     - BoxSurvivalSlotsSecurity # Goobstation - Slots Based Survival Boxes
@@ -145,6 +148,13 @@
   effects:
   - !type:GroupLoadoutEffect
     proto: OxygenBreather
+  # Arcane-Start
+  - !type:SpeciesLoadoutEffect
+    inverted: true
+    species:
+    - Tajaran
+    - Shadowkin
+  # Arcane-End
   storage:
     back:
     - BoxSurvivalDeluxeExtended
@@ -162,7 +172,7 @@
   id: EmergencyOxygenSyndicate
   effects:
   - !type:GroupLoadoutEffect
-    proto: OxygenBreather
+    proto: OxygenBreatherNutri # Arcane-Edit: OxygenBreather > OxygenBreatherNutri
   storage:
     back:
     - BoxSurvivalSlotsSyndicate # Goobstation - Slots Based Survival Boxes

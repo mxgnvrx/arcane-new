@@ -20,6 +20,7 @@ using Robust.Shared.Audio;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.ContentPack;
 using System.Linq;
+using Content.Trauma.Common.ChemiCompiler; // Arcane
 
 namespace Content.IntegrationTests.Tests._Trauma;
 

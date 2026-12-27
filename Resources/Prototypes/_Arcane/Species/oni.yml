@@ -2,6 +2,7 @@
   id: Oni
   name: species-name-oni
   roundStart: true
+  customName: true
   prototype: MobOni
   dollPrototype: AppearanceOni
   skinColoration: Hues

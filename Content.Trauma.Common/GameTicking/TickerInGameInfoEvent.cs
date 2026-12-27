@@ -12,12 +12,14 @@ public sealed class TickerInGameInfoEvent(
     int playerCount,
     string? mapName,
     LocId? gameModeTitle,
-    LocId? gameModeDescription) : EntityEventArgs
+    LocId? gameModeDescription,
+    TimeSpan? roundStartTimeSpan) : EntityEventArgs
 {
     public readonly int RoundId = roundId;
     public readonly int PlayerCount = playerCount;
     public readonly string? MapName = mapName;
     public readonly LocId? GameModeTitle = gameModeTitle;
     public readonly LocId? GameModeDescription = gameModeDescription;
+    public readonly TimeSpan? RoundStartTimeSpan = roundStartTimeSpan;
 }
 // Arcane-Edit-End

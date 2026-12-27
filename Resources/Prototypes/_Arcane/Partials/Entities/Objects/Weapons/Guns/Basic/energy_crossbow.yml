@@ -11,6 +11,3 @@
     fireRate: 0.3
     projectileSpeed: 18
     resetOnHandSelected: false
-  - type: Multishot
-    missChance: 0
-    spreadAddition: 15

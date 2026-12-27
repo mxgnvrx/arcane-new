@@ -5,6 +5,7 @@ using Content.Goobstation.Common.Weapons.Ranged;
 using Content.IntegrationTests.Fixtures;
 using Content.IntegrationTests.Fixtures.Attributes;
 using Content.Shared.Damage;
+using Content.Shared.Projectiles;
 using Content.Shared.Weapons.Melee;
 using Content.Shared.Weapons.Melee.Events;
 using Content.Trauma.Common.Knowledge.Components;
@@ -30,6 +31,8 @@ public sealed partial class PracticeExperienceTest : GameTest
     private static readonly EntProtoId Capoeira = "MartialArtCapoeira";
     private static readonly EntProtoId Shooting = "ShootingKnowledge";
     private static readonly EntProtoId Pistol = "WeaponPistolMk58";
+    private static readonly EntProtoId GrapplingGun = "WeaponGrapplingGun";
+    private static readonly EntProtoId GrapplingHook = "GrapplingHook";
     private static readonly EntProtoId Unarmed = SharedMeleeWeaponSystem.MeleeKnowledge;
 
     [SidedDependency(Side.Server)] private readonly SharedKnowledgeSystem _knowledge = null!;
@@ -83,6 +86,20 @@ public sealed partial class PracticeExperienceTest : GameTest
             SEntMan.EventBus.RaiseLocalEvent(user, ref ev);
             Assert.That(Experience(user, Shooting), Is.EqualTo(2));
 
+            var grapple = SSpawn(GrapplingGun);
+            var hook = SSpawn(GrapplingHook);
+            // Exercise the skill event, not the unrelated physical embedding path.
+            SRemComp<EmbeddableProjectileComponent>(hook);
+            var target = SSpawn(Human);
+            var grappleShot = new AmmoShotUserEvent(grapple, [hook]);
+            SEntMan.EventBus.RaiseLocalEvent(user, ref grappleShot);
+            var grappleHit = new ProjectileHitEvent(new DamageSpecifier(), target, user);
+            SEntMan.EventBus.RaiseLocalEvent(hook, ref grappleHit);
+            Assert.That(Experience(user, Shooting), Is.EqualTo(2), "Grappling tools must not train shooting.");
+
+            SDel(target);
+            SDel(hook);
+            SDel(grapple);
             SDel(ev.FiredProjectiles[0]);
             SDel(pistol);
             SDel(user);

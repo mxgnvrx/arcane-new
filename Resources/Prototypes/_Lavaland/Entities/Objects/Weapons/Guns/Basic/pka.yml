@@ -121,9 +121,8 @@
     availableModes:
     - FullAuto
     - SemiAuto
-  - type: Multishot # Only a pistol should support that for balancing reasons
-    missChance: 0
-    spreadAddition: 5
+  # Only a pistol should support that for balancing reasons
+  - type: Multishot # Arcane-Edit: missChance: 0, spreadAddition: 5 > common flat spread defaults
   - type: Item
     sprite: _Lavaland/Objects/Weapons/Guns/Basic/kinetic_pistol.rsi
     size: Small

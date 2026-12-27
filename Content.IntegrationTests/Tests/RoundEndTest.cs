@@ -5,6 +5,13 @@ using Content.Shared.CCVar;
 using Content.Shared.GameTicking;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
+// Arcane-Start
+using System.Linq;
+using Content.Server.Voting;
+using Content.Server.Voting.Managers;
+using Content.Shared.Voting;
+using Robust.Shared.Timing;
+// Arcane-End
 
 namespace Content.IntegrationTests.Tests
 {
@@ -46,6 +53,10 @@ namespace Content.IntegrationTests.Tests
             var sysManager = server.ResolveDependency<IEntitySystemManager>();
             var ticker = sysManager.GetEntitySystem<ServerGameTicker>();
             var roundEndSystem = sysManager.GetEntitySystem<RoundEndSystem>();
+            // Arcane-Start
+            var votes = server.ResolveDependency<IVoteManager>();
+            IVoteHandle restartVote = null!;
+            // Arcane-End
             var sys = server.System<RoundEndTestSystem>();
             sys.RoundCount = 0;
 
@@ -98,6 +109,21 @@ namespace Content.IntegrationTests.Tests
             await server.WaitAssertion(() =>
             {
                 Assert.That(roundEndSystem.CanCallOrRecall(), Is.True, "We waited a while, but the cooldown is not expired");
+                // Arcane-Start: Leave a real, passing restart ballot open when the round ends normally.
+                var existing = votes.ActiveVotes.Select(vote => vote.Id).ToHashSet();
+                var voteTimer = config.GetCVar(CCVars.VoteTimerRestart);
+                try
+                {
+                    config.SetCVar(CCVars.VoteTimerRestart, 3600);
+                    votes.CreateStandardVote(null, StandardVoteType.Restart);
+                }
+                finally
+                {
+                    config.SetCVar(CCVars.VoteTimerRestart, voteTimer);
+                }
+                restartVote = votes.ActiveVotes.Single(vote => !existing.Contains(vote.Id));
+                restartVote.CastVote(pair.Player!, 0);
+                // Arcane-End
                 // Press the shuttle call button
                 roundEndSystem.RequestRoundEnd();
             });
@@ -116,6 +142,13 @@ namespace Content.IntegrationTests.Tests
             await WaitForEvent(); // Wait for countdown to end round
 
             await CheckRunLevel(GameRunLevel.PostRound);
+            // Arcane-Start
+            await server.WaitAssertion(() =>
+            {
+                votes.Update();
+                Assert.That(restartVote.Cancelled, Is.True, "A restart ballot must be cancelled when its round ends");
+            });
+            // Arcane-End
 
             await WaitForEvent(); // Wait for Restart
 
@@ -154,7 +187,38 @@ namespace Content.IntegrationTests.Tests
 
                 roundEndSystem.DefaultCooldownDuration = TimeSpan.FromSeconds(30);
                 roundEndSystem.DefaultCountdownDuration = TimeSpan.FromMinutes(4);
-                ticker.RestartRound();
+                // Arcane-Edit-Start: The lobby must not advance the round's auto-call clock.
+                var timing = server.ResolveDependency<IGameTiming>();
+                var autoCallTime = config.GetCVar(CCVars.EmergencyShuttleAutoCallTime);
+                var extensionTime = config.GetCVar(CCVars.EmergencyShuttleAutoCallExtensionTime);
+                try
+                {
+                    config.SetCVar(CCVars.EmergencyShuttleAutoCallTime, 2);
+                    config.SetCVar(CCVars.EmergencyShuttleAutoCallExtensionTime, 1);
+                    var lobbyBaseline = timing.CurTime - TimeSpan.FromMinutes(3);
+                    roundEndSystem.AutoCallStartTime = lobbyBaseline;
+                    roundEndSystem.Update(0f);
+                    Assert.That(roundEndSystem.ExpectedCountdownEnd, Is.Null);
+                    Assert.That(roundEndSystem.AutoCallStartTime, Is.EqualTo(lobbyBaseline));
+
+                    ticker.StartRound(force: true);
+                    Assert.That(ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
+                    Assert.That(roundEndSystem.AutoCallStartTime, Is.EqualTo(timing.CurTime));
+
+                    // The initial interval is still in effect after a long lobby.
+                    var roundBaseline = timing.CurTime - TimeSpan.FromSeconds(90);
+                    roundEndSystem.AutoCallStartTime = roundBaseline;
+                    roundEndSystem.Update(0f);
+                    Assert.That(roundEndSystem.ExpectedCountdownEnd, Is.Null);
+                    Assert.That(roundEndSystem.AutoCallStartTime, Is.EqualTo(roundBaseline));
+                }
+                finally
+                {
+                    config.SetCVar(CCVars.EmergencyShuttleAutoCallTime, autoCallTime);
+                    config.SetCVar(CCVars.EmergencyShuttleAutoCallExtensionTime, extensionTime);
+                    roundEndSystem.AutoCallStartTime = timing.CurTime;
+                }
+                // Arcane-Edit-End
             });
         }
     }

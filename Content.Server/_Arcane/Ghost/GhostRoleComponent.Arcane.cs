@@ -14,6 +14,12 @@ public sealed partial class GhostRoleComponent
     public ProtoId<JobPrototype>? BanJob;
 
     /// <summary>
+    /// Antagonist prototype checked for eligibility without granting an antagonist mind role.
+    /// </summary>
+    [DataField]
+    public ProtoId<AntagPrototype>? BanAntag;
+
+    /// <summary>
     /// Additional playtime requirements checked directly on this ghost role.
     /// </summary>
     [DataField]

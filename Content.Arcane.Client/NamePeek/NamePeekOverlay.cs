@@ -150,6 +150,7 @@ public sealed class NamePeekOverlay : Overlay
             if (!_entities.TryGetComponent(uid, out TransformComponent? transform)
                 || !_entities.TryGetComponent(uid, out SpriteComponent? sprite)
                 || !sprite.Visible
+                || sprite.ContainerOccluded
                 || !IsVisibleEnough(uid, sprite, thermalVision))
             {
                 continue;

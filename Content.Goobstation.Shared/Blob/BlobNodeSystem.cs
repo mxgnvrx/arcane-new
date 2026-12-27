@@ -32,6 +32,12 @@ public sealed partial class BlobNodeSystem : EntitySystem
 
     public void PulseNode(Entity<BlobNodeComponent> ent, Entity<BlobCoreComponent> core, BlobChemPrototype chem)
     {
+        // Arcane-Start
+        if (TerminatingOrDeleted(ent) || EntityManager.IsQueuedForDeletion(ent)
+            || TerminatingOrDeleted(core) || EntityManager.IsQueuedForDeletion(core))
+            return;
+        // Arcane-End
+
         var xform = Transform(ent);
 
         var ev = new BlobSpecialPulseEvent(core, chem);
@@ -97,7 +103,9 @@ public sealed partial class BlobNodeSystem : EntitySystem
         var query = EntityQueryEnumerator<BlobNodeComponent>();
         foreach (var ent in query)
         {
-            if (now < ent.Comp.NextPulse)
+            // Arcane-Edit-Start: Dismantled nodes must not pulse before queued deletion completes.
+            if (now < ent.Comp.NextPulse || TerminatingOrDeleted(ent) || EntityManager.IsQueuedForDeletion(ent))
+            // Arcane-Edit-End
                 continue;
 
             if (_tileQuery.CompOrNull(ent)?.Core is not { } core ||
@@ -108,6 +116,9 @@ public sealed partial class BlobNodeSystem : EntitySystem
             }
 
             // Arcane-Start
+            if (TerminatingOrDeleted(core) || EntityManager.IsQueuedForDeletion(core))
+                continue;
+
             var chem = ProtoMan.Index(coreComp.CurrentChem);
             var interval = chem.NodePulseSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : ent.Comp.PulseFrequency;
             ent.Comp.NextPulse = now + interval;

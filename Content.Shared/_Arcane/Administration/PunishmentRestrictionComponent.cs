@@ -53,7 +53,6 @@ public sealed partial class PunishmentRestrictionComponent : Component
     public bool PreviousDisallowDisarm;
     public bool? PreviousCanDisarm;
     public bool PreviousCombatMode;
-    public bool PreviousCombatActionEnabled;
 
     public override bool SendOnlyToOwner => true;
 }

@@ -2,6 +2,7 @@ using Content.Server.Atmos.EntitySystems;
 using Content.Shared.Atmos;
 using Content.Shared.Disposal.Components;
 using Content.Shared.Disposal.Unit;
+using Content.Shared.Destructible; // Arcane
 
 namespace Content.Server.Disposal.Unit;
 
@@ -10,6 +11,17 @@ public sealed partial class DisposalUnitSystem : SharedDisposalUnitSystem
 {
     [Dependency] private SharedTransformSystem _xform = default!;
     [Dependency] private AtmosphereSystem _atmos = default!;
+
+    // Arcane-Start: Eject contents on destruction even when an overkill threshold skips other behaviors.
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeLocalEvent<DisposalUnitComponent, DestructionEventArgs>(OnDestruction);
+    }
+
+    private void OnDestruction(EntityUid uid, DisposalUnitComponent component, DestructionEventArgs args)
+        => EjectContents((uid, component));
+    // Arcane-End
 
     /// <inheritdoc/>
     protected override void IntakeAir(Entity<DisposalUnitComponent> ent, TransformComponent xform)

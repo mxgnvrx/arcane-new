@@ -24,6 +24,8 @@ public sealed partial class CultRuneComponent : Component
     [DataField]
     public float RuneActivationRange = 1f;
 
+    internal (EntityUid Actor, NetUserId User)? SelectionOwner; // Arcane
+
     /// <summary>
     /// Damage dealt to the user on the rune activation.
     /// Other invokers are unaffected.

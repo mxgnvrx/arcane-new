@@ -73,6 +73,12 @@ public abstract partial class SharedCustomLawboardSystem : EntitySystem
 
     private void OnChangeLaws(EntityUid uid, CustomLawboardComponent customLawboard, CustomLawboardChangeLawsMessage args)
     {
+        // Arcane-Start: Reject invalid submissions before changing the board or provider.
+        if (args.Laws == null || args.Laws.Count > MaxLaws
+            || args.Laws.Exists(static law => law == null || law.LawString == null))
+            return;
+        // Arcane-End
+
         var provider = EnsureComp<SiliconLawProviderComponent>(uid);
         var sanitizedLaws = SanitizeLaws(args.Laws);
         // Arcane-Edit-Start

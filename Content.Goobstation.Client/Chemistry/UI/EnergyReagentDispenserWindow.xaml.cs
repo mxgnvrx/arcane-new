@@ -39,7 +39,13 @@ public sealed partial class EnergyReagentDispenserWindow : FancyWindow
     private int _lastContentsHash;
     private float _batteryCharge = -1;
     private int _selectedAmount = -1;
-    private HashSet<ProtoId<ReagentPrototype>> _displayedReagents = []; // Arcane
+    // Arcane-Start
+    private HashSet<ProtoId<ReagentPrototype>> _displayedReagents = [];
+    private FixedPoint2 _cardAmount = -1;
+    private float _cardEnergyMultiplier;
+    private float _highestAffordableCost = float.NegativeInfinity;
+    private float _lowestUnaffordableCost = float.PositiveInfinity;
+    // Arcane-End
 
     public EnergyReagentDispenserWindow()
     {
@@ -75,14 +81,14 @@ public sealed partial class EnergyReagentDispenserWindow : FancyWindow
     {
         ReagentList.Children.Clear();
 
-        foreach (var (id, cost) in _comp.Reagents)
+        foreach (var (id, cost) in _comp.Reagents.OrderBy(pair => _proto.Index(pair.Key).LocalizedName, StringComparer.Ordinal)) // Arcane-Edit: Prototype order > localized name order
         {
             var card = new EnergyReagentCardControl(_proto.Index(id), cost);
             card.OnPressed += id => OnDispenseReagent?.Invoke(id);
             ReagentList.Children.Add(card);
         }
 
-        UpdateCardStates();
+        _cardAmount = -1; // Arcane-Edit: UpdateCardStates() > invalidate _cardAmount
     }
 
     private void UpdateBatteryPercent()
@@ -124,10 +130,10 @@ public sealed partial class EnergyReagentDispenserWindow : FancyWindow
             ContainerInfoName.Text = meta.EntityName;
     }
 
-    private void UpdateContents(EntityUid beaker)
+    private FixedPoint2? UpdateContents(EntityUid beaker) // Arcane-Edit: void > FixedPoint2?
     {
         if (!_solution.TryGetFitsInDispenser(beaker, out _, out var sol))
-            return; // bug with the item slot whitelist if this happens
+            return null; // Arcane-Edit: return > return null
 
         OnChanged(ref _lastVolume, sol.Volume, () => VolumeChanged(sol));
 
@@ -138,6 +144,7 @@ public sealed partial class EnergyReagentDispenserWindow : FancyWindow
         }
         var contentsHash = contents.GetHashCode();
         OnChanged(ref _lastContentsHash, contentsHash, () => SolutionChanged(sol));
+        return sol.AvailableVolume; // Arcane
     }
 
     private void VolumeChanged(Solution sol)
@@ -212,37 +219,67 @@ public sealed partial class EnergyReagentDispenserWindow : FancyWindow
 
     private void Update()
     {
+        // Arcane-Edit-Start: Refresh cards once after calculating the current state
         OnChanged(ref _selectedAmount, _comp.DispenseAmount, () =>
-        {
-            AmountGrid.Selected = _selectedAmount.ToString();
-            UpdateCardStates();
-        });
+            AmountGrid.Selected = _selectedAmount.ToString());
+        // Arcane-Edit-End
 
         OnChanged(ref _beaker, _comp.Beaker, BeakerChanged);
-        if (_beaker is { } beaker)
-            UpdateContents(beaker);
+        // Arcane-Edit-Start: Match the amount that actually fits in the beaker
+        var requested = FixedPoint2.New(_selectedAmount);
+        var available = _beaker is { } beaker ? UpdateContents(beaker) : null;
+        var amount = FixedPoint2.Min(requested, available ?? requested);
+        // Arcane-Edit-End
 
         var oldCharge = _batteryCharge;
         _batteryCharge = _battery.GetCharge(_batteryEnt);
 
         // dont care if 1000J becomes 1000.1
+        // Arcane-Edit-Start: Refresh labels separately from affordability
         if ((int) oldCharge != (int) _batteryCharge)
-        {
             UpdateBatteryPercent();
-            UpdateCardStates();
-        }
+        // Arcane-Edit-End
+
+        // Arcane-Start
+        // Fractional energy costs can cross an affordability threshold within one joule.
+        if (_cardAmount != amount || _cardEnergyMultiplier != _comp.EnergyCostMultiplier ||
+            _batteryCharge < _highestAffordableCost || _batteryCharge >= _lowestUnaffordableCost)
+            UpdateCardStates(amount);
+        // Arcane-End
     }
 
-    private void UpdateCardStates()
+    private void UpdateCardStates(FixedPoint2 amount) // Arcane-Edit: UpdateCardStates() > UpdateCardStates(FixedPoint2 amount)
     {
+        // Arcane-Start
+        var costChanged = _cardAmount != amount || _cardEnergyMultiplier != _comp.EnergyCostMultiplier;
+        _cardAmount = amount;
+        _cardEnergyMultiplier = _comp.EnergyCostMultiplier;
+        _highestAffordableCost = float.NegativeInfinity;
+        _lowestUnaffordableCost = float.PositiveInfinity;
+        // Arcane-End
+
         foreach (var child in ReagentList.Children)
         {
             if (child is not EnergyReagentCardControl card)
                 continue;
 
-            var totalCost = card.EnergyCost * _selectedAmount;
-            card.SetAmount(_selectedAmount);
-            card.SetDisabled(totalCost > _batteryCharge, "Insufficient energy");
+            // Arcane-Edit-Start: Use the authoritative cost formula for the preview
+            var totalCost = EnergyReagentDispenserSystem.GetEnergyCost(card.EnergyCost, amount, _cardEnergyMultiplier);
+            var disabled = totalCost > _batteryCharge;
+            if (costChanged)
+            {
+                var costPerUnit = EnergyReagentDispenserSystem.GetEnergyCost(card.EnergyCost, FixedPoint2.New(1), _cardEnergyMultiplier);
+                card.SetCost(totalCost, costPerUnit);
+            }
+            card.SetDisabled(disabled, "Insufficient energy");
+            // Arcane-Edit-End
+
+            // Arcane-Start
+            if (disabled)
+                _lowestUnaffordableCost = Math.Min(_lowestUnaffordableCost, totalCost);
+            else
+                _highestAffordableCost = Math.Max(_highestAffordableCost, totalCost);
+            // Arcane-End
         }
     }
 }

@@ -13,6 +13,12 @@ using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
 
+// Arcane-Start
+using Content.Shared.Shuttles.Components;
+using Content.Shared.Station.Components;
+using Content.Shared.Station.Systems;
+// Arcane-End
+
 namespace Content.Goobstation.Shared.Blob;
 
 public abstract partial class BlobObserverSystem : EntitySystem
@@ -31,6 +37,7 @@ public abstract partial class BlobObserverSystem : EntitySystem
     [Dependency] private SharedViewSubscriberSystem _viewSub = default!;
     [Dependency] private EntityQuery<BlobCoreComponent> _coreQuery = default!;
     [Dependency] private EntityQuery<BlobTileComponent> _tileQuery = default!;
+    [Dependency] private StationSystem _station = default!; // Arcane
 
     private static readonly ProtoId<AlertPrototype> BlobHealth = "BlobHealth";
     private static readonly ProtoId<BlobTilePrototype> CoreTile = "Core";
@@ -85,10 +92,47 @@ public abstract partial class BlobObserverSystem : EntitySystem
         _core.ChangeChem((core, coreComp), args.Chem);
     }
 
+    // Arcane-Start
+    /// <summary>
+    /// Finds an owned, distinct node on the same actual station grid as the current core.
+    /// </summary>
+    private bool TryGetOwnedNode(Entity<BlobCoreComponent> core, EntityCoordinates coordinates,
+        out Entity<BlobNodeComponent> node, out TileRef coreTile, out TileRef nodeTile)
+    {
+        node = default;
+        coreTile = default;
+        nodeTile = default;
+        if (_core.GetTargetTile(coordinates, core.Owner) is not { } tile || tile.Owner == core.Owner
+            || tile.Comp.Tile != BlobNodeSystem.NodeTile || _coreQuery.HasComp(tile)
+            || !TryComp<BlobNodeComponent>(tile, out var nodeComp) || !HasComp<BlobNodeComponent>(core)
+            || !_core.TryGetAnchorTile(core, out coreTile) || !_core.TryGetAnchorTile(tile, out nodeTile)
+            || coreTile.GridUid != nodeTile.GridUid || coreTile.GridIndices == nodeTile.GridIndices
+            || _station.GetOwningStation(core.Owner) is not { } station || TerminatingOrDeleted(station)
+            || EntityManager.IsQueuedForDeletion(station) || !TryComp<StationDataComponent>(station, out var stationData)
+            || !stationData.OwnedGrids.Contains(coreTile.GridUid) || HasComp<FTLComponent>(coreTile.GridUid)
+            || Transform(core.Owner).MapUid is not { } map || TerminatingOrDeleted(map) || EntityManager.IsQueuedForDeletion(map)
+            || HasComp<FTLMapComponent>(map))
+            return false;
+
+        node = (tile.Owner, nodeComp);
+        return true;
+    }
+
+    private bool MoveAnchored(EntityUid entity, TileRef destination)
+    {
+        if (TerminatingOrDeleted(entity) || EntityManager.IsQueuedForDeletion(entity))
+            return false;
+
+        return Xform.AnchorEntity((entity, Transform(entity), MetaData(entity)), destination)
+            && _core.TryGetAnchorTile(entity, out var actual)
+            && actual.GridUid == destination.GridUid && actual.GridIndices == destination.GridIndices;
+    }
+    // Arcane-End
+
     [SubscribeLocalEvent]
     private void OnSplitCore(Entity<BlobCoreComponent> ent, ref BlobSplitCoreActionEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !_core.IsCoreObserver(ent, args.Performer)) // Arcane-Edit: Handled > handled or wrong observer.
             return;
 
         var user = args.Performer;
@@ -98,7 +142,7 @@ public abstract partial class BlobObserverSystem : EntitySystem
             return;
         }
 
-        if (_core.GetTargetTile(args.Target) is not { } tile || !HasComp<BlobNodeComponent>(tile) || _coreQuery.HasComp(tile))
+        if (!TryGetOwnedNode(ent, args.Target, out var tile, out _, out _)) // Arcane-Edit: Any node except core > owned anchored node on current station.
         {
             _popup.PopupEntity(Loc.GetString("blob-target-node-blob-invalid"), user, user, PopupType.Large);
             args.Handled = true;
@@ -111,9 +155,10 @@ public abstract partial class BlobObserverSystem : EntitySystem
             return;
         }
 
+        var nodePosition = Transform(tile).Coordinates; // Arcane: Use the node's actual anchored position.
         QueueDel(tile);
         var coreTile = ProtoMan.Index(CoreTile);
-        var newCore = PredictedSpawnAtPosition(coreTile.Entity, args.Target);
+        var newCore = PredictedSpawnAtPosition(coreTile.Entity, nodePosition); // Arcane-Edit: Click position > anchored node position.
 
         ent.Comp.CanSplit = false;
         DirtyField(ent, ent.Comp, nameof(BlobCoreComponent.CanSplit));
@@ -132,43 +177,43 @@ public abstract partial class BlobObserverSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnSwapCore(Entity<BlobCoreComponent> core, ref BlobSwapCoreActionEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !_core.IsCoreObserver(core, args.Performer)) // Arcane-Edit: Handled > handled or wrong observer.
             return;
 
         var user = args.Performer;
-        if (_core.GetTargetTile(args.Target) is not { } tile || !TryComp<BlobNodeComponent>(tile, out var node))
+        if (!TryGetOwnedNode(core, args.Target, out var node, out var coreTile, out var nodeTile) || !TryComp<BlobNodeComponent>(core, out var coreNode)) // Arcane-Edit: Any node component > owned live node and existing core node.
         {
             _popup.PopupEntity(Loc.GetString("blob-target-node-blob-invalid"), user, user, PopupType.Large);
             args.Handled = true;
             return;
         }
 
-        if (!_core.TryUseAbility(core.AsNullable(), core.Comp.SwapCoreCost))
+        var cost = core.Comp.SwapCoreCost; // Arcane: Retain the exact charge for rollback.
+        if (!_core.TryUseAbility(core.AsNullable(), cost)) // Arcane-Edit: configured cost > captured cost
         {
             args.Handled = true;
             return;
         }
 
         // Swap positions of blob's core and node.
-        var xformNode = Transform(tile);
-        var xformCore = Transform(core);
-        var nodePos = xformNode.Coordinates;
-        var corePos = xformCore.Coordinates;
-        Xform.SetCoordinates(core, nodePos.SnapToGrid());
-        Xform.SetCoordinates(tile, corePos.SnapToGrid());
-        if (!xformCore.Anchored)
+        // Arcane-Edit-Start: Restore both exact anchors if either move fails, and only refund a fully restored swap.
+        if (!MoveAnchored(core.Owner, nodeTile) || !MoveAnchored(node.Owner, coreTile))
         {
-            Xform.AnchorEntity(core, xformCore);
+            var restoredCore = MoveAnchored(core.Owner, coreTile);
+            var restoredNode = MoveAnchored(node.Owner, nodeTile);
+            if (restoredCore && restoredNode)
+                _core.ChangeBlobPoint(core, cost);
+            else
+                Log.Error($"Failed to restore blob core {core.Owner} and node {node.Owner} after relocation.");
+
+            _popup.PopupEntity(Loc.GetString("blob-target-node-blob-invalid"), user, user, PopupType.Large);
+            args.Handled = true;
+            return;
         }
-        if (!xformNode.Anchored)
-        {
-            Xform.AnchorEntity(tile, xformNode);
-        }
+        // Arcane-Edit-End
 
         // And then swap their linked special tiles
-        _node.SwapSpecials(
-            (tile, node),
-            (core, EnsureComp<BlobNodeComponent>(core)));
+        _node.SwapSpecials(node, (core.Owner, coreNode)); // Arcane-Edit: EnsureComp > existing core node.
 
         args.Handled = true;
     }
@@ -176,11 +221,11 @@ public abstract partial class BlobObserverSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnCreateBlobbernaut(Entity<BlobCoreComponent> core, ref BlobCreateBlobbernautActionEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !_core.IsCoreObserver(core, args.Performer)) // Arcane-Edit: Handled > handled or wrong observer.
             return;
 
         var user = args.Performer;
-        if (_core.GetTargetTile(args.Target) is not { } tile || !TryComp<BlobFactoryComponent>(tile, out var factory))
+        if (_core.GetTargetTile(args.Target, core.Owner) is not { } tile || !TryComp<BlobFactoryComponent>(tile, out var factory)) // Arcane-Edit: Any factory > owned live factory.
         {
             _popup.PopupEntity(Loc.GetString("blob-target-factory-blob-invalid"), user, user, PopupType.LargeCaution);
             return;

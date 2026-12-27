@@ -4,7 +4,6 @@ using System.Linq;
 using Content.Arcane.Client.Achievements;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Server.Achievements;
-using Content.Arcane.Server.Ghost;
 using Content.Arcane.Shared.Achievements;
 using Content.Goobstation.Common.Traits.Components;
 using Content.IntegrationTests.Tests.Interaction;
@@ -13,23 +12,19 @@ using Content.Medical.Shared.Body;
 using Content.Medical.Shared.Surgery;
 using Content.Server.Database;
 using Content.Server.GameTicking;
-using Content.Server.Ghost;
 using Content.Server.Materials;
 using Content.Server.Suicide;
-using Content.Shared.ActionBlocker;
 using Content.Shared.Body;
 using Content.Shared.Damage.Components;
 using Content.Shared.GameTicking.Events;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
-using Content.Shared.Interaction.Components;
 using Content.Shared.Mind;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Roles;
 using Content.Shared.StatusEffectNew;
 using Content.Shared.Stunnable;
-using Content.Shared.Verbs;
 using Robust.Shared.Configuration;
 using Robust.Shared.Network;
 using Content.Medical.Common.Body;
@@ -180,50 +175,12 @@ public sealed class AchievementRuntimeTest : InteractionTest
     }
 
     [Test]
-    public async Task GhostHugDoesNotParalyzeAndStaleOrLivingActorsCannotUseItsVerb()
+    public async Task PhysicalHugRetaliationAndSparseArmourDeductionsWork()
     {
-        EntityUid ghost = default;
-        EntityUid human = default;
-        Verb verb = null!;
-        TimeSpan previousInteraction = default;
-        TimeSpan successfulInteraction = default;
         await Server.WaitAssertion(() =>
         {
-            var mind = PrepareMind();
             SEntMan.EnsureComponent<SocialAnxietyComponent>(SPlayer);
-            ghost = SEntMan.System<GhostSystem>().SpawnGhost(mind, SPlayer, canReturn: true)!.Value;
-            var hugs = SEntMan.System<GhostHugSystem>();
-            var verbs = SEntMan.System<SharedVerbSystem>().GetLocalVerbs(SPlayer, ghost, typeof(AlternativeVerb));
-            verb = verbs.Single(v => v.Text == Loc.GetString("ghost-hug-verb"));
-            Assert.That(verb.DoContactInteraction, Is.False);
-            Assert.That(hugs.CanHug(ghost, SPlayer), Is.True);
-            previousInteraction = SEntMan.GetComponent<InteractionPopupComponent>(SPlayer).LastInteractTime;
-        });
-        await RunTicksSync(1);
-        await Server.WaitAssertion(() =>
-        {
-            var hugs = SEntMan.System<GhostHugSystem>();
-            SEntMan.System<SharedVerbSystem>().ExecuteVerb(verb, ghost, SPlayer);
-            successfulInteraction = SEntMan.GetComponent<InteractionPopupComponent>(SPlayer).LastInteractTime;
-            Assert.That(successfulInteraction, Is.GreaterThan(previousInteraction));
-            Assert.That(successfulInteraction, Is.EqualTo(Server.Timing.CurTime));
-            Assert.That(SEntMan.HasComponent<KnockedDownComponent>(SPlayer), Is.False);
-            Assert.That(SEntMan.HasComponent<StunnedComponent>(SPlayer), Is.False);
-            Assert.That(SEntMan.System<ActionBlockerSystem>().CanInteract(ghost, SPlayer), Is.False);
-            human = SEntMan.SpawnAtPosition("TestArcaneAchievementHuman", SEntMan.GetComponent<TransformComponent>(SPlayer).Coordinates);
-            Assert.That(hugs.TryHug(human, SPlayer), Is.False);
-        });
-        await RunTicksSync(1);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(Server.Timing.CurTime, Is.GreaterThan(successfulInteraction));
-            var coordinates = SEntMan.GetComponent<TransformComponent>(ghost).Coordinates;
-            SEntMan.System<SharedTransformSystem>().SetCoordinates(ghost, coordinates.Offset(new Vector2(4, 0)));
-            Assert.That(SEntMan.System<GhostHugSystem>().CanHug(ghost, SPlayer), Is.False);
-            verb.Act!();
-            Assert.That(SEntMan.GetComponent<InteractionPopupComponent>(SPlayer).LastInteractTime, Is.EqualTo(successfulInteraction));
-
-            // The ordinary physical hug still retains Trauma's trait behavior.
+            var human = SEntMan.SpawnAtPosition("TestArcaneAchievementHuman", SComp<TransformComponent>(SPlayer).Coordinates);
             var helmet = SSpawnAtPosition("ClothingHeadHelmetKendoMen", SComp<TransformComponent>(human).Coordinates);
             Assert.That(Server.System<Content.Shared.Inventory.InventorySystem>().TryEquip(human, helmet, "head"), Is.True);
             // Legacy or custom armor may specify only its nonzero deductions.
@@ -243,11 +200,11 @@ public sealed class AchievementRuntimeTest : InteractionTest
             Assert.That(traumas.GetArmourChanceDeduction(human, (inflicter, traumaInflicter), TraumaType.BoneDamage, BodyPartType.Head),
                 Is.EqualTo(boneDeduction));
             armor.TraumaDeductions.Remove(TraumaType.Dismemberment);
+            // The ordinary physical hug still retains Trauma's trait behavior.
             var retaliation = SComp<Content.Arcane.Server.Traits.SocialAnxietyRetaliationComponent>(SPlayer);
             retaliation.RepeatChance = 1;
             retaliation.WindowUntil = SGameTiming.CurTime + TimeSpan.FromSeconds(30);
-            var popup = SEntMan.GetComponent<InteractionPopupComponent>(SPlayer);
-            SEntMan.System<InteractionPopupSystem>().SharedInteract(SPlayer, popup, new InteractHandEvent(human, SPlayer), SPlayer, human);
+            SEntMan.EventBus.RaiseLocalEvent(SPlayer, new InteractHandEvent(human, SPlayer));
             Assert.That(SEntMan.HasComponent<KnockedDownComponent>(SPlayer), Is.True);
         });
     }

@@ -36,6 +36,7 @@ using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 using SharedGunSystem = Content.Shared.Weapons.Ranged.Systems.SharedGunSystem;
 using TimedDespawnComponent = Robust.Shared.Spawners.TimedDespawnComponent;
+using Content.Shared.Hands.Components; // Arcane
 
 namespace Content.Client.Weapons.Ranged.Systems;
 
@@ -178,53 +179,72 @@ public sealed partial class GunSystem : SharedGunSystem
 
         var entityNull = _player.LocalEntity;
 
-        if (entityNull == null || !TryComp<CombatModeComponent>(entityNull, out var combat) || !combat.IsInCombatMode)
-        {
+        if (entityNull == null) // Arcane-Edit: entityNull == null || !TryComp<CombatModeComponent>(entityNull, out var combat) || !combat.IsInCombatMode > entityNull == null
             return;
-        }
 
         var entity = entityNull.Value;
+        var inCombat = TryComp<CombatModeComponent>(entity, out var combat) && combat.IsInCombatMode; // Arcane
 
         // <Trauma>
         if (TryComp<MechPilotComponent>(entity, out var mechPilot))
             entity = mechPilot.Mech;
         // </Trauma>
 
-        if (!TryGetGun(entity, out var gun))
+        // Arcane-Start: Continue held bursts even when the active hand has become empty.
+        if (!inCombat && !HasPairBurst(entity))
         {
+            if (Timing.IsFirstTimePredicted && HasPairTrigger(entity))
+                RaisePredictiveEvent(new RequestStopShootEvent());
             return;
         }
 
-        var useKey = gun.Comp.UseKey ? EngineKeyFunctions.Use : EngineKeyFunctions.UseSecondary;
+        if (TryComp<HandsComponent>(entity, out var hands))
+        {
+            foreach (var name in hands.SortedHands)
+            {
+                if (_hands.GetHeldItem((entity, hands), name) is {} item &&
+                    TryComp<GunComponent>(item, out var held) && held.BurstActivated && held.NextFire <= Timing.CurTime)
+                    ContinueBurst(entity, (item, held));
+            }
+        }
+        // Arcane-End
 
-        // Arcane-Start: Finish an accepted burst locally without sending additional trigger requests.
-        if (gun.Comp.BurstActivated)
-            AttemptShoot(entity, gun);
+        // Arcane-Edit-Start: Preserve an accepted burst when the active hand changes.
+        if (!inCombat || !TryGetGun(entity, out var gun))
+        {
+            if (Timing.IsFirstTimePredicted && HasPairTrigger(entity))
+                RaisePredictiveEvent(new RequestStopShootEvent());
+            return;
+        }
 
+        if (!_hands.IsHolding(entity, gun.Owner) && gun.Comp.BurstActivated && gun.Comp.NextFire <= Timing.CurTime)
+            ContinueBurst(entity, gun);
+        // Arcane-Edit-End
+
+        // Arcane-Start: Send trigger requests only on the first prediction pass.
         if (!Timing.IsFirstTimePredicted)
             return;
         // Arcane-End
 
+        var useKey = gun.Comp.UseKey ? EngineKeyFunctions.Use : EngineKeyFunctions.UseSecondary;
+        var shouldRelease = HasPairTrigger(entity) || gun.Comp.ShotCounter != 0 && !gun.Comp.BurstActivated; // Arcane
+
         if (_inputSystem.CmdStates.GetState(useKey) != BoundKeyState.Down) // Arcane-Edit: trigger or active burst > trigger only
         {
-            if (gun.Comp.ShotCounter != 0 && !gun.Comp.BurstActivated) // Arcane-Edit: ShotCounter only > wait for burst completion
+            if (shouldRelease) // Arcane-Edit: gun.Comp.ShotCounter != 0 && !gun.Comp.BurstActivated > shouldRelease
                 RaisePredictiveEvent(new RequestStopShootEvent { Gun = GetNetEntity(gun) });
             return;
         }
 
-        // Arcane-Start
-        if (gun.Comp.BurstActivated)
-            return;
-        // Arcane-End
-
-        if (gun.Comp.NextFire > Timing.CurTime)
+        var continuous = _cfg.GetCVar(CCVars.ControlHoldToAttackRanged); // Arcane
+        if (!CanShootFromInput(entity, gun, continuous)) // Arcane-Edit: gun.Comp.NextFire > Timing.CurTime > !CanShootFromInput(entity, gun, continuous)
             return;
 
         var mousePos = _eyeManager.PixelToMap(_inputManager.MouseScreenPosition);
 
         if (mousePos.MapId == MapId.Nullspace)
         {
-            if (gun.Comp.ShotCounter != 0)
+            if (shouldRelease) // Arcane-Edit: gun.Comp.ShotCounter != 0 > shouldRelease
                 RaisePredictiveEvent(new RequestStopShootEvent { Gun = GetNetEntity(gun) });
 
             return;
@@ -243,7 +263,7 @@ public sealed partial class GunSystem : SharedGunSystem
             Target = target,
             Coordinates = GetNetCoordinates(coordinates),
             Gun = GetNetEntity(gun),
-            Continuous = _cfg.GetCVar(CCVars.ControlHoldToAttackRanged),
+            Continuous = continuous, // Arcane-Edit: _cfg.GetCVar(CCVars.ControlHoldToAttackRanged) > continuous
         });
     }
 

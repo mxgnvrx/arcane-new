@@ -4,6 +4,8 @@
   components:
   - type: VendingMachineEject
     dispenseDelay: 0
+  - type: TTS
+    voice: Fact_core
 
 - type: entity
   abstract: true

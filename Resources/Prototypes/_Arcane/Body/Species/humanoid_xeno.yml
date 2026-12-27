@@ -211,6 +211,8 @@
   - type: Speech
     speechVerb: LargeMob
     allowedEmotes: [ 'Hiss', 'Roars', 'Rumbles', 'Growl', 'Scream' ]
+  - type: Vocal
+    emoteSounds: XenoHumanoid
   - type: MeleeWeapon
     hidden: true
     soundHit:

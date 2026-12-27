@@ -113,7 +113,7 @@ public sealed partial class MalfAiTest
     public async Task PowerMonitoringTelemetryAndFinaleFlag()
     {
         await StartNetwork();
-        EntityUid second = default, console = default;
+        EntityUid second = default, console = default, user = default;
         var ui = SEntMan.System<SharedUserInterfaceSystem>();
         const PowerMonitoringConsoleUiKey key = PowerMonitoringConsoleUiKey.Key;
         await Server.WaitAssertion(() =>
@@ -124,7 +124,12 @@ public sealed partial class MalfAiTest
             second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
             console = SEntMan.SpawnAttachedTo("ComputerPowerMonitoring", _center.Offset(new Vector2(1, 0)));
             SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(console, false);
-            var user = SpawnAtCenter("MobHuman");
+            user = SpawnAtCenter("MobHuman");
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.System<SharedPowerReceiverSystem>().IsPowered(console), Is.True);
             Assert.That(ui.TryOpenUi(console, key, user), Is.True);
             SEntMan.EventBus.RaiseLocalEvent(console, new PowerMonitoringConsoleMessage(null, PowerMonitoringConsoleGroup.APC));
         });

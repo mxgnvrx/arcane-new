@@ -32,6 +32,7 @@ public sealed partial class ServerXenoborgsRuleSystem : XenoborgsRuleSystem
         xenoborgsRuleComponent.MaxNumberXenoborgs = Math.Max(xenoborgsRuleComponent.MaxNumberXenoborgs, numXenoborgs);
 
         if (xenoborgsRuleComponent.XenoborgShuttleCalled
+            || numXenoborgs == 0 // Arcane: Empty populations cannot trigger a takeover.
             || (float)numXenoborgs / (numHumans + numXenoborgs) <= xenoborgsRuleComponent.XenoborgShuttleCallPercentage
             || _roundEnd.IsRoundEndRequested())
             return;

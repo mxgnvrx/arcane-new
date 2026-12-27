@@ -3,11 +3,17 @@
 using Content.Goobstation.Shared.GPS.Components;
 using Content.Shared.UserInterface;
 
+// Arcane-Start
+using Content.Shared.CCVar;
+using Robust.Shared.Configuration;
+// Arcane-End
+
 namespace Content.Goobstation.Shared.GPS;
 
 public abstract partial class SharedGpsSystem : EntitySystem
 {
     [Dependency] protected SharedUserInterfaceSystem UiSystem = default!;
+    [Dependency] private IConfigurationManager _nameConfig = default!; // Arcane
 
     public override void Initialize()
     {
@@ -42,6 +48,13 @@ public abstract partial class SharedGpsSystem : EntitySystem
 
     private void OnSetGpsName(Entity<GPSComponent> ent, ref GpsSetGpsNameMessage args)
     {
+        // Arcane-Start
+        if (args.GpsName == null ||
+            args.GpsName.Length > _nameConfig.GetCVar(CCVars.MaxNameLength) ||
+            ent.Comp.GpsName == args.GpsName)
+            return;
+        // Arcane-End
+
         ent.Comp.GpsName = args.GpsName;
         DirtyField(ent.Owner, ent.Comp, nameof(GPSComponent.GpsName));
         UpdateUi(ent);

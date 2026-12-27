@@ -17,6 +17,7 @@ public sealed partial class EyesSystem : EntitySystem
     [Dependency] private TraumaSystem _trauma = default!;
 
     public static readonly ProtoId<OrganCategoryPrototype> EyesCategory = "Eyes";
+    public const string DirectEyeDamageModifier = "BlindableDamage"; // Arcane
 
     public override void Initialize()
     {
@@ -63,7 +64,7 @@ public sealed partial class EyesSystem : EntitySystem
 
     private void OnEyesDamaged(Entity<EyesComponent> ent, ref BodyRelayedEvent<EyesDamagedEvent> args)
     {
-        _trauma.TryCreateOrganDamageModifier(ent.Owner, args.Args.Damage, args.Args.Body, "BlindableDamage");
+        _trauma.TryCreateOrganDamageModifier(ent.Owner, args.Args.Damage, args.Args.Body, DirectEyeDamageModifier); // Arcane-Edit: Literal > shared modifier identifier
     }
 
     private void CheckMissingEyes(EntityUid body)

@@ -11,6 +11,7 @@ namespace Content.Arcane.Client.EnvironmentThemes;
 /// </summary>
 public sealed partial class SecretDoorThemeVisualizerSystem : EntitySystem
 {
+    [Dependency] private AnimationPlayerSystem _animations = default!;
     [Dependency] private IconSmoothSystem _iconSmooth = default!;
     [Dependency] private SharedAppearanceSystem _appearance = default!;
     [Dependency] private SpriteSystem _sprite = default!;
@@ -21,6 +22,8 @@ public sealed partial class SecretDoorThemeVisualizerSystem : EntitySystem
     {
         base.Initialize();
         SubscribeLocalEvent<EnvironmentThemeBaselineComponent, ComponentShutdown>(OnShutdown);
+        SubscribeLocalEvent<EnvironmentThemeBaselineComponent, AnimationCompletedEvent>(OnAnimationCompleted,
+            after: [typeof(DoorSystem)]);
     }
 
     /// <summary>
@@ -28,13 +31,22 @@ public sealed partial class SecretDoorThemeVisualizerSystem : EntitySystem
     /// </summary>
     public void RefreshAppearance(Entity<SpriteComponent> entity, AppearanceComponent appearance)
     {
-        if (_profiles.ContainsKey(entity.Owner))
-            UpdateVisibility(entity, ResolveDoorState(entity.Owner, appearance));
+        if (_profiles.TryGetValue(entity.Owner, out var profile))
+            UpdateVisibility(entity, ResolveDoorState(entity.Owner, appearance), profile);
     }
 
     private void OnShutdown(Entity<EnvironmentThemeBaselineComponent> entity, ref ComponentShutdown args)
     {
         _profiles.Remove(entity);
+    }
+
+    private void OnAnimationCompleted(Entity<EnvironmentThemeBaselineComponent> entity, ref AnimationCompletedEvent args)
+    {
+        if (args.Key != DoorComponent.CloseKey || !_profiles.TryGetValue(entity.Owner, out var profile)
+            || !profile.WaitForClosingAnimation || !TryComp<SpriteComponent>(entity, out var sprite))
+            return;
+
+        UpdateVisibility((entity.Owner, sprite), ResolveDoorState(entity.Owner), profile);
     }
 
     /// <summary>
@@ -45,18 +57,15 @@ public sealed partial class SecretDoorThemeVisualizerSystem : EntitySystem
         if (!TryComp<IconSmoothComponent>(entity, out var smooth))
             return false;
 
-        ISpriteSmoothState[] states =
-        [
-            new CornerSpriteSmoothing
-            {
-                Base = profile.Base,
-                LegacyFrameOrder = profile.LegacyFrameOrder,
-                Mask = new(profile.Mask),
-                RsiPath = profile.WallRsi,
-                Index = 1,
-            },
-        ];
-        return _iconSmooth.TryReplaceSmoothingStates((entity.Owner, smooth, entity.Comp), states);
+        CornerSpriteSmoothing disguise = profile.AltMask is { } altMask
+            ? new CardinalCornerSpriteSmoothing { AltMask = new(altMask) }
+            : new CornerSpriteSmoothing();
+        disguise.Base = profile.Base;
+        disguise.LegacyFrameOrder = profile.LegacyFrameOrder;
+        disguise.Mask = new(profile.Mask);
+        disguise.RsiPath = profile.WallRsi;
+        disguise.Index = 1;
+        return _iconSmooth.TryReplaceSmoothingStates((entity.Owner, smooth, entity.Comp), [disguise]);
     }
 
     /// <summary>
@@ -72,7 +81,7 @@ public sealed partial class SecretDoorThemeVisualizerSystem : EntitySystem
         }
 
         _profiles[entity.Owner] = profile;
-        UpdateVisibility(entity, ResolveDoorState(entity.Owner));
+        UpdateVisibility(entity, ResolveDoorState(entity.Owner), profile);
     }
 
     private DoorState ResolveDoorState(EntityUid uid, AppearanceComponent? appearance = null)
@@ -83,9 +92,12 @@ public sealed partial class SecretDoorThemeVisualizerSystem : EntitySystem
         return TryComp<DoorComponent>(uid, out var door) ? door.State : DoorState.Closed;
     }
 
-    private void UpdateVisibility(Entity<SpriteComponent> entity, DoorState state)
+    private void UpdateVisibility(Entity<SpriteComponent> entity, DoorState state, EnvironmentThemeSecretDoorProfile profile)
     {
         var concealed = state is DoorState.Closed or DoorState.Welded;
+        // The native door can reach Closed before its visual closing animation ends.
+        if (concealed && profile.WaitForClosingAnimation && _animations.HasRunningAnimation(entity.Owner, DoorComponent.CloseKey))
+            concealed = false;
         _sprite.LayerSetVisible(entity.AsNullable(), DoorVisualLayers.Base, !concealed);
         if (!TryComp<IconSmoothComponent>(entity, out var smooth))
             return;

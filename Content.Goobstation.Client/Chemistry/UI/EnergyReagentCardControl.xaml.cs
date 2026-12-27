@@ -44,9 +44,10 @@ public sealed partial class EnergyReagentCardControl : Control
         }
     }
 
-    public void SetAmount(int amount)
+    // Arcane-Edit-Start: Display the effective energy cost
+    public void SetCost(float total, float costPerUnit)
     {
-        var total = EnergyCost * amount;
-        FillLabel.Text = $"{total} J ({EnergyCost} J/u)";
+        FillLabel.Text = $"{total:0.###} J ({costPerUnit:0.###} J/u)";
     }
+    // Arcane-Edit-End
 }

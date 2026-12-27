@@ -5,7 +5,7 @@ namespace Content.Arcane.Common.CCVar;
 public sealed partial class ArcaneCVars
 {
     public static readonly CVarDef<string> EnvThemePolicy =
-        CVarDef.Create("arcane.env_theme.policy", "force", CVar.SERVERONLY | CVar.ARCHIVE);
+        CVarDef.Create("arcane.env_theme.policy", "personal", CVar.SERVERONLY | CVar.ARCHIVE);
 
     public static readonly CVarDef<string> EnvThemeDefaultEnvironment =
         CVarDef.Create("arcane.env_theme.default_environment", "NewArcane", CVar.SERVERONLY | CVar.ARCHIVE);

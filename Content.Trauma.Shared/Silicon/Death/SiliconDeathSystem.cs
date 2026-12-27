@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using Content.Shared.Actions;
-using Content.Shared.Buckle; // Arcane
-using Content.Shared.Buckle.Components; // Arcane
 using Content.Shared.CombatMode;
 using Content.Shared.Hands;
 using Content.Shared.Interaction.Components;
@@ -15,6 +12,11 @@ using Content.Shared.Radio;
 using Content.Shared.Standing;
 using Content.Shared.Stunnable;
 using Content.Trauma.Shared.Silicon.Charge;
+// Arcane-Start
+using Content.Shared.Buckle;
+using Content.Shared.Buckle.Components;
+using Content.Trauma.Shared.Silicon.Components;
+// Arcane-End
 
 namespace Content.Trauma.Shared.Silicon.Death;
 
@@ -28,7 +30,6 @@ namespace Content.Trauma.Shared.Silicon.Death;
 public sealed partial class SiliconDeathSystem : EntitySystem
 {
     [Dependency] private SharedCombatModeSystem _combat = default!;
-    [Dependency] private SharedActionsSystem _actions = default!;
     [Dependency] private StandingStateSystem _standing = default!;
     [Dependency] private PowerCellSystem _powerCell = default!;
     [Dependency] private SharedBuckleSystem _buckle = default!; // Arcane
@@ -101,6 +102,21 @@ public sealed partial class SiliconDeathSystem : EntitySystem
             args.Cancel();
     }
 
+    // Arcane-Start
+    [SubscribeLocalEvent]
+    private void OnMapInit(Entity<SiliconDownOnDeadComponent> ent, ref MapInitEvent args)
+    {
+        if (TryComp<SiliconComponent>(ent.Owner, out var silicon) && silicon.ChargeDepleted)
+            _combat.SetCombatToggleBlocked<SiliconDownOnDeadComponent>(ent.Owner, true);
+    }
+
+    [SubscribeLocalEvent]
+    private void OnShutdown(Entity<SiliconDownOnDeadComponent> ent, ref ComponentShutdown args)
+    {
+        _combat.SetCombatToggleBlocked<SiliconDownOnDeadComponent>(ent.Owner, false);
+    }
+    // Arcane-End
+
     // Arcane-Start: Buckling owns the body's posture until the strap is removed.
     [SubscribeLocalEvent]
     private void OnUnbuckled(Entity<SiliconDownOnDeadComponent> ent, ref UnbuckledEvent args)
@@ -141,12 +157,7 @@ public sealed partial class SiliconDeathSystem : EntitySystem
         if (ent.Comp.Dead)
             return;
 
-        // Disable combat mode
-        if (TryComp<CombatModeComponent>(ent, out var combatMode))
-        {
-            _combat.SetInCombatMode(ent, false);
-            _actions.SetEnabled(combatMode.CombatToggleActionEntity, false);
-        }
+        _combat.SetCombatToggleBlocked<SiliconDownOnDeadComponent>(ent.Owner, true); // Arcane-Edit: Direct action disable > compose power and pacification restrictions
 
         // Arcane-Edit-Start: A chair or bed controls the pose until unbuckling.
         ent.Comp.RecoverOnUnbuckle = false;
@@ -175,12 +186,11 @@ public sealed partial class SiliconDeathSystem : EntitySystem
 
     private void MakeAlive(Entity<SiliconDownOnDeadComponent> ent, Entity<BatteryComponent>? battery)
     {
+        // Arcane-Edit-Start: Recharging releases only the block owned by power depletion.
+        _combat.SetCombatToggleBlocked<SiliconDownOnDeadComponent>(ent.Owner, false);
         if (!ent.Comp.Dead)
             return;
-
-        // Enable combat mode
-        if (TryComp<CombatModeComponent>(ent, out var combatMode))
-            _actions.SetEnabled(combatMode.CombatToggleActionEntity, true);
+        // Arcane-Edit-End
 
         // Arcane-Edit-Start: Allow StandAttempt before removing the discharge knockdown.
         ent.Comp.Dead = false;

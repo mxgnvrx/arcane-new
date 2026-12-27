@@ -16,7 +16,9 @@ using Content.Shared.Mobs.Systems;
 using Content.Shared.Parallax;
 using Content.Shared.Popups;
 using Content.Shared.Station.Systems;
+/* // Arcane-Edit-Start: Victory objectives are updated by CosmicCultRuleSystem.
 using Content.Trauma.Server.Objectives.Components;
+*/ // Arcane-Edit-End
 using Content.Trauma.Shared.CosmicCult;
 using Content.Trauma.Shared.CosmicCult.Components;
 using Content.Trauma.Shared.CosmicCult.Components.Examine;
@@ -60,6 +62,12 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
         var query = EntityQueryEnumerator<MonumentComponent>();
         while (query.MoveNext(out var uid, out var comp))
         {
+            // Arcane-Start
+            if (!comp.Active || _cultRule.ActiveAssociatedRule(uid) is not { } rule ||
+                rule.Comp.MonumentInGame is not { } current || current.Owner != uid)
+                continue;
+            // Arcane-End
+
             if (comp.MusicTimer is { } musicTimer
                 && _timing.CurTime >= musicTimer)
             {
@@ -93,13 +101,12 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
             if (comp.FinaleTimer is { } finaleTimer
                 && _timing.CurTime >= finaleTimer)
             {
-                Spawn(comp.CosmicGod, Transform(uid).Coordinates);
-
-                var victoryQuery = EntityQueryEnumerator<CosmicVictoryConditionComponent>();
-                while (victoryQuery.MoveNext(out _, out var victoryComp))
-                    victoryComp.Victory = true;
-
+                // Arcane-Edit-Start: Consume the timer before applying the rule's one-shot victory.
                 comp.FinaleTimer = null;
+                comp.MusicTimer = null;
+                comp.BufferTimer = null;
+                _cultRule.BeginFinaleSummon((uid, comp));
+                // Arcane-Edit-End
             }
         }
     }
@@ -114,6 +121,12 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
     [SubscribeLocalEvent]
     private void OnInteract(Entity<MonumentComponent> ent, ref InteractHandEvent args)
     {
+        // Arcane-Start
+        if (_cultRule.ActiveAssociatedRule(ent.Owner) is not { } rule ||
+            rule.Comp.MonumentInGame is { } current && current.Owner != ent.Owner)
+            return;
+        // Arcane-End
+
         if (!HasComp<HumanoidProfileComponent>(args.User) // Humanoids only!
         || HasComp<MonumentTransformingComponent>(ent) // Let the animation play ffs it's not even 3 seconds long
         || args.Handled)
@@ -138,7 +151,7 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
             _doAfter.TryStartDoAfter(doargs);
             args.Handled = true;
         }
-        else if (_cult.EntityIsCultist(args.User) && !ent.Comp.Active && ent.Comp.CanActivate)
+        else if (_cultRule.ActiveCultistRule(args.User) is { } userRule && userRule.Owner == rule.Owner && !ent.Comp.Active && ent.Comp.CanActivate) // Arcane-Edit: Any cultist > Associated cultist
         {
             var doargs = new DoAfterArgs(EntityManager,
                 args.User,
@@ -157,7 +170,7 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
             _doAfter.TryStartDoAfter(doargs);
             args.Handled = true;
         }
-        else if (_cult.EntityIsCultist(args.User) && ent.Comp.Active && ent.Comp.BufferTimer != null)
+        else if (_cultRule.ActiveCultistRule(args.User) is { } sacrificeRule && sacrificeRule.Owner == rule.Owner && ent.Comp.Active && ent.Comp.BufferTimer != null) // Arcane-Edit: Any cultist > Associated cultist
         {
             _targets.Clear();
             _lookup.GetEntitiesInRange(Transform(ent).Coordinates, range: 2f, _targets);
@@ -188,10 +201,15 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
     [SubscribeLocalEvent]
     private void OnFinaleStartDoAfter(Entity<MonumentComponent> ent, ref StartFinaleDoAfterEvent args)
     {
-        if (args.Cancelled || args.Handled || !ent.Comp.CanActivate)
+        // Arcane-Edit-Start: Revalidate the finale's owner and the initiating cultist after the do-after.
+        if (args.Cancelled || args.Handled || !ent.Comp.CanActivate || ent.Comp.Active ||
+            !_cult.EntityIsCultist(args.User) || _cultRule.ActiveAssociatedRule(ent.Owner) is not { } cult ||
+            _cultRule.ActiveCultistRule(args.User) is not { } userRule || userRule.Owner != cult.Owner ||
+            cult.Comp.MonumentInGame != null || cult.Comp.RiftStop)
             return;
 
-        if (_cultRule.AssociatedGamerule(ent) is not { } cult) return;
+        args.Handled = true;
+        // Arcane-Edit-End
 
         _sound.DispatchStationEventMusic(ent, ent.Comp.BufferMusic, StationEventMusicType.CosmicCult, ent.Comp.BufferMusic.Params);
         ent.Comp.MusicTimer = _timing.CurTime + _audio.GetAudioLength(_audio.ResolveSound(ent.Comp.BufferMusic)) - TimeSpan.FromSeconds(5); // -5 seconds to compensate for lag and shit, it loops fine either way
@@ -242,10 +260,23 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
     [SubscribeLocalEvent]
     private void OnFinaleCancelDoAfter(Entity<MonumentComponent> ent, ref CancelFinaleDoAfterEvent args)
     {
-        if (args.Cancelled || args.Handled || _cultRule.AssociatedGamerule(ent) is not { } cult)
+        // Arcane-Edit-Start: A cancelled finale cannot be completed by an update in the same tick.
+        if (args.Cancelled || args.Handled || _cult.EntityIsCultist(args.User) ||
+            _cultRule.ActiveAssociatedRule(ent.Owner) is not { } cult ||
+            cult.Comp.MonumentInGame is { } current && current.Owner != ent.Owner)
             return;
 
+        args.Handled = true;
+        ent.Comp.Active = false;
+        ent.Comp.CanActivate = false;
+        ent.Comp.MusicTimer = null;
+        ent.Comp.BufferTimer = null;
+        ent.Comp.FinaleTimer = null;
+        Dirty(ent, ent.Comp);
         cult.Comp.MonumentInGame = null;
+        _cultRule.CancelFinaleSummon(cult);
+        QueueDel(ent);
+        // Arcane-Edit-End
 
         _sound.StopStationEventMusic(ent, StationEventMusicType.CosmicCult);
 
@@ -279,7 +310,9 @@ public sealed partial class MonumentSystem : SharedMonumentSystem
         }
 
         Spawn(ent.Comp.DespawnVfx, Transform(ent).Coordinates);
+        /* // Arcane-Edit-Start: Queue deletion before cancellation side effects.
         QueueDel(ent);
+        */ // Arcane-Edit-End
     }
 
     /// <summary>

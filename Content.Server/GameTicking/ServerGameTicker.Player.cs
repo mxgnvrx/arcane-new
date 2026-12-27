@@ -243,6 +243,10 @@ namespace Content.Server.GameTicking
 
             // TODO: We may not need to network this anymore >:D
             RaiseNetworkEvent(new TickerJoinGameEvent(), session.Channel);
+            // Arcane-Start: Round start already broadcasts the final snapshot once after spawning everyone.
+            if (!_startingRound)
+                RaiseNetworkEvent(GetInGameInfoEvent(), session.Channel);
+            // Arcane-End
         }
 
         private void PlayerJoinLobby(ICommonSession session)

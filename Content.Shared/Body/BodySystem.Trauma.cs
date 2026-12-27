@@ -462,11 +462,16 @@ public sealed partial class BodySystem
             || _standing.IsDown(target))
             return targetPart;
 
-        var totalWeight = targetComp.TargetOdds[targetPart].Values.Sum();
+        // Arcane-Start: A surgical target may have no weighted attack distribution
+        if (!targetComp.TargetOdds.TryGetValue(targetPart, out var odds))
+            return TargetBodyPart.Chest;
+        // Arcane-End
+
+        var totalWeight = odds.Values.Sum(); // Arcane-Edit: targetComp.TargetOdds[targetPart] > odds
         var rand = SharedRandomExtensions.PredictedRandom(_timing, GetNetEntity(target));
         var randomValue = rand.NextFloat() * totalWeight;
 
-        foreach (var (part, weight) in targetComp.TargetOdds[targetPart])
+        foreach (var (part, weight) in odds) // Arcane-Edit: targetComp.TargetOdds[targetPart] > odds
         {
             if (randomValue <= weight)
                 return part;

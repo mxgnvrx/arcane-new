@@ -52,7 +52,7 @@ public enum RendingRuneVisuals
 public sealed partial class RendingRuneDoAfter : SimpleDoAfterEvent;
 
 /// <summary>
-/// Broadcast after summoning Nar'Sie.
+/// Raised when the rending ritual completes, before the authoritative summon. <!-- Arcane-Edit: Summoned event > Ritual completion request. -->
 /// </summary>
 [ByRefEvent]
-public record struct BloodCultNarsieSummonedEvent(EntityUid User);
+public record struct BloodCultNarsieSummonedEvent(EntityUid User, EntityUid Rune); // Arcane-Edit: EntityUid User > EntityUid User, EntityUid Rune

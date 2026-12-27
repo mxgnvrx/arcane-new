@@ -13,6 +13,9 @@ public sealed partial class StationBlobConfigComponent : Component
     public const int DefaultStageCritical = 400;
     public const int DefaultStageEnd = 800;
 
+    // Arcane-Start: In normal games the early CBURN stage keeps the Critical / TheEnd ratio.
+    // These absolute thresholds are used only when UseFixedThresholds is enabled.
+    // Arcane-End
     [DataField, AutoNetworkedField]
     public int StageBegin { get; set; } = DefaultStageBegin;
 
@@ -21,4 +24,12 @@ public sealed partial class StationBlobConfigComponent : Component
 
     [DataField, AutoNetworkedField]
     public int StageTheEnd { get; set; } = DefaultStageEnd;
+
+    // Arcane-Start
+    /// <summary>
+    /// Retains explicit capture thresholds for debug maps rather than scaling station territory.
+    /// </summary>
+    [DataField]
+    public bool UseFixedThresholds { get; set; }
+    // Arcane-End
 }

@@ -1,6 +1,7 @@
 using Content.Shared.Actions;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Prototypes;
+using Content.Shared.Roles;
 using Content.Shared.Roles.Components;
 using Content.Shared.Whitelist;
 
@@ -29,6 +30,8 @@ public sealed partial class CloneProjectorComponent : Component
     [DataField] public LocId GhostRoleName = "ghost-role-information-gemini-clone-name";
     [DataField] public LocId GhostRoleDescription = "ghost-role-information-gemini-clone-description";
     [DataField] public LocId GhostRoleRules = "ghost-role-information-familiar-rules";
+    [DataField] public ProtoId<AntagPrototype>? GhostRoleBanAntag;
+    [DataField] public HashSet<JobRequirement>? GhostRoleRequirements;
     [DataField] public EntProtoId Action = "ActionActivateProjector";
 
     public TimeSpan ReadyAt;

@@ -101,6 +101,7 @@ public sealed partial class EmergencyShuttleSystem : SharedEmergencyShuttleSyste
     private void OnRoundStart(RoundStartingEvent ev)
     {
         CleanupEmergencyConsole();
+        _roundEndCancelToken?.Cancel(); // Arcane: Invalidate callbacks even if prior cleanup was interrupted.
         _roundEndCancelToken = new CancellationTokenSource();
     }
 
@@ -153,9 +154,10 @@ public sealed partial class EmergencyShuttleSystem : SharedEmergencyShuttleSyste
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
-        // Don't handle any of this logic if in lobby
-        if (_ticker.RunLevel != GameRunLevel.PreRoundLobby)
+        // Arcane-Edit-Start: Stop automatic launches and announcements once the round has ended.
+        if (_ticker.RunLevel == GameRunLevel.InRound)
             UpdateEmergencyConsole(frameTime);
+        // Arcane-Edit-End
     }
 
     /// <summary>
@@ -424,7 +426,7 @@ public sealed partial class EmergencyShuttleSystem : SharedEmergencyShuttleSyste
     /// </remarks>
     public void DockEmergencyShuttle()
     {
-        if (EmergencyShuttleArrived)
+        if (_ticker.RunLevel != GameRunLevel.InRound || EmergencyShuttleArrived) // Arcane-Edit: EmergencyShuttleArrived > _ticker.RunLevel != InRound || EmergencyShuttleArrived
             return;
 
         if (!_emergencyShuttleEnabled)

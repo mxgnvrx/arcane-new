@@ -10,6 +10,7 @@ using Content.Shared.Popups;
 using Content.Shared.Verbs;
 using Content.Shared.Whitelist;
 using Robust.Shared.Utility;
+using Robust.Shared.Timing; // Arcane
 
 namespace Content.Shared.UserInterface;
 
@@ -21,6 +22,7 @@ public sealed partial class ActivatableUISystem : EntitySystem
     [Dependency] private SharedPopupSystem _popupSystem = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private EntityWhitelistSystem _whitelistSystem = default!;
+    [Dependency] private IGameTiming _timing = default!; // Arcane
 
     public override void Initialize()
     {
@@ -32,6 +34,7 @@ public sealed partial class ActivatableUISystem : EntitySystem
         SubscribeLocalEvent<ActivatableUIComponent, InteractUsingEvent>(OnInteractUsing);
         SubscribeLocalEvent<ActivatableUIComponent, HandDeselectedEvent>(OnHandDeselected);
         SubscribeLocalEvent<ActivatableUIComponent, GotUnequippedHandEvent>(OnHandUnequipped);
+        SubscribeLocalEvent<ActivatableUIComponent, BoundUIOpenedEvent>(OnUIOpen); // Arcane
         SubscribeLocalEvent<ActivatableUIComponent, BoundUIClosedEvent>(OnUIClose);
         SubscribeLocalEvent<ActivatableUIComponent, BoundUserInterfaceMessageAttempt>(OnBoundInterfaceOpenAttempt);
         SubscribeLocalEvent<ActivatableUIComponent, GetVerbsEvent<ActivationVerb>>(GetActivationVerb);
@@ -170,6 +173,15 @@ public sealed partial class ActivatableUISystem : EntitySystem
         args.Handled = InteractUI(args.User, uid, component);
     }
 
+    // Arcane-Start: Reserve the primary single-user interface only after an accepted open.
+    private void OnUIOpen(EntityUid uid, ActivatableUIComponent component, BoundUIOpenedEvent args)
+    {
+        if (!_timing.ApplyingState && component.SingleUser && component.CurrentSingleUser == null
+            && Equals(component.Key, args.UiKey) && _uiSystem.IsUiOpen(uid, args.UiKey, args.Actor))
+            SetCurrentSingleUser(uid, args.Actor, component);
+    }
+    // Arcane-End
+
     private void OnUIClose(EntityUid uid, ActivatableUIComponent component, BoundUIClosedEvent args)
     {
         var user = args.Actor;
@@ -186,19 +198,14 @@ public sealed partial class ActivatableUISystem : EntitySystem
     private void OnBoundInterfaceOpenAttempt(Entity<ActivatableUIComponent> ent,
         ref BoundUserInterfaceMessageAttempt args)
     {
-        // Arcane-Start: Keep opted-in interfaces closed until server state arrives.
-        if (args.Message is OpenBoundInterfaceMessage && WaitForServerOpen(ent.Comp) && Equals(ent.Comp.Key, args.UiKey))
-        {
-            args.Cancel();
-            return;
-        }
-        // Arcane-End
-
-        if (args.Message is not OpenBoundInterfaceMessage || ent.Comp.Key != args.UiKey)
+        if (args.Cancelled || args.Message is not OpenBoundInterfaceMessage || !Equals(ent.Comp.Key, args.UiKey)) // Arcane-Edit: Reference comparison > Value comparison, ignore cancelled attempts
             return;
 
-        if (!RaiseCanOpenEventChecks(args.Actor, ent.Owner))
+        // Arcane-Edit-Start: The open request must obey the same item and admin restrictions as interaction.
+        if (WaitForServerOpen(ent.Comp) || !MeetsOpenRequirements(args.Actor, ent.Owner, ent.Comp)
+            || !RaiseCanOpenEventChecks(args.Actor, ent.Owner))
             args.Cancel();
+        // Arcane-Edit-End
     }
 
     public bool InteractUI(EntityUid user, EntityUid uiEntity, ActivatableUIComponent aui, Enum? key = null) // Trauma - made public, added key
@@ -234,19 +241,7 @@ public sealed partial class ActivatableUISystem : EntitySystem
                 return false;
         }
 
-        if (aui.InHandsOnly)
-        {
-            if (!TryComp(user, out HandsComponent? hands))
-                return false;
-
-            if (!_hands.IsHolding((user, hands), uiEntity, out var hand))
-                return false;
-
-            if (aui.RequireActiveHand && hands.ActiveHandId != hand)
-                return false;
-        }
-
-        if (aui.AdminOnly && !_adminManager.IsAdmin(user))
+        if (!MeetsOpenRequirements(user, uiEntity, aui)) // Arcane-Edit: Inline item/admin checks > Shared open requirements
             return false;
 
         if (aui.SingleUser && aui.CurrentSingleUser != null && user != aui.CurrentSingleUser)
@@ -270,11 +265,11 @@ public sealed partial class ActivatableUISystem : EntitySystem
         var bae = new BeforeActivatableUIOpenEvent(user);
         RaiseLocalEvent(uiEntity, bae);
 
-        // Arcane-Edit-Start: Reserve single-user consoles only after an accepted open.
+        // Arcane-Edit-Start: Reserve alternate interfaces only after an accepted open.
         if (!_uiSystem.TryOpenUi(uiEntity, key, user))
             return false;
 
-        if (aui.CurrentSingleUser != user)
+        if (!Equals(aui.Key, key) && aui.CurrentSingleUser != user)
             SetCurrentSingleUser(uiEntity, user, aui);
         // Arcane-Edit-End
         // </Trauma>
@@ -285,6 +280,25 @@ public sealed partial class ActivatableUISystem : EntitySystem
 
         return true;
     }
+
+    // Arcane-Start
+    private bool MeetsOpenRequirements(EntityUid user, EntityUid uiEntity, ActivatableUIComponent aui)
+    {
+        if (aui.AdminOnly && !_adminManager.IsAdmin(user))
+            return false;
+
+        if (aui.RequiredItems != null
+            && (!_hands.TryGetActiveItem(user, out var item) || _whitelistSystem.IsWhitelistFail(aui.RequiredItems, item.Value)))
+            return false;
+
+        if (!aui.InHandsOnly)
+            return true;
+
+        return TryComp(user, out HandsComponent? hands)
+            && _hands.IsHolding((user, hands), uiEntity, out var hand)
+            && (!aui.RequireActiveHand || hands.ActiveHandId == hand);
+    }
+    // Arcane-End
 
     public void SetCurrentSingleUser(EntityUid uid, EntityUid? user, ActivatableUIComponent? aui = null)
     {

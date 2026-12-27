@@ -90,14 +90,16 @@ public sealed partial class ServerGameTicker
     private TickerInGameInfoEvent GetInGameInfoEvent()
     {
         var info = GetInfoData();
+        var roundStart = RunLevel != GameRunLevel.PreRoundLobby ? RoundStartTimeSpan : (TimeSpan?) null;
         return info == null
-            ? new TickerInGameInfoEvent(0, 0, null, null, null)
+            ? new TickerInGameInfoEvent(RoundId, 0, null, null, null, roundStart)
             : new TickerInGameInfoEvent(
                 info.RoundId,
                 info.PlayerCount,
                 info.MapName,
                 info.GameModeTitle,
-                info.GameModeDescription);
+                info.GameModeDescription,
+                roundStart);
     }
 
     private GameInfoData? GetInfoData()

@@ -107,22 +107,18 @@ public sealed partial class PhotographySystem : EntitySystem
 
         foreach (var prototype in tableResult)
         {
-            // we generate an individual photograph (there should be only one tough)
-            var spawned = Spawn(prototype, coords);
-            var photoComp = EnsureComp<PhotographComponent>(spawned);
-            photoComp.NameText = nameText;
-            photoComp.Description = description;
-            Dirty(spawned, photoComp);
-
-            _hands.PickupOrDrop(user, spawned, dropNear: true);
-
-            // Arcane-Start
+            // Arcane-Edit-Start: Capture the scene before the paper enters the world.
+            var print = new PhotographPrint(prototype, nameText, description);
             if (user is { } photographer)
             {
-                var printed = new PhotographPrintedEvent(spawned, target, photographer, captureAllowed);
-                RaiseLocalEvent(camera.Owner, ref printed);
+                var printing = new PhotographPrintingEvent(print, target, photographer, captureAllowed);
+                RaiseLocalEvent(camera.Owner, ref printing);
+                if (printing.Deferred)
+                    continue;
             }
-            // Arcane-End
+
+            PrintPhotograph(print, coords, user);
+            // Arcane-Edit-End
         }
     }
 }

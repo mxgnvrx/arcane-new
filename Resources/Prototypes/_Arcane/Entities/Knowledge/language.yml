@@ -74,3 +74,10 @@
   components:
   - type: LanguageKnowledge
     languageId: Miliran
+
+- type: entity
+  parent: BaseLanguageKnowledge
+  id: LanguageGruntish
+  components:
+  - type: LanguageKnowledge
+    languageId: Gruntish

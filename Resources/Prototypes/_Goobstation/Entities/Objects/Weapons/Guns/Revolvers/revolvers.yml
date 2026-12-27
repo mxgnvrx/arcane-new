@@ -61,3 +61,4 @@
   - type: EmitSoundOnLand
     sound:
       collection: RevolversDrop
+  - type: Multishot # Arcane

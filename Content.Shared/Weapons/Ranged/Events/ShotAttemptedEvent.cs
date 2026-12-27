@@ -19,6 +19,13 @@ public record struct ShotAttemptedEvent
     /// </summary>
     public Entity<GunComponent> Used;
 
+    // Arcane-Start
+    /// <summary>
+    /// Suppresses repeated attempt feedback when trying a fallback hand for the same trigger pull.
+    /// </summary>
+    public bool Quiet;
+    // Arcane-End
+
     public bool Cancelled { get; private set; }
 
     /// </summary>

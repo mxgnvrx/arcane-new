@@ -193,6 +193,7 @@
     tags:
     - DroneUsable
     - WelderExperimental
+    - WeldingTool # Arcane
   # </Trauma>
   - type: Sprite
     sprite: Objects/Tools/welder_experimental.rsi

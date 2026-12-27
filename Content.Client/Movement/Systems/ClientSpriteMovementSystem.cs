@@ -13,6 +13,13 @@ public sealed partial class ClientSpriteMovementSystem : SharedSpriteMovementSys
     [Dependency] private SpriteSystem _sprite = default!;
     [Dependency] private EntityQuery<SpriteComponent> _spriteQuery;
 
+    // Arcane-Start
+    /// <summary>
+    /// Notifies additional sprite layers after the movement state has been applied.
+    /// </summary>
+    public event Action<EntityUid, bool>? MovementSpriteUpdated;
+    // Arcane-End
+
     protected override void OnSpriteMoveInput(Entity<SpriteMovementComponent> ent, ref SpriteMoveEvent args)
     {
         base.OnSpriteMoveInput(ent, ref args);
@@ -44,5 +51,7 @@ public sealed partial class ClientSpriteMovementSystem : SharedSpriteMovementSys
                 _sprite.LayerSetData((ent.Owner, sprite), layer, state);
             }
         }
+
+        MovementSpriteUpdated?.Invoke(ent.Owner, isMoving); // Arcane
     }
 }

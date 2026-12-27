@@ -95,9 +95,9 @@ public sealed partial class CultRuneRendingSystem : EntitySystem
             return;
         }
 
-        // GG
-        var ev = new BloodCultNarsieSummonedEvent(args.User);
+        // Arcane-Edit-Start: The server rule validates the source and spawns Nar'Sie once.
+        var ev = new BloodCultNarsieSummonedEvent(args.User, rune.Owner);
         RaiseLocalEvent(ref ev);
-        PredictedSpawnAtPosition(rune.Comp.NarsiePrototype, Transform(rune).Coordinates);
+        // Arcane-Edit-End
     }
 }

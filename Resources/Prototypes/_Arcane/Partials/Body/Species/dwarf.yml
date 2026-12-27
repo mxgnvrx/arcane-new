@@ -3,3 +3,10 @@
   components:
   - type: Damageable
     damageModifierSet: Dwarf
+  - type: LanguageSpeaker
+    speaks:
+    - TauCetiBasic
+    - Dwarvish
+    understands:
+    - TauCetiBasic
+    - Dwarvish

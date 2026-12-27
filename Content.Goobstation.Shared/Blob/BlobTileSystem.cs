@@ -145,6 +145,12 @@ public sealed partial class BlobTileSystem : EntitySystem
     /// </summary>
     private bool NodePulse(Entity<BlobTileComponent> ent, Entity<BlobCoreComponent> core, BlobChemPrototype chem, bool lazy)
     {
+        // Arcane-Start
+        if (TerminatingOrDeleted(ent) || EntityManager.IsQueuedForDeletion(ent)
+            || TerminatingOrDeleted(core) || EntityManager.IsQueuedForDeletion(core))
+            return false;
+        // Arcane-End
+
         var healing = ent.Comp.HealthOfPulse;
         if (chem.HealingScale != 1)
             healing *= chem.HealingScale;
@@ -165,6 +171,12 @@ public sealed partial class BlobTileSystem : EntitySystem
         out EntityUid? newTile, bool attack = true, bool doEffects = true, bool predicted = true)
     {
         newTile = null;
+        // Arcane-Start
+        if (TerminatingOrDeleted(ent) || EntityManager.IsQueuedForDeletion(ent)
+            || TerminatingOrDeleted(core) || EntityManager.IsQueuedForDeletion(core))
+            return false;
+        // Arcane-End
+
         var xform = Transform(ent);
         if (xform.GridUid is not { } gridUid || !_gridQuery.TryComp(gridUid, out var grid))
             return false;
@@ -241,8 +253,10 @@ public sealed partial class BlobTileSystem : EntitySystem
 
         var coords = Transform(target).Coordinates;
         var current = ProtoMan.Index(target.Comp.Tile);
+        // Arcane-Edit-Start: Do not charge a core awaiting deletion or a stale observer.
         if (current.Upgrade is not { } nextId ||
-            !TryComp<BlobCoreComponent>(core, out var coreComp))
+            !TryComp<BlobCoreComponent>(core, out var coreComp) || !_core.IsCoreObserver((core, coreComp), observer))
+        // Arcane-Edit-End
             return;
 
         if (_core.GetNearNode(coords, core, coreComp.TilesRadiusLimit) is not { } node)

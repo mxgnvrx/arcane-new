@@ -131,6 +131,10 @@
   - type: NpcFactionMember
     factions:
     - SimpleHostile
+    # Arcane-Start
+    addHostileFactions:
+    - Monkey
+    # Arcane-End
   - type: ContainerContainer
     containers:
       storagebase: !type:Container

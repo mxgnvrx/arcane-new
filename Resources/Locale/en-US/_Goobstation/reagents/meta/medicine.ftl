@@ -43,7 +43,8 @@ reagent-name-synthcells = synthcells
 reagent-desc-synthcells = Artificially produced "cells" that quickly destroy and replace any dysfunctional cells. Works both through external and internal application. Works on dead.
 
 reagent-name-salicylic-acid = salicylic acid
-reagent-desc-salicylic-acid = Powerful healing agent, excelling at restoring most mangled of corpses. Difficult to overdose.
+# Arcane-Edit: Corpse restoration > living patients; exclude actively bleeding wounds
+reagent-desc-salicylic-acid = A powerful treatment for brute damage in living patients. It does not stop bleeding or heal actively bleeding wounds. Difficult to overdose.
 
 reagent-name-oxandrolone = oxandrolone
 reagent-desc-oxandrolone = Gelatinous chemical that heals burn damage faster the more burnt patient's body is. Difficult to overdose.

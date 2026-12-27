@@ -119,10 +119,10 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
     {
         var uid = GetEntity(msg.Uid);
 
-        if (!TryComp(uid, out InstrumentComponent? instrument))
+        if (!HasComp<ActiveInstrumentComponent>(uid) || !TryComp(uid, out InstrumentComponent? instrument)) // Arcane-Edit: Instrument component > Active instrument and component
             return;
 
-        if (args.SenderSession.AttachedEntity != GetInstrumentPlayer(uid))
+        if (!IsInstrumentPlayer(uid, args.SenderSession.AttachedEntity)) // Arcane-Edit: Nullable player comparison > Require an attached instrument player
             return;
 
         instrument.Playing = true;
@@ -136,7 +136,7 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
         if (!TryComp(uid, out InstrumentComponent? instrument))
             return;
 
-        if (args.SenderSession.AttachedEntity != GetInstrumentPlayer(uid))
+        if (!IsInstrumentPlayer(uid, args.SenderSession.AttachedEntity)) // Arcane-Edit: Nullable player comparison > Require an attached instrument player
             return;
 
         Clean(uid, instrument);
@@ -148,6 +148,11 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
 
         if (!TryComp(uid, out InstrumentComponent? instrument))
             return;
+
+        // Arcane-Start: MIDI note velocity is a seven-bit value.
+        if (!IsInstrumentPlayer(uid, args.SenderSession.AttachedEntity) || msg.MinVolume > 127)
+            return;
+        // Arcane-End
 
         instrument.MinVolume = msg.MinVolume;
 
@@ -161,7 +166,7 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
         if (!TryComp(uid, out InstrumentComponent? instrument) || !TryComp(uid, out ActiveInstrumentComponent? activeInstrument))
             return;
 
-        if (args.SenderSession.AttachedEntity != GetInstrumentPlayer(uid))
+        if (!IsInstrumentPlayer(uid, args.SenderSession.AttachedEntity)) // Arcane-Edit: Nullable player comparison > Require an attached instrument player
             return;
 
         if (msg.Tracks.Length > RobustMidiEvent.MaxChannels)
@@ -205,7 +210,7 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
         if (!TryComp(uid, out InstrumentComponent? instrument))
             return;
 
-        if (args.SenderSession.AttachedEntity != GetInstrumentPlayer(uid))
+        if (!IsInstrumentPlayer(uid, args.SenderSession.AttachedEntity)) // Arcane-Edit: Nullable player comparison > Require an attached instrument player
             return;
 
         if (master != null)
@@ -237,8 +242,13 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
         if (!TryComp(uid, out InstrumentComponent? instrument))
             return;
 
-        if (args.SenderSession.AttachedEntity != GetInstrumentPlayer(uid))
+        if (!IsInstrumentPlayer(uid, args.SenderSession.AttachedEntity)) // Arcane-Edit: Nullable player comparison > Require an attached instrument player
             return;
+
+        // Arcane-Start
+        if (msg.Channel < 0 || msg.Channel >= instrument.FilteredChannels.Length)
+            return;
+        // Arcane-End
 
         if (msg.Channel == RobustMidiEvent.PercussionChannel && !instrument.AllowPercussion)
             return;
@@ -256,6 +266,12 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
 
     private void OnBoundUIClosed(EntityUid uid, InstrumentComponent component, BoundUIClosedEvent args)
     {
+        // Arcane-Start: Dismissing a viewer must not reset an idle or self-played instrument.
+        if (_bui.IsUiOpen(uid, args.UiKey, uid) ||
+            (!HasComp<ActiveInstrumentComponent>(uid) && !component.Playing && component.Master == null))
+            return;
+        // Arcane-End
+
         if (HasComp<ActiveInstrumentComponent>(uid)
             && !_bui.IsUiOpen(uid, args.UiKey))
         {
@@ -267,6 +283,11 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
 
     private void OnBoundUIOpened(EntityUid uid, InstrumentComponent component, BoundUIOpenedEvent args)
     {
+        // Arcane-Start: The instrument owner can close this viewer during the open event.
+        if (!_bui.IsUiOpen(uid, args.UiKey, args.Actor))
+            return;
+        // Arcane-End
+
         EnsureComp<ActiveInstrumentComponent>(uid);
         Clean(uid, component);
     }
@@ -297,6 +318,13 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
 
         return null;
     }
+
+    // Arcane-Start
+    private bool IsInstrumentPlayer(EntityUid uid, EntityUid? actor)
+    {
+        return actor is { } player && GetInstrumentPlayer(uid) == player;
+    }
+    // Arcane-End
 
     public (NetEntity, string)[] GetBands(EntityUid uid)
     {
@@ -367,7 +395,7 @@ public sealed partial class InstrumentSystem : SharedInstrumentSystem
     {
         var uid = GetEntity(msg.Uid);
 
-        if (!TryComp(uid, out InstrumentComponent? instrument))
+        if (!HasComp<ActiveInstrumentComponent>(uid) || !TryComp(uid, out InstrumentComponent? instrument)) // Arcane-Edit: Instrument component > Active instrument and component
             return;
 
         var player = GetInstrumentPlayer(uid);

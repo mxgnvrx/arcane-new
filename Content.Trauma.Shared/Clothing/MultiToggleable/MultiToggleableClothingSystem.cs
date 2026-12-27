@@ -335,7 +335,7 @@ public sealed partial class MultiToggleableClothingSystem : EntitySystem
 
         if (ent.Comp.ClothingContainer.ContainedEntity is { } stored && !TerminatingOrDeleted(stored) &&
             (TerminatingOrDeleted(args.EquipTarget) || !_container.Remove(stored, ent.Comp.ClothingContainer, force: true) ||
-            !_inventory.TryEquip(args.EquipTarget, stored, args.Slot, silent: true, triggerHandContact: true)))
+            !TryRestoreClothing(args.EquipTarget, stored, args.Slot, triggerHandContact: true))) // Arcane-Edit: Actor equip > actorless restoration
             _transform.AttachToGridOrMap(stored);
 
         if (ent.Comp.LifeStage < ComponentLifeStage.Stopping && !TerminatingOrDeleted(ent.Comp.AttachedUid) &&
@@ -539,19 +539,29 @@ public sealed partial class MultiToggleableClothingSystem : EntitySystem
             if (slotDef.DependsOn is not { } parentSlot || !parentSlots.Contains(parentSlot))
                 continue;
 
-            if (!_inventory.TryUnequip(wearer, slotDef.Name, out var item, silent: true))
+            // Arcane-Edit-Start: The parent can eject the child even if the wearer cannot act.
+            if (!_inventory.TryGetSlotEntity(wearer, slotDef.Name, out var item))
                 continue;
 
             _childSlotClothingItems[slotDef.Name] = item.Value;
+            _inventory.TryUnequip(wearer, slotDef.Name, silent: true);
+            // Arcane-Edit-End
         }
 
         action();
 
         var failedAttempts = 0;
+        _container.TryGetContainingContainer(wearer, out var enclosingContainer); // Arcane
         foreach (var (slot, item) in _childSlotClothingItems)
         {
-            if (!_inventory.TryEquip(wearer, item, slot, silent: true))
+            // Arcane-Edit-Start: A normal drop can remain in the wearer's enclosing container.
+            if (TerminatingOrDeleted(item) ||
+                (_container.TryGetContainingContainer(item, out var container) && container != enclosingContainer))
+                continue;
+
+            if (!TryRestoreClothing(wearer, item, slot))
                 failedAttempts++;
+            // Arcane-Edit-End
         }
 
         if (failedAttempts == 0)
@@ -559,6 +569,18 @@ public sealed partial class MultiToggleableClothingSystem : EntitySystem
 
         _popup.PopupEntity(Loc.GetString("inventory-component-dropped-from-unequip", ("items", failedAttempts)), wearer, wearer);
     }
+
+    // Arcane-Start
+    private bool TryRestoreClothing(EntityUid wearer, EntityUid item, string slot, bool triggerHandContact = false)
+    {
+        if (TerminatingOrDeleted(wearer) || TerminatingOrDeleted(item) ||
+            !_inventory.CanEquipWithoutActor(wearer, item, slot, out _))
+            return false;
+
+        // This is a system-controlled restoration of previously worn equipment, not a self-equip action.
+        return _inventory.TryEquip(wearer, item, slot, silent: true, force: true, triggerHandContact: triggerHandContact);
+    }
+    // Arcane-End
 
     private bool CanToggleClothing(Entity<MultiToggleableClothingComponent> ent, EntityUid wearer, EntityUid user, bool multiple)
     {

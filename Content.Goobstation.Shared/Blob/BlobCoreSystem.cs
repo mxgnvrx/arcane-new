@@ -42,6 +42,13 @@ public abstract partial class BlobCoreSystem : EntitySystem
 
     #region Events
 
+    // Arcane-Start
+    /// <summary>
+    /// Raised after the core's normal map initialization completes.
+    /// </summary>
+    public event Action<Entity<BlobCoreComponent>>? CoreInitialized;
+    // Arcane-End
+
     [SubscribeLocalEvent]
     private void OnMapInit(Entity<BlobCoreComponent> ent, ref MapInitEvent args)
     {
@@ -60,6 +67,7 @@ public abstract partial class BlobCoreSystem : EntitySystem
                 ent.Comp.Actions.Add(action);
         }
         DirtyField(ent, ent.Comp, nameof(BlobCoreComponent.Actions));
+        CoreInitialized?.Invoke(ent); // Arcane
     }
 
 // want to react to healing not just damage dealt
@@ -221,12 +229,15 @@ public abstract partial class BlobCoreSystem : EntitySystem
         EntityCoordinates coords,
         bool doEffects = true)
     {
-        if (!_query.Resolve(core, ref core.Comp))
+        if (!_query.Resolve(core, ref core.Comp) || TerminatingOrDeleted(core) || EntityManager.IsQueuedForDeletion(core)) // Arcane-Edit: Existing core > live core.
             return null;
 
         if (oldTile is { } old)
         {
-            if (!TileQuery.Resolve(old, ref old.Comp) || old.Comp.Core != core.Owner)
+            // Arcane-Edit-Start: Prevent stale queued tiles from producing replacements.
+            if (!TileQuery.Resolve(old, ref old.Comp) || old.Comp.Core != core.Owner
+                || TerminatingOrDeleted(old) || EntityManager.IsQueuedForDeletion(old))
+            // Arcane-Edit-End
                 return null;
 
             QueueDel(old);
@@ -282,7 +293,7 @@ public abstract partial class BlobCoreSystem : EntitySystem
         Dirty(node.Value);
     }
 
-    public Entity<BlobTileComponent>? GetTargetTile(EntityCoordinates coords)
+    public Entity<BlobTileComponent>? GetTargetTile(EntityCoordinates coords, EntityUid core) // Arcane-Edit: coords > coords, core
     {
         if (_transform.GetGrid(coords) is not { } gridUid ||
             !_gridQuery.TryComp(gridUid, out var gridComp))
@@ -290,7 +301,10 @@ public abstract partial class BlobCoreSystem : EntitySystem
 
         foreach (var ent in _map.GetAnchoredEntities((gridUid, gridComp), coords))
         {
-            if (!TileQuery.TryComp(ent, out var tile))
+            // Arcane-Edit-Start: Do not target another network or a tile awaiting deletion.
+            if (!TileQuery.TryComp(ent, out var tile) || tile.Core != core ||
+                TerminatingOrDeleted(ent) || EntityManager.IsQueuedForDeletion(ent))
+            // Arcane-Edit-End
                 continue;
 
             return (ent, tile);
@@ -298,6 +312,36 @@ public abstract partial class BlobCoreSystem : EntitySystem
 
         return null;
     }
+
+    // Arcane-Start
+    /// <summary>
+    /// Validates the current live observer of a blob core.
+    /// </summary>
+    public bool IsCoreObserver(Entity<BlobCoreComponent> core, EntityUid user)
+    {
+        return core.Comp.Observer == user && !TerminatingOrDeleted(core) && !EntityManager.IsQueuedForDeletion(core)
+            && TryComp<BlobObserverComponent>(user, out var observer) && observer.Core == core.Owner
+            && !TerminatingOrDeleted(user) && !EntityManager.IsQueuedForDeletion(user);
+    }
+
+    /// <summary>
+    /// Finds the actual nonempty grid tile to which a live entity is anchored.
+    /// </summary>
+    public bool TryGetAnchorTile(EntityUid entity, out TileRef tile)
+    {
+        tile = default;
+        if (TerminatingOrDeleted(entity) || EntityManager.IsQueuedForDeletion(entity))
+            return false;
+
+        var xform = Transform(entity);
+        if (!xform.Anchored || xform.GridUid is not { } grid || TerminatingOrDeleted(grid)
+            || EntityManager.IsQueuedForDeletion(grid) || !TryComp<MapGridComponent>(grid, out var gridComp))
+            return false;
+
+        tile = _map.GetTileRef(grid, gridComp, xform.Coordinates);
+        return !tile.Tile.IsEmpty && _map.IsAnchored(grid, gridComp, tile.GridIndices, entity);
+    }
+    // Arcane-End
 
     public bool CheckValidBlobTile(
         Entity<BlobTileComponent> tile,
@@ -354,15 +398,20 @@ public abstract partial class BlobCoreSystem : EntitySystem
 
     // Arcane-Start
     public int GetTileCost(BlobCoreComponent core, ProtoId<BlobTilePrototype> tile)
-    {
-        var chem = ProtoMan.Index(core.CurrentChem);
-        return chem.TileCostOverrides.TryGetValue(tile, out var cost) ? cost : ProtoMan.Index(tile).Cost;
-    }
+        => GetTileCost(ProtoMan.Index(core.CurrentChem), tile);
+
+    /// <summary>
+    /// Returns the configured cost of a tile under a particular chemistry.
+    /// </summary>
+    public int GetTileCost(BlobChemPrototype chem, ProtoId<BlobTilePrototype> tile)
+        => chem.TileCostOverrides.TryGetValue(tile, out var cost) ? cost : ProtoMan.Index(tile).Cost;
     // Arcane-End
 
     public void TransformSpecialTile(Entity<BlobCoreComponent> core, BlobTransformTileActionEvent args)
     {
-        if (GetTargetTile(args.Target) is not { } tile || tile.Comp.Core == null)
+        // Arcane-Edit-Start: Validate the current observer and its own live target.
+        if (args.Handled || !IsCoreObserver(core, args.Performer) || GetTargetTile(args.Target, core.Owner) is not { } tile)
+        // Arcane-Edit-End
             return;
 
         var coords = Transform(tile).Coordinates;
@@ -373,9 +422,6 @@ public abstract partial class BlobCoreSystem : EntitySystem
             return;
 
         // Arcane-Start
-        if (tile.Comp.Core != core.Owner || TerminatingOrDeleted(tile) || EntityManager.IsQueuedForDeletion(tile))
-            return;
-
         var chem = ProtoMan.Index(core.Comp.CurrentChem);
         if (chem.ChargeSpecialTileCosts && tileType != BlobCoreActionSystem.GrowthTile
             && !TryUseAbility(core.AsNullable(), GetTileCost(core.Comp, tileType), coords))
@@ -461,7 +507,10 @@ public abstract partial class BlobCoreSystem : EntitySystem
         _lookup.GetEntitiesInRange(coords, radius, _nodes, LookupFlags.Static);
         foreach (var node in _nodes)
         {
-            if (!TileQuery.TryComp(node, out var tile) || tile.Core != core)
+            // Arcane-Edit-Start: A dismantled node can no longer support growth this tick.
+            if (!TileQuery.TryComp(node, out var tile) || tile.Core != core ||
+                TerminatingOrDeleted(node) || EntityManager.IsQueuedForDeletion(node))
+            // Arcane-Edit-End
                 continue;
 
             var tilePos = _transform.GetWorldPosition(node.Owner);

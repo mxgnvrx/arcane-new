@@ -82,20 +82,28 @@ public sealed class ScenePhotoTest : InteractionTest
 
             await Server.WaitAssertion(() =>
             {
-                // In both cases the normal photography system has already issued the paper print.
-                var photo = HandSys.GetActiveItem(SPlayer);
-                Assert.That(photo, Is.Not.Null.And.Not.EqualTo(camera));
-                Assert.That(SEntMan.HasComponent<PhotographComponent>(photo!.Value), Is.True);
-                Assert.That(SEntMan.HasComponent<ScenePhotoComponent>(photo.Value), Is.False);
                 if (protectedScene)
+                {
+                    var paper = HandSys.GetActiveItem(SPlayer);
+                    Assert.That(paper, Is.Not.Null.And.Not.EqualTo(camera));
+                    Assert.That(SEntMan.HasComponent<PhotographComponent>(paper!.Value), Is.True);
+                    Assert.That(SEntMan.HasComponent<ScenePhotoComponent>(paper.Value), Is.False);
                     return;
+                }
+
+                Assert.That(CountPhotographs(), Is.Zero, "A pending print must not appear in its own exposure.");
 
                 var pixels = new byte[ScenePhotoRules.PixelBytes];
                 pixels[2] = 220;
                 // The integration transport recycles its input before invoking the NetMessage handler.
                 // Only substitute the frame reader; use the real session, received ticket and completion.
-                SEntMan.System<ScenePhotoSystem>().CompleteCapture(ServerSession!, ticket!.Value, () => pixels);
-                Assert.That(SEntMan.GetComponent<ScenePhotoComponent>(photo.Value).Pixels, Is.EqualTo(pixels));
+                var scenes = SEntMan.System<ScenePhotoSystem>();
+                scenes.CompleteCapture(ServerSession!, ticket!.Value, () => pixels);
+                scenes.CompleteCapture(ServerSession!, ticket.Value, () => throw new AssertionException("Ticket replayed."));
+                Assert.That(CountPhotographs(), Is.EqualTo(1));
+                var photo = HandSys.GetActiveItem(SPlayer);
+                Assert.That(photo, Is.Not.Null.And.Not.EqualTo(camera));
+                Assert.That(SEntMan.GetComponent<ScenePhotoComponent>(photo!.Value).Pixels, Is.EqualTo(pixels));
                 Assert.That(SUiSys.HasUi(photo.Value, ScenePhotoUiKey.Key), Is.True);
             });
         }
@@ -156,7 +164,11 @@ public sealed class ScenePhotoTest : InteractionTest
             Assert.That(CountPhotographs(), Is.EqualTo(0));
 
             InteractSys.InteractUsingRanged(SPlayer, camera1, target, coords, true);
-            Assert.That(CountPhotographs(), Is.EqualTo(1));
+            Assert.That(CountPhotographs(), Is.Zero);
+            var scenes = SEntMan.System<ScenePhotoSystem>();
+            scenes.ExpireCaptures(TimeSpan.MaxValue);
+            scenes.ExpireCaptures(TimeSpan.MaxValue);
+            Assert.That(CountPhotographs(), Is.EqualTo(1), "A missing frame still issues one paid print.");
             Assert.That(useDelay.IsDelayed(camera1), Is.True);
             Assert.That(charges.GetCurrentCharges(camera1), Is.EqualTo(3));
 
@@ -178,6 +190,7 @@ public sealed class ScenePhotoTest : InteractionTest
             Assert.That(charges.GetCurrentCharges(camera2), Is.EqualTo(4));
 
             Assert.That(InteractSys.UseInHandInteraction(SPlayer, camera2), Is.True);
+            SEntMan.System<ScenePhotoSystem>().ExpireCaptures(TimeSpan.MaxValue);
             Assert.That(CountPhotographs(), Is.EqualTo(2));
             Assert.That(useDelay.IsDelayed(camera2), Is.True);
             Assert.That(charges.GetCurrentCharges(camera2), Is.EqualTo(3));

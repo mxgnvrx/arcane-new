@@ -1,12 +1,12 @@
 using System.Linq;
 using Content.Client.Eye;
 using Content.Client.Humanoid;
-using Content.Client.Holopad;
 using Content.Client.Hands.Systems;
 using Content.Client.Inventory;
 using Content.Client.Body;
 using Content.Client.DisplacementMap;
 using Content.Client.Lobby.UI.ProfileEditorControls;
+using Content.Client.Sprites;
 using Content.Shared.Body;
 using Content.Shared.Clothing;
 using Content.Shared.Hands;
@@ -83,7 +83,7 @@ public sealed partial class DirectionalLayeringSystem : EntitySystem
         SubscribeLocalEvent<VisualBodyComponent, VisualBodyMarkingsChangedEvent>(OnMarkingsChanged);
         SubscribeLocalEvent<VisualBodyComponent, VisualBodyLayersChangedEvent>(OnLayersChanged);
         SubscribeLocalEvent<VisualBodyComponent, ProfilePreviewSpriteDrawingEvent>(OnPreviewDrawing);
-        SubscribeLocalEvent<VisualBodyComponent, HologramAppearanceCopiedEvent>(OnHologramAppearanceCopied);
+        SubscribeLocalEvent<VisualBodyComponent, FrontFacingSpriteCopiedEvent>(OnFrontFacingSpriteCopied);
         SubscribeLocalEvent<VisualBodyComponent, AfterAutoHandleStateEvent>(OnBodyState);
         _prototypes.PrototypesReloaded += OnPrototypesReloaded;
         SubscribeLocalEvent<EquipmentVisualsUpdatedEvent>(OnEquipmentVisualsUpdated);
@@ -162,7 +162,7 @@ public sealed partial class DirectionalLayeringSystem : EntitySystem
         ApplyOrdering((uid, humanoid, sprite), state, state.DummyView.Value);
     }
 
-    private void OnHologramAppearanceCopied(Entity<VisualBodyComponent> source, ref HologramAppearanceCopiedEvent args)
+    private void OnFrontFacingSpriteCopied(Entity<VisualBodyComponent> source, ref FrontFacingSpriteCopiedEvent args)
     {
         if (!TryComp<SpriteComponent>(source.Owner, out var sprite))
             return;

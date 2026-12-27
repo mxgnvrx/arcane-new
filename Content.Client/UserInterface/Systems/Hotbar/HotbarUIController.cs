@@ -54,23 +54,23 @@ public sealed class HotbarUIController : UIController
             }
         }
 
+        // Arcane-Edit-Start: Screens are cached. Rebind the active inventory before repopulating its slots.
+        var inventory = UIManager.ActiveScreen.GetWidget<InventoryGui>();
+        if (inventory != null)
+        {
+            foreach (var container in GetAllItemSlotContainers(inventory))
+            {
+                container.SlotGroup = container.SlotGroup;
+            }
+
+            _inventory?.RegisterInventoryBarContainer(inventory.InventoryHotbar);
+            _inventory?.RegisterInventoryButton(inventory.InventoryButton);
+            _inventory?.RegisterExtraHotbar(inventory.ExtraHotbar, inventory.ExtraButton);
+        }
+
         _hands?.ReloadHands();
         _inventory?.ReloadSlots();
-
-        //todo move this over to its own hellhole
-        var inventory = UIManager.ActiveScreen.GetWidget<InventoryGui>();
-        if (inventory == null)
-        {
-            return;
-        }
-
-        foreach (var container in GetAllItemSlotContainers(inventory))
-        {
-            // Yes, this is dirty.
-            container.SlotGroup = container.SlotGroup;
-        }
-
-        _inventory?.RegisterInventoryBarContainer(inventory.InventoryHotbar);
+        // Arcane-Edit-End
     }
 
     private static IEnumerable<ItemSlotButtonContainer> GetAllItemSlotContainers(Control gui)

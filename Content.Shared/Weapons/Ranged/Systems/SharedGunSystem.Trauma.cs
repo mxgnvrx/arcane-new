@@ -12,6 +12,11 @@ using Robust.Shared.Random;
 using Robust.Shared.Utility;
 using System.Numerics;
 
+// Arcane-Start
+using Content.Shared.Item;
+using Content.Shared.Wieldable.Components;
+// Arcane-End
+
 namespace Content.Shared.Weapons.Ranged.Systems;
 
 /// <summary>
@@ -97,6 +102,29 @@ public abstract partial class SharedGunSystem
         return angles;
     }
 
+    // Arcane-Start
+    /// <summary>
+    /// Whether this gun is designed for two-handed use, regardless of its current grip.
+    /// </summary>
+    public bool IsTwoHandedGun(EntityUid gun)
+        => HasComp<WieldableComponent>(gun)
+           || HasComp<GunWieldBonusComponent>(gun)
+           || HasComp<GunRequiresWieldComponent>(gun)
+           || HasComp<MultiHandedItemComponent>(gun);
+
+    /// <summary>
+    /// Collects the effective spread modifiers of the shooter and gun for the shot or its preview.
+    /// </summary>
+    public GetRecoilModifiersEvent GetRecoilModifiers(EntityUid gun, EntityUid? user = null)
+    {
+        var ev = new GetRecoilModifiersEvent(gun, user ?? gun);
+        if (user != null)
+            RaiseLocalEvent(user.Value, ref ev);
+        RaiseLocalEvent(gun, ref ev);
+        return ev;
+    }
+    // Arcane-End
+
     /// <summary>
     /// Trauma - changed component to Entity, added user, made public
     /// </summary>
@@ -115,17 +143,14 @@ public abstract partial class SharedGunSystem
         // Convert it so angle can go either side.
         var random = _netManager.IsServer ? _spreadRandom.NextFloat(-0.5f, 0.5f) : 0f; // Arcane-Edit: shared predicted spread > authoritative spread
 
-        var angleEv = new GetRecoilModifiersEvent(uid, user ?? uid);
-        if (user != null)
-            RaiseLocalEvent(user.Value, ref angleEv);
-        RaiseLocalEvent(uid, ref angleEv);
+        var angleEv = GetRecoilModifiers(uid, user); // Arcane-Edit: new GetRecoilModifiersEvent(uid, user ?? uid) and direct RaiseLocalEvent calls > GetRecoilModifiers(uid, user)
 
         // Arcane-Edit-Start: apply flat recoil angle bonus without clamping to MaxAngleModified
-        var effectiveTheta = Math.Max(0.0, comp.CurrentAngle.Theta * angleEv.Modifier + angleEv.FlatAngle.Theta);
+        var effectiveTheta = angleEv.Apply(comp.CurrentAngle).Theta;
         var spread = effectiveTheta * random;
         var angle = new Angle(direction.Theta + spread);
         var maxAngleTheta = Math.Max(comp.MinAngleModified.Theta, comp.MaxAngleModified.Theta);
-        var maxEffectiveTheta = Math.Max(0.0, maxAngleTheta * angleEv.Modifier + angleEv.FlatAngle.Theta);
+        var maxEffectiveTheta = angleEv.Apply(new Angle(maxAngleTheta)).Theta;
         DebugTools.Assert(Math.Abs(spread) <= maxEffectiveTheta * 0.5 + 1e-6);
         // Arcane-Edit-End
         return angle;

@@ -24,24 +24,24 @@ using Content.Shared.Inventory.Events;
 using Content.Shared.Mobs;
 using Content.Shared.Popups;
 using Content.Shared.Speech.Components;
-using Content.Shared.StatusEffect;
+using Content.Shared.Speech.Muting;
+using Content.Shared.StatusEffectNew;
 using Content.Shared.Stunnable;
-using Content.Shared.UserInterface;
 using Content.Shared.Zombies;
-using Robust.Shared.Player;
+using Content.Trauma.Shared.Silicon.Death;
 using Robust.Shared.Prototypes;
 
 namespace Content.Arcane.Server.Harpy;
 
 public sealed partial class HarpySingerSystem : EntitySystem
 {
-    [Dependency] private InstrumentSystem _instrument = default!;
     [Dependency] private SharedPopupSystem _popupSystem = default!;
     [Dependency] private InventorySystem _inventorySystem = default!;
     [Dependency] private ActionBlockerSystem _blocker = default!;
     [Dependency] private IPrototypeManager _prototype = default!;
     [Dependency] private SharedAppearanceSystem _appearance = default!;
     [Dependency] private SharedActionsSystem _actionsSystem = default!;
+    [Dependency] private SharedUserInterfaceSystem _ui = default!;
 
     [SubscribeLocalEvent]
     private void OnStartup(EntityUid uid, HarpySingerComponent component, ComponentStartup args)
@@ -74,6 +74,12 @@ public sealed partial class HarpySingerSystem : EntitySystem
     }
 
     [SubscribeLocalEvent]
+    private void OnPowerDrained(Entity<HarpySingerComponent> ent, ref SiliconChargeDeathEvent args)
+    {
+        CloseMidiUi(ent.Owner);
+    }
+
+    [SubscribeLocalEvent]
     private void OnZombified(ref EntityZombifiedEvent args)
     {
         CloseMidiUi(args.Target);
@@ -93,10 +99,12 @@ public sealed partial class HarpySingerSystem : EntitySystem
     }
 
     [SubscribeLocalEvent]
-    private void OnStatusEffect(EntityUid uid, InstrumentComponent component, StatusEffectAddedEvent args)
+    private void OnMuted(Entity<MutedStatusEffectComponent> ent, ref StatusEffectAppliedEvent args)
     {
-        if (args.Key == "Muted")
-            CloseMidiUi(uid);
+        if (HasComp<HarpySingerComponent>(args.Target) &&
+            _ui.IsUiOpen(args.Target, InstrumentUiKey.Key, args.Target) &&
+            !_blocker.CanSpeak(args.Target))
+            CloseMidiUi(args.Target);
     }
 
     /// <summary>
@@ -117,52 +125,41 @@ public sealed partial class HarpySingerSystem : EntitySystem
             CloseMidiUi(uid);
     }
 
-    /// <summary>
-    /// Closes the MIDI UI if it is open.
-    /// </summary>
-    private void CloseMidiUi(EntityUid uid)
+    private void CloseMidiUi(EntityUid uid) => _ui.CloseUi(uid, InstrumentUiKey.Key, uid);
+
+    private bool CanSing(EntityUid uid)
     {
-        if (!HasComp<ActiveInstrumentComponent>(uid) || !TryComp<ActorComponent>(uid, out var actor))
-            return;
+        if (!_blocker.CanSpeak(uid) || HasComp<ZombieComponent>(uid) ||
+            TryComp<SiliconDownOnDeadComponent>(uid, out var power) && power.Dead)
+            return false;
 
-        var attachedEntity = actor.PlayerSession.AttachedEntity;
-        if (attachedEntity is not { } user)
-            return;
-
-        _instrument.ToggleInstrumentUi(uid, user);
-    }
-
-    /// <summary>
-    /// Prevent the player from opening the MIDI UI under some circumstances.
-    /// </summary>
-    [SubscribeLocalEvent(before: [typeof(ActivatableUISystem)])]
-    private void OnInstrumentOpen(EntityUid uid, HarpySingerComponent component, OpenUiActionEvent args)
-    {
-        var cannotSpeak = !_blocker.CanSpeak(uid);
-        var zombified = HasComp<ZombieComponent>(uid);
-        var muzzled = _inventorySystem.TryGetSlotEntity(uid, "mask", out var maskUid) &&
-                      HasComp<MumbleAccentComponent>(maskUid);
-
-        args.Handled = cannotSpeak || muzzled || zombified;
-        if (args.Handled)
-            _popupSystem.PopupEntity(Loc.GetString("no-sing-while-no-speak"), uid, uid, PopupType.Medium);
+        return !_inventorySystem.TryGetSlotEntity(uid, "mask", out var mask) ||
+               !HasComp<MumbleAccentComponent>(mask);
     }
 
     [SubscribeLocalEvent]
     private void OnBoundUIClosed(EntityUid uid, HarpySingerComponent component, BoundUIClosedEvent args)
     {
-        if (args.UiKey is not InstrumentUiKey)
+        if (args.UiKey is not InstrumentUiKey.Key || args.Actor != uid)
             return;
 
         TryComp(uid, out AppearanceComponent? appearance);
         _appearance.SetData(uid, HarpyVisualLayers.Singing, SingingVisualLayer.False, appearance);
     }
 
-    [SubscribeLocalEvent]
+    [SubscribeLocalEvent(before: [typeof(InstrumentSystem)])]
     private void OnBoundUIOpened(EntityUid uid, HarpySingerComponent component, BoundUIOpenedEvent args)
     {
-        if (args.UiKey is not InstrumentUiKey)
+        if (args.UiKey is not InstrumentUiKey.Key)
             return;
+
+        if (args.Actor != uid || !CanSing(uid))
+        {
+            _ui.CloseUi(uid, args.UiKey, args.Actor);
+            if (args.Actor == uid)
+                _popupSystem.PopupEntity(Loc.GetString("no-sing-while-no-speak"), uid, uid, PopupType.Medium);
+            return;
+        }
 
         TryComp(uid, out AppearanceComponent? appearance);
         _appearance.SetData(uid, HarpyVisualLayers.Singing, SingingVisualLayer.True, appearance);

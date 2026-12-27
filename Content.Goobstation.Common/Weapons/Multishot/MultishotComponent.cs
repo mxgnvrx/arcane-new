@@ -4,36 +4,31 @@
 namespace Content.Goobstation.Common.Weapons.Multishot;
 
 /// <summary>
-/// This component allows guns to be shot with another such gun at the same time by holding them in both hands.
+/// Allows guns to be fired alternately from the holder’s hands. <!-- Arcane-Edit: simultaneous > alternating shots -->
 /// </summary>
 [RegisterComponent]
 [NetworkedComponent, AutoGenerateComponentState]
 public sealed partial class MultishotComponent : Component
 {
     /// <summary>
-    /// Shows that this entity is affected with multishot debuffs.
+    /// Whether this marked gun belongs to an eligible held group, even if mastery suppresses the penalty. <!-- Arcane-Edit: active multishot debuffs > paired eligibility -->
     /// </summary>
     [DataField, AutoNetworkedField]
     public bool MultishotAffected;
 
+    // Arcane-Edit-Start: Use additional spread rather than collision cancellation.
     /// <summary>
-    /// The chance of bullet fired of the gun while dual-wielding getting its BulletImpassable fixture layer removed.
-    /// This effectively means that the bullet won't collide with people, but has no effect on hitscans (like lasers).
+    /// Flat spread added to one-handed guns during paired shooting.
     /// </summary>
     [DataField]
-    public float MissChance = 0.2f;
+    public Angle OneHandedSpreadBonus = Angle.FromDegrees(7.5);
 
     /// <summary>
-    /// Spread multiplier of the gun while dual-wielding.
+    /// Flat spread added to guns designed for two-handed use during paired shooting.
     /// </summary>
     [DataField]
-    public float SpreadMultiplier = 1.5f;
-
-    /// <summary>
-    /// Flat spread increase of the gun while dual-wielding.
-    /// </summary>
-    [DataField]
-    public float SpreadAddition = 5f;
+    public Angle TwoHandedSpreadBonus = Angle.FromDegrees(15);
+    // Arcane-Edit-End
 
     [DataField]
     public string ExamineMessage = "multishot-component-examine";

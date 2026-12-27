@@ -62,6 +62,16 @@
 - type: speciesInfo
   id: IPC
   category: Unusual
+  description: /ServerInfo/_Arcane/SpeciesDescriptions/IPC.xml
+  localizeDescription: true
+  pros:
+  - species-pros-ipc-radio
+  special:
+  - species-special-ipc-battery
+  - species-special-ipc-repair
+  cons:
+  - species-cons-ipc-cloning
+  - species-cons-ipc-low-charge
 
 - type: speciesInfo
   id: Shadowkin

@@ -31,6 +31,7 @@
           stageBegin: 20
           stageCritical: 50
           stageTheEnd: 100
+          useFixedThresholds: true # Arcane
 
 - type: gameMap
   id: TestTeg

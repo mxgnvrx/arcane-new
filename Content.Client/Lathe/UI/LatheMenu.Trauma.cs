@@ -5,6 +5,7 @@ using Robust.Client.Player;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
+using Content.Shared.Lathe; // Arcane
 
 namespace Content.Client.Lathe.UI;
 
@@ -38,7 +39,7 @@ public sealed partial class LatheMenu
         MiningPointsContainer.Visible = _entityManager.TryGetComponent<MiningPointsComponent>(Entity, out var points);
         MiningPointsClaimButton.OnPressed += _ => OnClaimMiningPoints?.Invoke();
 
-        MaterialsList.SetOwner(Entity);
+        MaterialsList.SetOwner(Entity, LatheUiKey.Key); // Arcane-Edit: SetOwner(Entity) > SetOwner(Entity, LatheUiKey.Key)
 
         if (points is null)
             return;

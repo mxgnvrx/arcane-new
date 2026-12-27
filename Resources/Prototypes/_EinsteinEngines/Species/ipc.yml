@@ -7,10 +7,12 @@
   prototype: MobIPC
   dollPrototype: AppearanceIPC
   skinColoration: Hues
-  minAge: 1
-  maxAge: 240
-  oldAge: 50
-  youngAge: 50
+  # Arcane-Edit-Start
+  minAge: 18
+  maxAge: 1000
+  oldAge: 700
+  youngAge: 350
+  # Arcane-Edit-End
   maleFirstNames: IpcFirst
   femaleFirstNames: IpcFirst
   lastNames: IpcLast
@@ -18,6 +20,10 @@
   sexes:
   - Unsexed
   knowledge: IPC
+  # Arcane-Start
+  defaultSoundsBySex: [ UnisexIPC, UnisexIPC, UnisexIPC, UnisexIPC ]
+  voices: [ UnisexIPC ]
+  # Arcane-End
 
 # Head
 

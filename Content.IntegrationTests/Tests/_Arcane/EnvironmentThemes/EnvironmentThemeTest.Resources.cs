@@ -46,8 +46,10 @@ public sealed partial class EnvironmentThemeTest
                     if (rule.SecretDoor is not { } secret)
                         continue;
                     var wall = Rsi(secret.WallRsi);
-                    Assert.That(secret.Mask, Has.Count.EqualTo(19));
-                    for (var i = 0; i < 8; i++)
+                    Assert.That(secret.Mask, Has.Count.EqualTo(secret.AltMask == null ? 19 : 1));
+                    if (secret.AltMask is { } altMask)
+                        Assert.That(altMask, Has.Count.EqualTo(19));
+                    for (var i = 0; i < (secret.AltMask == null ? 8 : 14); i++)
                         Assert.That(wall.TryGetState(secret.Base + i, out _), Is.True, secret.WallRsi.ToString());
                 }
             }

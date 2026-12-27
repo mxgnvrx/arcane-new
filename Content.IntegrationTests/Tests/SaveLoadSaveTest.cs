@@ -20,6 +20,7 @@ namespace Content.IntegrationTests.Tests
     [Category("MapTests")] // Trauma
     public sealed partial class SaveLoadSaveTest : GameTest
     {
+        public override PoolSettings PoolSettings => new() { Connected = true, Fresh = true }; // Arcane
         [Test]
         public async Task CreateSaveLoadSaveGrid()
         {

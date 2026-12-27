@@ -18,7 +18,16 @@ public sealed partial class SpawnOnDespawnSystem : EntitySystem
         if (!TryComp(uid, out TransformComponent? xform))
             return;
 
-        Spawn(comp.Prototype, xform.Coordinates);
+        // Arcane-Edit-Start: Let the source validate its lifetime and confirm the actual spawn.
+        var attempt = new SpawnOnDespawnAttemptEvent();
+        RaiseLocalEvent(uid, ref attempt);
+        if (attempt.Cancelled)
+            return;
+
+        var spawned = Spawn(comp.Prototype, xform.Coordinates);
+        var ev = new SpawnOnDespawnSpawnedEvent(spawned);
+        RaiseLocalEvent(uid, ref ev);
+        // Arcane-Edit-End
     }
 
     public void SetPrototype(Entity<SpawnOnDespawnComponent> entity, EntProtoId prototype)
@@ -26,3 +35,17 @@ public sealed partial class SpawnOnDespawnSystem : EntitySystem
         entity.Comp.Prototype = prototype;
     }
 }
+
+// Arcane-Start
+/// <summary>
+/// Raised on the despawning entity before its configured successor spawns.
+/// </summary>
+[ByRefEvent]
+public record struct SpawnOnDespawnAttemptEvent(bool Cancelled = false);
+
+/// <summary>
+/// Raised on the despawning entity after its configured successor has spawned.
+/// </summary>
+[ByRefEvent]
+public readonly record struct SpawnOnDespawnSpawnedEvent(EntityUid Spawned);
+// Arcane-End

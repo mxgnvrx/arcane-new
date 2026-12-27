@@ -55,6 +55,7 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
 
     private readonly Dictionary<ProtoId<EnvironmentThemePrototype>, Dictionary<ResPath, List<EnvironmentThemeRule>>> _envRulesBySource = [];
     private readonly Dictionary<ProtoId<AirlockThemePrototype>, Dictionary<ResPath, List<AirlockThemeRule>>> _airlockRulesBySource = [];
+    private readonly HashSet<ProtoId<EnvironmentThemePrototype>> _nativeAtlasThemes = [];
     private readonly Dictionary<EntProtoId, List<EntProtoId>> _prototypeLineages = [];
     private readonly HashSet<ResPath> _allTrackedSourceRsis = [];
     private readonly HashSet<EntProtoId> _themedEntityPrototypes = [];
@@ -117,6 +118,7 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
     {
         _envRulesBySource.Clear();
         _airlockRulesBySource.Clear();
+        _nativeAtlasThemes.Clear();
         _allTrackedSourceRsis.Clear();
         _themedEntityPrototypes.Clear();
         _untrackedEntityPrototypes.Clear();
@@ -136,6 +138,8 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
                 _allTrackedSourceRsis.Add(rule.SourceRsi);
             }
             _envRulesBySource.Add(theme.ID, rules);
+            if (theme.Rules.All(rule => rule.SourceRsi == rule.TargetRsi && rule.Smoothing == null && rule.IconState == null))
+                _nativeAtlasThemes.Add(theme.ID);
         }
 
         foreach (var theme in _prototypes.EnumeratePrototypes<AirlockThemePrototype>())
@@ -206,8 +210,11 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
     }
 
     private bool HasTrackedRsi(SpriteComponent sprite)
+        => HasTrackedRsi(sprite, NormalizeRsiPath(sprite.BaseRSI));
+
+    private bool HasTrackedRsi(SpriteComponent sprite, ResPath? basePath)
     {
-        if (NormalizeRsiPath(sprite.BaseRSI) is { } path && _allTrackedSourceRsis.Contains(path))
+        if (basePath is { } path && _allTrackedSourceRsis.Contains(path))
             return true;
 
         foreach (var layer in sprite.AllLayers)
@@ -220,7 +227,14 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
 
     private bool IsNativePair()
     {
-        return _envRulesBySource[EnvironmentTheme].Count == 0 && _airlockRulesBySource[AirlockTheme].Count == 0;
+        return _nativeAtlasThemes.Contains(EnvironmentTheme) && _airlockRulesBySource[AirlockTheme].Count == 0;
+    }
+
+    private bool HasNativeEnvironmentRule(EntityUid uid, ResPath? path)
+    {
+        // Identity-atlas rules may still disguise a specific entity without theming the rest of the map.
+        return path is { } source && _envRulesBySource[EnvironmentTheme].TryGetValue(source, out var rules)
+            && SelectRule(rules, GetVisualPrototype(uid), static rule => rule.Prototypes) != null;
     }
 
     private void OnEntityInitialized(Entity<MetaDataComponent> initialized)
@@ -228,13 +242,16 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
         if (!TryComp<SpriteComponent>(initialized, out var sprite))
             return;
         var entity = new Entity<SpriteComponent>(initialized.Owner, sprite);
-        if (HasComp<ConstructionGhostComponent>(entity) || !HasTrackedRsi(entity.Comp))
+        if (HasComp<ConstructionGhostComponent>(entity))
+            return;
+        var path = NormalizeRsiPath(sprite.BaseRSI);
+        if (!HasTrackedRsi(sprite, path))
             return;
 
         _indexedEntities.Add(entity);
         if (initialized.Comp.EntityPrototype is { } prototype)
             _themedEntityPrototypes.Add(prototype.ID);
-        if (IsNativePair())
+        if (IsNativePair() && !HasNativeEnvironmentRule(entity, path))
             return;
 
         if (Transform(entity).MapID == MapId.Nullspace || _synchronousSpawns++ < SynchronousSpawnsPerFrame)
@@ -273,7 +290,8 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
     private void OnPainted(Entity<SpriteComponent> entity, ref DoorPaintableBaseRsiAppliedEvent args)
     {
         _indexedEntities.Add(args.Entity);
-        if (!TryComp<EnvironmentThemeBaselineComponent>(entity, out var baseline) && IsNativePair())
+        if (!TryComp<EnvironmentThemeBaselineComponent>(entity, out var baseline) && IsNativePair()
+            && !HasNativeEnvironmentRule(args.Entity, NormalizeRsiPath(args.BaseRsi)))
             return;
 
         baseline ??= CaptureBaseline(entity);
@@ -392,7 +410,10 @@ public sealed partial class EnvironmentThemeSystem : EntitySystem
         if (!TryComp<SpriteComponent>(uid, out var sprite) || HasComp<ConstructionGhostComponent>(uid))
             return;
 
-        var baseline = TryComp<EnvironmentThemeBaselineComponent>(uid, out var stored) ? stored : CaptureBaseline((uid, sprite));
+        var baseline = TryComp<EnvironmentThemeBaselineComponent>(uid, out var stored) ? stored : null;
+        if (baseline == null && IsNativePair() && !HasNativeEnvironmentRule(uid, NormalizeRsiPath(sprite.BaseRSI)))
+            return;
+        baseline ??= CaptureBaseline((uid, sprite));
         var prototype = GetVisualPrototype(uid);
         var environment = GetEnvironmentRule(baseline.NativeBaseRsiPath, prototype);
         var airlock = GetAirlockRule(baseline.NativeBaseRsiPath, prototype);

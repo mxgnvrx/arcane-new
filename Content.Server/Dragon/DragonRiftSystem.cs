@@ -58,6 +58,11 @@ public sealed partial class DragonRiftSystem : EntitySystem
         var query = EntityQueryEnumerator<DragonRiftComponent, TransformComponent>();
         while (query.MoveNext(out var uid, out var comp, out var xform))
         {
+            // Arcane-Start: A rift queued for destruction must not finish charging in the same tick.
+            if (EntityManager.IsQueuedForDeletion(uid))
+                continue;
+            // Arcane-End
+
             if (comp.State != DragonRiftState.Finished && comp.Accumulator >= comp.MaxAccumulator)
             {
                 // TODO: When we get autocall you can buff if the rift finishes / 3 rifts are up

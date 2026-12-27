@@ -23,11 +23,14 @@ using Robust.Shared.Physics.Events;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
+using Robust.Shared.Physics.Dynamics; // Arcane
 
 namespace Content.Goobstation.Shared.FloorGoblin;
 
 public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
 {
+    private const int CoverHitLayers = (int) (CollisionGroup.Opaque | CollisionGroup.BulletImpassable); // Arcane
+
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private ITileDefinitionManager _tileManager = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
@@ -44,24 +47,34 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
     {
         base.Initialize();
         SubscribeLocalEvent<CrawlUnderFloorComponent, MapInitEvent>(OnMapInit);
+        SubscribeLocalEvent<CrawlUnderFloorComponent, ComponentShutdown>(OnShutdown); // Arcane
         SubscribeLocalEvent<CrawlUnderFloorComponent, ToggleFloorCrawlingEvent>(OnAbilityToggle);
         SubscribeLocalEvent<CrawlUnderFloorComponent, AttemptClimbEvent>(OnAttemptClimb);
         SubscribeLocalEvent<MapGridComponent, TileChangedEvent>(OnTileChanged);
         SubscribeLocalEvent<CrawlUnderFloorComponent, MoveEvent>(OnMove);
         SubscribeLocalEvent<CrawlUnderFloorComponent, PreventCollideEvent>(OnPreventCollision);
         SubscribeLocalEvent<CrawlUnderFloorComponent, AttackAttemptEvent>(OnAttemptAttack);
-        SubscribeLocalEvent<AttackAttemptEvent>(OnAnyAttackAttempt);
+        SubscribeLocalEvent<CrawlUnderFloorComponent, GettingAttackedAttemptEvent>(OnGettingAttackedAttempt); // Arcane-Edit: attacker event > target event
     }
 
     private void OnMapInit(EntityUid uid, CrawlUnderFloorComponent component, MapInitEvent args)
     {
         if (component.ToggleHideAction == null)
             _actionsSystem.AddAction(uid, ref component.ToggleHideAction, component.ActionProto);
-        component.WasOnSubfloor = IsOnSubfloor(uid);
-
+        // Arcane-Edit-Start
         EnableSneakMode(uid, component);
-        SetStealth(uid, !IsOnSubfloor(uid)); // We use stealth component for allowing medhuds and such to be hidden, terrible solution, couldn't think of anything better.
+        component.WasOnSubfloor = !IsUnderFloor(uid, component);
+        SetStealth(uid, component, !component.WasOnSubfloor);
+        // Arcane-Edit-End
     }
+
+    // Arcane-Start
+    private void OnShutdown(EntityUid uid, CrawlUnderFloorComponent component, ref ComponentShutdown args)
+    {
+        if (!TerminatingOrDeleted(uid))
+            RestoreCoverHitLayers(uid, component);
+    }
+    // Arcane-End
 
     private void OnAbilityToggle(EntityUid uid, CrawlUnderFloorComponent component, ToggleFloorCrawlingEvent args)
     {
@@ -79,11 +92,7 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
 
         RefreshCrawlSubfloorState(uid, component, false);
 
-        var onSubfloorNow = IsOnSubfloor(uid);
-        if (component.Enabled)
-            SetStealth(uid, !onSubfloorNow);
-        else
-            SetStealth(uid, false);
+        SetStealth(uid, component, IsUnderFloor(uid, component)); // Arcane-Edit: Inline subfloor and enabled checks > IsUnderFloor
 
         if (!wasOnSubfloor)
             PryTileIfUnder(uid, component);
@@ -130,11 +139,13 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
             args.Cancel();
     }
 
-    private void OnAnyAttackAttempt(AttackAttemptEvent ev)
+    // Arcane-Edit-Start
+    private void OnGettingAttackedAttempt(EntityUid uid, CrawlUnderFloorComponent component, ref GettingAttackedAttemptEvent args)
     {
-        if (HasComp<CrawlUnderFloorComponent>(ev.Target))
-            ev.Cancel();
+        if (IsUnderFloor(uid, component))
+            args.Cancelled = true;
     }
+    // Arcane-Edit-End
 
     private void OnPreventCollision(EntityUid uid, CrawlUnderFloorComponent component, ref PreventCollideEvent args)
     {
@@ -194,9 +205,7 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
             foreach (var (key, originalMask) in component.ChangedFixtures)
                 if (fixtureComponent.Fixtures.TryGetValue(key, out var fixture))
                     _physics.SetCollisionMask(uid, key, fixture, originalMask, fixtureComponent);
-            foreach (var (key, originalLayer) in component.ChangedFixtureLayers)
-                if (fixtureComponent.Fixtures.TryGetValue(key, out var fixture))
-                    _physics.SetCollisionLayer(uid, key, fixture, originalLayer, fixtureComponent);
+            RestoreCoverHitLayers(uid, component, fixtureComponent); // Arcane-Edit: Restore full collision layers > restore owned cover layers
         }
         component.ChangedFixtures.Clear();
         component.ChangedFixtureLayers.Clear();
@@ -231,6 +240,16 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
         return tileDef.IsSubFloor;
     }
 
+    // Arcane-Start
+    private bool IsUnderFloor(EntityUid uid, CrawlUnderFloorComponent component)
+    {
+        return component.Enabled &&
+            TryGetCurrentTile(uid, out var tileRef, out _) &&
+            !tileRef.Tile.IsEmpty &&
+            !((ContentTileDefinition) _tileManager[tileRef.Tile.TypeId]).IsSubFloor;
+    }
+    // Arcane-End
+
     private bool IsInSpace(EntityUid uid)
     {
         if (!TryGetCurrentTile(uid, out var tileRef, out _))
@@ -252,9 +271,9 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
         var enteredCover = wasOnSubfloor && !isOnSubfloor;
 
         if (enteredCover)
-            SetStealth(uid, true);
+            SetStealth(uid, comp, true); // Arcane-Edit: SetStealth(uid, true) > SetStealth(uid, comp, true)
         else if (movedOutOfCover)
-            SetStealth(uid, false);
+            SetStealth(uid, comp, false); // Arcane-Edit: SetStealth(uid, false) > SetStealth(uid, comp, false)
 
         if (movedOutOfCover)
             PlayDuendeSound(uid, causedByTileChange ? 1f : 0.3f);
@@ -285,10 +304,16 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
         _tile.PryTile(snapPos, gridUid);
     }
 
-    private void UpdateCollisionMask(EntityUid uid, bool stealthMode)
+    private void UpdateCollisionMask(EntityUid uid, CrawlUnderFloorComponent component, bool stealthMode) // Arcane-Edit: bool stealthMode > CrawlUnderFloorComponent component, bool stealthMode
     {
         if (!TryComp<FixturesComponent>(uid, out var fixtures))
+        {
+            // Arcane-Start
+            if (!stealthMode)
+                RestoreCoverHitLayers(uid, component);
+            // Arcane-End
             return;
+        }
 
         if (stealthMode)
         {
@@ -297,26 +322,64 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
             foreach (var (id, fixture) in fixtures.Fixtures)
             {
                 _physics.SetCollisionMask(uid, id, fixture, (int)CollisionGroup.SmallMobMask, fixtures);
-                _physics.SetCollisionLayer(uid, id, fixture, (int)CollisionGroup.SmallMobLayer, fixtures);
+                RemoveCoverHitLayers(uid, component, id, fixture, fixtures); // Arcane-Edit: replace the entire layer > remove only cover-owned hit bits
             }
         }
         else
         {
             // In normal mode, use standard mob collision
+            // Arcane-Edit-Start
             foreach (var (id, fixture) in fixtures.Fixtures)
-            {
                 _physics.SetCollisionMask(uid, id, fixture, (int)CollisionGroup.MobMask, fixtures);
-                _physics.SetCollisionLayer(uid, id, fixture, (int)CollisionGroup.MobLayer, fixtures);
-            }
+
+            RestoreCoverHitLayers(uid, component, fixtures);
+            // Arcane-Edit-End
         }
 
         Dirty(uid, fixtures);
     }
 
-    private void SetStealth(EntityUid uid, bool enabled)
+    // Arcane-Start
+    private void RemoveCoverHitLayers(EntityUid uid, CrawlUnderFloorComponent component, string id, Fixture fixture, FixturesComponent fixtures)
+    {
+        var removed = fixture.CollisionLayer & CoverHitLayers;
+        if (removed == 0)
+            return;
+
+        var index = component.ChangedFixtureLayers.FindIndex(entry => entry.key == id);
+        if (index < 0)
+            component.ChangedFixtureLayers.Add((id, removed));
+        else
+            component.ChangedFixtureLayers[index] = (id, component.ChangedFixtureLayers[index].originalLayer | removed);
+
+        _physics.SetCollisionLayer(uid, id, fixture, fixture.CollisionLayer & ~removed, fixtures);
+        Dirty(uid, component);
+    }
+
+    private void RestoreCoverHitLayers(EntityUid uid, CrawlUnderFloorComponent component, FixturesComponent? fixtures = null)
+    {
+        if (component.ChangedFixtureLayers.Count == 0)
+            return;
+
+        if (Resolve(uid, ref fixtures, false))
+        {
+            foreach (var (key, removed) in component.ChangedFixtureLayers)
+            {
+                if (fixtures.Fixtures.TryGetValue(key, out var fixture))
+                    _physics.SetCollisionLayer(uid, key, fixture, fixture.CollisionLayer | (removed & CoverHitLayers), fixtures);
+            }
+        }
+
+        component.ChangedFixtureLayers.Clear();
+        if (component.LifeStage < ComponentLifeStage.Stopping)
+            Dirty(uid, component);
+    }
+    // Arcane-End
+
+    private void SetStealth(EntityUid uid, CrawlUnderFloorComponent component, bool enabled) // Arcane-Edit: bool enabled > CrawlUnderFloorComponent component, bool enabled
     {
         // Update collision mask based on stealth state
-        UpdateCollisionMask(uid, enabled);
+        UpdateCollisionMask(uid, component, enabled); // Arcane-Edit: UpdateCollisionMask(uid, enabled) > UpdateCollisionMask(uid, component, enabled)
 
         // Evil hud overlay hiding shitcode that hijacks StealthComponent
         if (enabled)
@@ -340,7 +403,7 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
 
     private void RefreshCrawlSubfloorState(EntityUid uid, CrawlUnderFloorComponent comp, bool causedByTileChange)
     {
-        var now = IsOnSubfloor(uid);
+        var now = !IsUnderFloor(uid, comp); // Arcane-Edit: IsOnSubfloor(uid) > exposed state
         var old = comp.WasOnSubfloor;
         comp.WasOnSubfloor = now;
 
@@ -351,7 +414,19 @@ public abstract partial class SharedCrawlUnderFloorSystem : EntitySystem
     {
         if (comp.Enabled && IsInSpace(uid))
         {
-            DisableSneakMode(uid, comp);
+            // Arcane-Edit-Start
+            if (DisableSneakMode(uid, comp))
+                SetStealth(uid, comp, false);
+            else
+            {
+                RestoreCoverHitLayers(uid, comp);
+                if (!comp.WasOnSubfloor)
+                {
+                    comp.WasOnSubfloor = true;
+                    Dirty(uid, comp);
+                }
+            }
+            // Arcane-Edit-End
             return;
         }
 

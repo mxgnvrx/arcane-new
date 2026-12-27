@@ -13,6 +13,7 @@ public sealed partial class CultRuneTeleportSystem : EntitySystem
     [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private SharedUserInterfaceSystem _ui = default!;
     [Dependency] private TeleportSystem _teleport = default!;
+    [Dependency] private CultRuneSystem _rune = default!; // Arcane
 
     [SubscribeLocalEvent]
     private void OnRunePlaced(Entity<CultRuneTeleportComponent> rune, ref RunePlacedEvent args)
@@ -41,29 +42,28 @@ public sealed partial class CultRuneTeleportSystem : EntitySystem
             return;
         }
 
-        var key = WizardTeleportUiKey.Key;
-        if (_ui.IsUiOpen(uid, key))
+        if (_rune.HasActiveRuneSelection(uid)) // Arcane-Edit: _ui.IsUiOpen > _rune.HasActiveRuneSelection
             return;
 
         var user = args.User;
-        if (!TryGetTeleportRunes(out var runes, user))
+        if (!TryGetTeleportRunes(out var runes, uid)) // Arcane-Edit: user > uid
         {
             args.Popup = Loc.GetString("cult-teleport-not-found");
             return;
         }
 
-        _ui.SetUiState(uid, key, new WizardTeleportState(runes));
-        _ui.TryToggleUi(uid, key, user);
-        args.Handled = true;
+        args.Handled = _rune.TryOpenRuneSelection(uid, user, runes); // Arcane-Edit: Direct UI setup and toggle > TryOpenRuneSelection
     }
 
     [SubscribeLocalEvent]
     private void OnTeleportRuneSelected(Entity<CultRuneTeleportComponent> ent, ref WizardTeleportLocationSelectedMessage args)
     {
         var user = args.Actor;
-        var dest = GetEntity(args.Location);
-        if (!HasComp<CultRuneTeleportComponent>(dest))
+        // Arcane-Edit-Start
+        if (!_rune.TryConsumeRuneSelection(ent.Owner, args, out var dest) || dest == ent.Owner ||
+            !TryComp<CultRuneTeleportComponent>(dest, out var destination) || string.IsNullOrEmpty(destination.Name))
             return;
+        // Arcane-Edit-End
 
         var targets = _cult.GetMobsNearRune(ent, ent.Comp.TeleportGatherRange);
         var coords = Transform(dest).Coordinates;

@@ -99,9 +99,17 @@ public sealed partial class BloodCultRuleComponent : Component
     public bool EndRoundOnCultDefeat = true;
 
     /// <summary>
-    /// Keeps a Dynamic defeat from requesting evacuation again after a recall.
+    /// Prevents the same cult defeat from calling evacuation again after a recall.
     /// </summary>
     public bool DefeatEvacuationRequested;
+
+    /// <summary>
+    /// Delay before ending the round after summoning Nar'Sie.
+    /// </summary>
+    [DataField]
+    public TimeSpan NarSieRoundEndDelay = TimeSpan.FromSeconds(132);
+
+    public TimeSpan? NarSieRoundEndAt;
     // Arcane-End
 
     [DataField]

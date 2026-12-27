@@ -1,11 +1,5 @@
+# Keep the existing ID for administrative role bans on Gemini and Monozygotic holograms.
 - type: antag
   id: TempGeminiGhostRoleAntag
-  name: role-type-familiar-name
-  antagonist: true
+  name: role-subtype-gemini
   objective: never-shown
-  requirements:
-  - !type:OverallPlaytimeRequirement
-    time: 5h
-  - !type:RoleTimeRequirement
-    role: JobScientist
-    time: 5h

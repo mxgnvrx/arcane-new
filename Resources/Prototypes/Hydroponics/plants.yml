@@ -1473,6 +1473,12 @@
         min: 1
         max: 20
         potencyDivisor: 5
+      # Arcane-Start
+      Heroin:
+        min: 1
+        max: 2
+        potencyDivisor: 50
+      # Arcane-End
 
 - type: entity
   parent: BasePlant

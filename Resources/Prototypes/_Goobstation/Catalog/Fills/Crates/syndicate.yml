@@ -122,6 +122,7 @@
     - SyndicateFriendshipSet
     - SyndicateCarpSet
     - SyndicateSusSet
+    - SyndicateTunnelClownSet
 #    - SyndicateBuilderSet - Requires Rework pending Miner Removal
     setsToSelect: 3
     spawnedStoragePrototype: CrateSyndicate

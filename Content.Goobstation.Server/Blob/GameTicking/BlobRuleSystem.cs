@@ -1,167 +1,74 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using Content.Goobstation.Common.Blob;
+/* // Arcane-Edit-Start: Capture orchestration moved to Content.Arcane.Server.
 using Content.Goobstation.Shared.Blob.Components;
+*/ // Arcane-Edit-End
 using Content.Goobstation.Shared.GameTicking.Rules;
+/* // Arcane-Edit-Start
 using Content.Server.Audio;
 using Content.Server.Chat.Managers;
 using Content.Server.Chat.Systems;
 using Content.Server.RoundEnd;
 using Content.Server.Shuttles.Systems;
 using Content.Shared.AlertLevel;
+*/ // Arcane-Edit-End
 using Content.Shared.Antag;
+/* // Arcane-Edit-Start
 using Content.Shared.Audio;
 using Content.Shared.Destructible;
 using Content.Shared.GameTicking;
+*/ // Arcane-Edit-End
 using Content.Shared.GameTicking.Components;
 using Content.Shared.GameTicking.Rules;
+/* // Arcane-Edit-Start
 using Content.Shared.Station.Components;
 using Content.Shared.Station.Systems;
 using Content.Trauma.Common.GameTicking;
+*/ // Arcane-Edit-End
 using Robust.Shared.Player;
+
+using Content.Goobstation.Server.Blob.StationEvents; // Arcane
 
 namespace Content.Goobstation.Server.Blob.GameTicking;
 
 public sealed partial class BlobRuleSystem : GameRuleSystem<BlobRuleComponent>
 {
-    [Dependency] private RoundEndSystem _roundEnd = default!;
-    [Dependency] private ChatSystem _chat = default!;
-    [Dependency] private StationSystem _station = default!;
-    [Dependency] private AlertLevelSystem _alertLevel = default!;
-    [Dependency] private GameTicker _ticker = default!;
-    [Dependency] private IChatManager _chatMan = default!;
-    [Dependency] private EmergencyShuttleSystem _emergency = default!;
-    [Dependency] private ServerGlobalSoundSystem _sound = default!;
-    [Dependency] private CommonNewAntagOrEvacSystem _antagEvac = default!;
-
-    private static readonly ProtoId<AlertLevelPrototype> StationAlertCritical = "DeltaBlob";
-    private static readonly ProtoId<AlertLevelPrototype> StationAlertDetected = "Red";
+    // Arcane-Edit-Start: The Arcane capture owner uses this existing active-rule tick.
+    /// <summary>
+    /// Lets the Arcane capture owner use this rule's existing active tick.
+    /// </summary>
+    public event Action<Entity<BlobRuleComponent>>? ActiveCaptureTick;
 
     protected override void ActiveTick(EntityUid uid, BlobRuleComponent component, GameRuleComponent gameRule, float frameTime)
     {
-        component.Accumulator += frameTime;
+        ActiveCaptureTick?.Invoke((uid, component));
+    }
+    // Arcane-Edit-End
 
-        if (component.Accumulator < 10)
-            return;
-
-        component.Accumulator = 0;
-
-        var check = new Dictionary<EntityUid, long>();
-        var blobCoreQuery = EntityQueryEnumerator<BlobCoreComponent, MetaDataComponent, TransformComponent>();
-        while (blobCoreQuery.MoveNext(out var ent, out var comp, out var md, out var xform))
+    // Arcane-Start
+    public void EnsureCaptureRule()
+    {
+        EntityUid? pending = null;
+        foreach (var rule in GameTicker.GetAddedGameRules<BlobRuleComponent>())
         {
-            if (TerminatingOrDeleted(ent, md) ||
-                !CheckBlobInStation(ent, xform, out var stationUid))
-            {
+            var uid = rule.Owner;
+            if (TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid))
                 continue;
-            }
 
-            check.TryAdd(stationUid, 0);
-
-            check[stationUid] += comp.BlobTiles.Count;
-        }
-
-        foreach (var (station, tiles) in check)
-        {
-            CheckChangeStage(station, component, tiles);
-        }
-    }
-
-    private bool CheckBlobInStation(EntityUid blobCore, TransformComponent? xform, out EntityUid stationUid)
-    {
-        if (_station.GetOwningStation(blobCore, xform) is not { } station)
-        {
-            _chatMan.SendAdminAlert(blobCore, Loc.GetString("blob-alert-out-off-station"));
-            QueueDel(blobCore);
-            stationUid = EntityUid.Invalid;
-            return false;
-        }
-
-        stationUid = station;
-        return true;
-    }
-
-    private void CheckChangeStage(
-        Entity<StationBlobConfigComponent?> stationUid,
-        BlobRuleComponent blobRuleComp,
-        long blobTilesCount)
-    {
-        Resolve(stationUid, ref stationUid.Comp, false);
-
-        var stationName = Name(stationUid);
-
-        if (blobTilesCount >= (stationUid.Comp?.StageBegin ?? StationBlobConfigComponent.DefaultStageBegin)
-            && _roundEnd.ExpectedCountdownEnd != null
-            && !_emergency.EmergencyShuttleArrived)
-        {
-            _roundEnd.CancelRoundEndCountdown(forceRecall: true);
-            _chat.DispatchStationAnnouncement(stationUid,
-                Loc.GetString("blob-alert-recall-shuttle"),
-                Loc.GetString("Station"),
-                false,
-                null,
-                Color.Red);
-        }
-        else if (blobTilesCount >= (stationUid.Comp?.StageBegin ?? StationBlobConfigComponent.DefaultStageBegin)
-                 && _roundEnd.ExpectedCountdownEnd != null && _emergency.EmergencyShuttleArrived)
-        {
-            _chat.DispatchStationAnnouncement(stationUid,
-                Loc.GetString("blob-alert-shuttle-arrived"),
-                Loc.GetString("Station"),
-                false,
-                null,
-                Color.OrangeRed);
-        }
-
-        switch (blobRuleComp.Stage)
-        {
-            case BlobStage.Default when blobTilesCount >= (stationUid.Comp?.StageBegin ?? StationBlobConfigComponent.DefaultStageBegin):
-                blobRuleComp.Stage = BlobStage.Begin;
-
-                _chat.DispatchGlobalAnnouncement(
-                    Loc.GetString("blob-alert-detect"),
-                    stationName,
-                    true,
-                    null,
-                    Color.Red);
-
-                if (blobRuleComp.DetectedAudio is { } detectedAudio)
-                    // Station is the source here because that's the only UID we have in this method. Гойда.
-                    _sound.DispatchStationEventMusic(stationUid, detectedAudio, StationEventMusicType.Blob, detectedAudio.Params);
-
-                _alertLevel.SetLevel(stationUid.Owner, StationAlertDetected, force: true);
-                return;
-            case BlobStage.Begin when blobTilesCount >= (stationUid.Comp?.StageCritical ?? StationBlobConfigComponent.DefaultStageCritical):
-                blobRuleComp.Stage = BlobStage.Critical;
-                _chat.DispatchGlobalAnnouncement(
-                    Loc.GetString("blob-alert-critical-cburn"),
-                    stationName,
-                    true,
-                    blobRuleComp.CriticalAudio,
-                    Color.Red);
-
-                if (blobRuleComp.CriticalAudio is { } criticalAudio)
-                {
-                    _sound.StopStationEventMusic(stationUid, StationEventMusicType.Blob);
-                    _sound.DispatchStationEventMusic(stationUid, criticalAudio, StationEventMusicType.Blob, criticalAudio.Params);
-                }
-
-                if (!blobRuleComp.BlobCBurnCalled)
-                    _ticker.StartGameRule(blobRuleComp.BlobCBurnEvent);
-                blobRuleComp.BlobCBurnCalled = true;
-
-                _alertLevel.SetLevel(stationUid.Owner, StationAlertCritical, true, true, true, true);
+            if (HasComp<ActiveGameRuleComponent>(uid))
                 return;
 
-            case BlobStage.Critical when blobTilesCount >= (stationUid.Comp?.StageTheEnd ?? StationBlobConfigComponent.DefaultStageEnd):
-                blobRuleComp.Stage = BlobStage.TheEnd;
-                _roundEnd.EndRound();
-                _sound.StopStationEventMusic(stationUid, StationEventMusicType.Blob);
-                return;
+            if (MetaData(uid).EntityPrototype?.ID == BlobSpawnRule.BlobRule.Id)
+                pending ??= uid;
         }
+
+        if (pending is not { } existing)
+            GameTicker.StartGameRule(BlobSpawnRule.BlobRule);
+        else if (!HasComp<DelayedStartRuleComponent>(existing))
+            GameTicker.StartGameRule((existing, null));
     }
+    // Arcane-End
 
     public void MakeBlob(EntityUid player)
     {
@@ -170,6 +77,7 @@ public sealed partial class BlobRuleSystem : GameRuleSystem<BlobRuleComponent>
         comp.TransformationDelay = 10 * 60; // 10min
     }
 
+    /* // Arcane-Edit-Start: Defeat handling moved to the Arcane capture owner.
     [SubscribeLocalEvent]
     private void OnDestruction(Entity<BlobCoreComponent> ent, ref DestructionEventArgs args)
     {
@@ -181,6 +89,7 @@ public sealed partial class BlobRuleSystem : GameRuleSystem<BlobRuleComponent>
             break;
         }
     }
+    */ // Arcane-Edit-End
 
     [SubscribeLocalEvent]
     private void AfterAntagSelected(EntityUid uid, BlobRuleComponent component, AfterAntagEntitySelectedEvent args)

@@ -64,9 +64,11 @@
       visible: false
     # </Trauma>
     - map: [ "eyes" ]
-    - map: [ "belt" ]
+    # Arcane-Edit-Start: Render belts above outerwear
     - map: [ "id" ]
     - map: [ "outerClothing" ]
+    - map: [ "belt" ]
+    # Arcane-Edit-End
     - map: [ "back" ]
     - map: [ "neck" ]
     - map: [ "suitstorage" ]

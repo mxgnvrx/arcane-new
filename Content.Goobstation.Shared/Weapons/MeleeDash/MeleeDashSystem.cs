@@ -19,6 +19,10 @@ using Robust.Shared.Physics;
 using Robust.Shared.Physics.Events;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Player;
+// Arcane-Start
+using Content.Shared.ActionBlocker;
+using Content.Shared.CombatMode;
+// Arcane-End
 
 namespace Content.Goobstation.Shared.Weapons.MeleeDash;
 
@@ -33,6 +37,10 @@ public sealed partial class MeleeDashSystem : EntitySystem
     [Dependency] private StandingStateSystem _standing = default!;
     [Dependency] private SharedPhysicsSystem _physics = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
+    // Arcane-Start
+    [Dependency] private ActionBlockerSystem _blocker = default!;
+    [Dependency] private SharedCombatModeSystem _combat = default!;
+    // Arcane-End
 
     private const int DashCollisionLayer = (int) CollisionGroup.MidImpassable;
 
@@ -109,20 +117,28 @@ public sealed partial class MeleeDashSystem : EntitySystem
     private void OnDash(MeleeDashEvent msg, EntitySessionEventArgs args)
     {
         if (args.SenderSession.AttachedEntity is not {} user ||
+            TerminatingOrDeleted(user) || // Arcane
             _standing.IsDown(user) ||
             _container.IsEntityInContainer(user))
             return;
 
-        var weapon = GetEntity(msg.Weapon);
-
-        if (TerminatingOrDeleted(weapon) ||
+        // Arcane-Edit-Start: Resolve the selected melee weapon rather than trust the request.
+        if (!_combat.IsInCombatMode(user) ||
+            !_melee.TryGetWeapon(user, out var weapon, out var melee) ||
+            TerminatingOrDeleted(weapon) ||
+            GetNetEntity(weapon) != msg.Weapon ||
+            // Arcane-Edit-End
             !_hands.IsHolding(user, weapon) && user != weapon ||
             !TryComp(weapon, out MeleeDashComponent? dash) ||
-            !TryComp(weapon, out UseDelayComponent? delay) || _useDelay.IsDelayed((weapon, delay)))
+            !TryComp(weapon, out UseDelayComponent? delay) || _useDelay.IsDelayed((weapon, delay)) || // Arcane-Edit: Use-delay gate > also require CanAttack
+            !_blocker.CanAttack(user, weapon: (weapon, melee))) // Arcane
             return;
 
-        var length = MathF.Min(msg.Direction.Length(), dash.MaxDashLength);
-        if (length <= 0f)
+        // Arcane-Edit-Start
+        var requestedLength = msg.Direction.Length();
+        var length = MathF.Min(requestedLength, dash.MaxDashLength);
+        if (!float.IsFinite(requestedLength) || !float.IsFinite(length) || length <= 0f)
+        // Arcane-Edit-End
             return;
         var dir = msg.Direction.Normalized() * length;
 

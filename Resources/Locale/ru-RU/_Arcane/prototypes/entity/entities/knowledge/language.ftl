@@ -30,3 +30,6 @@ ent-LanguageSchechi = Язык
 
 ent-LanguageSiikMaas = Язык
     .desc = Умение говорить на языке и понимать его.
+
+ent-LanguageGruntish = Язык
+    .desc = Умение говорить на языке и понимать его.

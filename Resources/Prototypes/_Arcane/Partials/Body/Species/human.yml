@@ -36,6 +36,13 @@
   id: MobHuman
   components:
   - type: OptionalHumanTail
+  - type: LanguageSpeaker
+    speaks:
+    - TauCetiBasic
+    - SolCommon
+    understands:
+    - TauCetiBasic
+    - SolCommon
 
 - type: entity
   id: OrganHumanTorso

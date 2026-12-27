@@ -42,6 +42,16 @@ selectable-set-syndicate-door-kicker-description =
     syndicate jaws of death, 'bojevic' combat shotgun, shell box,
     syndicate encryption key, and two C-4.
 
+# Arcane-Start
+selectable-set-syndicate-tunnel-clown-name = Tunnel Clown Bundle
+selectable-set-syndicate-tunnel-clown-description =
+    Equip your clown gear, honk and fight in maintenance.
+    Contains: syndicate encryption key, clown mask, jumpsuit, shoes, backpack and PDA,
+    web vest, combat gloves, syndicate night vision goggles, flaming fire axe,
+    two stun prods, freedom, microbomb and sad trombone implanters, two pairs of handcuffs,
+    a holoclown box, combat medipen, syndicate business card and bike horn.
+# Arcane-End
+
 # Thief
 
 selectable-set-thief-chemist-name = Chemist Kit

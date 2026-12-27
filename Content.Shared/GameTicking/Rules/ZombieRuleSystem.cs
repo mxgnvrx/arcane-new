@@ -132,7 +132,10 @@ public abstract partial class ZombieRuleSystem : GameRuleSystem<ZombieRuleCompon
             zombieCount++;
         }
 
-        return zombieCount / (float) (players.Count + zombieCount);
+        // Arcane-Edit-Start: An empty population is not an infected population.
+        var total = players.Count + zombieCount;
+        return total == 0 ? 0f : zombieCount / (float) total;
+        // Arcane-Edit-End
     }
 
     /// <summary>

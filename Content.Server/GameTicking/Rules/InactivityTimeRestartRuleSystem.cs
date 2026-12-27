@@ -1,5 +1,4 @@
 using System.Threading;
-using Content.Server.Chat.Managers;
 using Content.Server.GameTicking.Rules.Components;
 using Content.Shared.GameTicking;
 using Content.Shared.GameTicking.Components;
@@ -8,11 +7,13 @@ using Robust.Server.Player;
 using Robust.Shared.Player;
 using Timer = Robust.Shared.Timing.Timer;
 
+using Content.Server.RoundEnd; // Arcane-Edit: using Content.Server.Chat.Managers > using Content.Server.RoundEnd
+
 namespace Content.Server.GameTicking.Rules;
 
 public sealed partial class InactivityTimeRestartRuleSystem : GameRuleSystem<InactivityRuleComponent>
 {
-    [Dependency] private IChatManager _chatManager = default!;
+    [Dependency] private RoundEndSystem _roundEnd = default!; // Arcane-Edit: IChatManager > RoundEndSystem
     [Dependency] private IPlayerManager _playerManager = default!;
 
     public override void Initialize()
@@ -28,6 +29,16 @@ public sealed partial class InactivityTimeRestartRuleSystem : GameRuleSystem<Ina
         base.Shutdown();
         _playerManager.PlayerStatusChanged -= PlayerStatusChanged;
     }
+
+    // Arcane-Start
+    protected override void Started(Entity<InactivityRuleComponent, GameRuleComponent> rule, ref GameRuleStartedEvent args)
+    {
+        base.Started(rule, ref args);
+
+        if (GameTicker.RunLevel == GameRunLevel.InRound && _playerManager.PlayerCount == 0)
+            RestartTimer(rule, rule.Comp1);
+    }
+    // Arcane-End
 
     protected override void Ended(Entity<InactivityRuleComponent> rule, ref GameRuleEndedEvent args)
     {
@@ -55,17 +66,19 @@ public sealed partial class InactivityTimeRestartRuleSystem : GameRuleSystem<Ina
         component.TimerCancel.Cancel();
     }
 
-    private void TimerFired(EntityUid uid, InactivityRuleComponent? component = null)
+    // Arcane-Edit-Start: Inactivity is revalidated at firing time and restart belongs to this round.
+    private void TimerFired(EntityUid uid, InactivityRuleComponent component)
     {
-        if (!Resolve(uid, ref component))
+        if (GameTicker.RunLevel != GameRunLevel.InRound || _playerManager.PlayerCount != 0 ||
+            TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid) ||
+            !HasComp<ActiveGameRuleComponent>(uid) || !HasComp<GameRuleComponent>(uid) ||
+            !RuleQuery.TryComp(uid, out var current) || current != component)
             return;
 
-        GameTicker.EndRound(Loc.GetString("rule-time-has-run-out"));
-
-        _chatManager.DispatchServerAnnouncement(Loc.GetString("rule-restarting-in-seconds", ("seconds",(int) component.RoundEndDelay.TotalSeconds)));
-
-        Timer.Spawn(component.RoundEndDelay, () => GameTicker.RestartRound());
+        _roundEnd.EndRound(component.RoundEndDelay, Loc.GetString("rule-time-has-run-out"),
+            Loc.GetString("rule-restarting-in-seconds", ("seconds", (int) component.RoundEndDelay.TotalSeconds)));
     }
+    // Arcane-Edit-End
 
     private void RunLevelChanged(GameRunLevelChangedEvent args)
     {
@@ -75,7 +88,12 @@ public sealed partial class InactivityTimeRestartRuleSystem : GameRuleSystem<Ina
             switch (args.New)
             {
                 case GameRunLevel.InRound:
-                    RestartTimer(uid, inactivity);
+                    // Arcane-Edit-Start
+                    if (_playerManager.PlayerCount == 0)
+                        RestartTimer(uid, inactivity);
+                    else
+                        StopTimer(uid, inactivity);
+                    // Arcane-Edit-End
                     break;
                 case GameRunLevel.PreRoundLobby:
                 case GameRunLevel.PostRound:
@@ -87,16 +105,16 @@ public sealed partial class InactivityTimeRestartRuleSystem : GameRuleSystem<Ina
 
     private void PlayerStatusChanged(object? sender, SessionStatusEventArgs e)
     {
+        // Arcane-Start
+        if (GameTicker.RunLevel != GameRunLevel.InRound)
+            return;
+        // Arcane-End
+
         var query = EntityQueryEnumerator<InactivityRuleComponent, GameRuleComponent>();
         while (query.MoveNext(out var uid, out var inactivity, out var gameRule))
         {
             if (!GameTicker.IsGameRuleActive((uid, gameRule)))
-                return;
-
-            if (GameTicker.RunLevel != GameRunLevel.InRound)
-            {
-                return;
-            }
+                continue; // Arcane-Edit: return > continue
 
             if (_playerManager.PlayerCount == 0)
             {

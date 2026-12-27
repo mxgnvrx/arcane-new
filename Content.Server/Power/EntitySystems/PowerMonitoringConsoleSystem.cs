@@ -116,22 +116,17 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
 
     private void OnPowerMonitoringConsoleMessage(EntityUid uid, PowerMonitoringConsoleComponent component, PowerMonitoringConsoleMessage args)
     {
-        var focus = GetEntity(args.FocusDevice);
+        // Arcane-Edit-Start: Focus must be an anchored device on this console's grid.
         var group = args.FocusGroup;
+        if (!Enum.IsDefined(group))
+            return;
 
-        // Update this if the focus device has changed
-        if (component.Focus != focus)
-        {
-            component.Focus = focus;
+        EntityUid? focus = null;
+        if (TryGetEntity(args.FocusDevice, out var requested) && IsValidFocus(Transform(uid).GridUid, requested.Value))
+            focus = requested;
 
-            if (TryComp<PowerMonitoringCableNetworksComponent>(uid, out var cableNetworks))
-            {
-                cableNetworks.FocusChunks.Clear(); // Component will be dirtied when these chunks are rebuilt, unless the focus is null
-
-                if (focus == null)
-                    Dirty(uid, cableNetworks);
-            }
-        }
+        SetFocus(uid, component, focus);
+        // Arcane-Edit-End
 
         // Update this if the focus group has changed
         if (component.FocusGroup != group)
@@ -140,6 +135,30 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
             Dirty(uid, component);
         }
     }
+
+    // Arcane-Start
+    private bool IsValidFocus(EntityUid? gridUid, EntityUid focus)
+    {
+        return gridUid != null && !TerminatingOrDeleted(focus) &&
+               TryComp(focus, out TransformComponent? xform) && xform.Anchored && xform.GridUid == gridUid &&
+               TryComp<PowerMonitoringDeviceComponent>(focus, out var device) &&
+               (!device.IsCollectionMasterOrChild || device.IsCollectionMaster);
+    }
+
+    private void SetFocus(EntityUid uid, PowerMonitoringConsoleComponent component, EntityUid? focus)
+    {
+        if (component.Focus == focus)
+            return;
+
+        component.Focus = focus;
+        if (!TryComp<PowerMonitoringCableNetworksComponent>(uid, out var cableNetworks))
+            return;
+
+        cableNetworks.FocusChunks.Clear();
+        if (focus == null)
+            Dirty(uid, cableNetworks);
+    }
+    // Arcane-End
 
     private void OnBoundUIOpened(EntityUid uid, PowerMonitoringConsoleComponent component, BoundUIOpenedEvent args)
     {
@@ -466,6 +485,11 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
             var entry = new PowerMonitoringConsoleEntry(GetNetEntity(ent), device.Group, powerStats.PowerValue, powerStats.BatteryLevel);
             allEntries.Add(entry);
         }
+
+        // Arcane-Start: A previously selected device may have moved or been removed.
+        if (component.Focus is { } currentFocus && !IsValidFocus(gridUid, currentFocus))
+            SetFocus(uid, component, null);
+        // Arcane-End
 
         // Update the UI focus data (if applicable)
         if (component.Focus != null)

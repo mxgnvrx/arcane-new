@@ -25,9 +25,7 @@ using Robust.Shared.Player;
 using Robust.Shared.Timing;
 using Content.Arcane.Common.CCVar;
 using Content.Goobstation.Common.Weapons.Ranged;
-using Content.Shared.Item;
-using Content.Shared.Weapons.Ranged.Components;
-using Content.Shared.Wieldable.Components;
+using Content.Shared.Weapons.Ranged.Systems;
 using Robust.Shared.Configuration;
 
 namespace Content.Arcane.Shared.Sprinting
@@ -44,6 +42,7 @@ namespace Content.Arcane.Shared.Sprinting
         [Dependency] private IGameTiming _timing = default!;
         [Dependency] private DamageableSystem _damageable = default!;
         [Dependency] private IConfigurationManager _cfg = default!;
+        [Dependency] private SharedGunSystem _gun = default!;
 
         protected bool SprintEnabled;
 
@@ -115,17 +114,9 @@ namespace Content.Arcane.Shared.Sprinting
                 return;
 
             args.Modifier *= ent.Comp.SprintSpreadMultiplier;
-            args.FlatAngle += IsTwoHandedGun(args.Gun)
+            args.FlatAngle += _gun.IsTwoHandedGun(args.Gun)
                 ? ent.Comp.SprintTwoHandedSpreadBonus
                 : ent.Comp.SprintOneHandedSpreadBonus;
-        }
-
-        private bool IsTwoHandedGun(EntityUid gun)
-        {
-            return HasComp<WieldableComponent>(gun)
-                || HasComp<GunWieldBonusComponent>(gun)
-                || HasComp<GunRequiresWieldComponent>(gun)
-                || HasComp<MultiHandedItemComponent>(gun);
         }
 
         private void HandleSprintInput(ICommonSession? session, IFullInputCmdMessage message)

@@ -49,7 +49,7 @@ public sealed partial class MechSoundboardSystem : EntitySystem
             equipment.EquipmentOwner == null)
             return;
 
-        if (msg.Sound >= comp.Sounds.Count)
+        if (msg.Sound < 0 || msg.Sound >= comp.Sounds.Count) // Arcane-Edit: Upper bound only > Both bounds
             return;
 
         if (!_useDelay.TryResetDelay(uid, true))

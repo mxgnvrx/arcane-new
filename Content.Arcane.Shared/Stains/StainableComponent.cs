@@ -30,6 +30,9 @@ public sealed partial class StainableComponent : Component
     [ViewVariables]
     public HashSet<int> RevealedIconVisuals = new();
 
+    [ViewVariables]
+    public Color? LastVisualColor;
+
     [DataField]
     public float CleanseDelay = 15f;
 }

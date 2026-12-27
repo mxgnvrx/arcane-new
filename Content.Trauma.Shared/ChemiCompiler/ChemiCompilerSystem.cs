@@ -10,6 +10,7 @@ using Content.Shared.UserInterface;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Containers;
 using Robust.Shared.Timing;
+using Content.Trauma.Common.ChemiCompiler; // Arcane
 
 namespace Content.Trauma.Shared.ChemiCompiler;
 

@@ -86,13 +86,19 @@ public sealed partial class ServerRevolutionaryRuleSystem : RevolutionaryRuleSys
     protected override void ActiveTick(EntityUid uid, RevolutionaryRuleComponent component, GameRuleComponent gameRule, float frameTime)
     {
         base.ActiveTick(uid, component, gameRule, frameTime);
+        // Arcane-Start
+        if (GameTicker.RunLevel != GameRunLevel.InRound)
+            return;
+        // Arcane-End
         if (component.CommandCheck <= Timing.CurTime)
         {
             component.CommandCheck = Timing.CurTime + component.TimerWait;
 
-            // <Trauma> - replaced immediately ending the round with all this
-            if (CheckCommandLose())
+            // Arcane: Both sides losing is a stalemate, not a revolutionary victory.
+            var revsLost = CheckRevsLose(); // Arcane
+            if (!revsLost && CheckCommandLose()) // Arcane-Edit: CheckCommandLose() > !revsLost && CheckCommandLose()
             {
+                // <Trauma> - replaced immediately ending the round with all this
                 if (!component.HasRevAnnouncementPlayed)
                 {
                     _chat.DispatchGlobalAnnouncement(
@@ -118,20 +124,24 @@ public sealed partial class ServerRevolutionaryRuleSystem : RevolutionaryRuleSys
                     var revenemy = EnsureComp<RevolutionEnemyComponent>(ms);
                     _antag.SendBriefing(ms.Owner, Loc.GetString("rev-eotr-gain"), Color.Red, revenemy.RevStartSound);
                 }
+                // </Trauma>
             }
 
-            if (CheckRevsLose() && !component.HasAnnouncementPlayed)
+            if (revsLost && !component.HasAnnouncementPlayed) // Arcane-Edit: CheckRevsLose() > revsLost
             {
+                /* // Arcane-Edit-Start: Trauma #4315 removed the replacement antagonist on revolutionary defeat.
                 _antagEvac.SpawnNewAntagIfBelowPercent(uid, TimeSpan.FromMinutes(10), false);
+                */ // Arcane-Edit-End
 
+                // <Trauma>
                 _chat.DispatchGlobalAnnouncement(
                     Loc.GetString("revolutionaries-lose-announcement"),
                     Loc.GetString("revolutionaries-sender-cc"),
                     colorOverride: Color.Gold);
 
                 component.HasAnnouncementPlayed = true;
+                // </Trauma>
             }
-            // </Trauma>
         }
     }
 
@@ -252,12 +262,19 @@ public sealed partial class ServerRevolutionaryRuleSystem : RevolutionaryRuleSys
     // goob edit - no shuttle call until internal affairs are figured out
     private void OnTryCallEvac(ref CommunicationConsoleCallShuttleAttemptEvent ev)
     {
-        var revs = EntityQuery<RevolutionaryComponent, MobStateComponent>();
-        var revenemies = EntityQuery<RevolutionEnemyComponent, MobStateComponent>();
-        var minds = EntityQuery<MindContainerComponent>();
+        // Arcane-Start
+        if (!GameTicker.IsGameRuleActive<RevolutionaryRuleComponent>())
+            return;
+        // Arcane-End
 
-        var revsNormalized = revs.Count() / (minds.Count() - revs.Count());
-        var enemiesNormalized = revenemies.Count() / (minds.Count() - revenemies.Count());
+        // Arcane-Edit-Start: Keep the existing ratio to non-members, without integer truncation or division by zero.
+        var revs = EntityQuery<RevolutionaryComponent, MobStateComponent>().Count();
+        var revenemies = EntityQuery<RevolutionEnemyComponent, MobStateComponent>().Count();
+        var minds = EntityQuery<MindContainerComponent>().Count();
+
+        var revsNormalized = (float) revs / Math.Max(1, minds - revs);
+        var enemiesNormalized = (float) revenemies / Math.Max(1, minds - revenemies);
+        // Arcane-Edit-End
 
         // calling evac will result in an error if:
         // - command is gone & there are more than 35% of enemies

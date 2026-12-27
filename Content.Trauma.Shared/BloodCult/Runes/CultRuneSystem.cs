@@ -24,6 +24,11 @@ using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Timing;
 
+// Arcane-Start
+using Content.Trauma.Shared.Wizard.Teleport;
+using Robust.Shared.Player;
+// Arcane-End
+
 namespace Content.Trauma.Shared.BloodCult.Runes;
 
 public sealed partial class CultRuneSystem : EntitySystem
@@ -46,6 +51,11 @@ public sealed partial class CultRuneSystem : EntitySystem
     [Dependency] private UseDelaySystem _useDelay = default!;
     [Dependency] private EntityQuery<MapGridComponent> _gridQuery = default!;
     [Dependency] private EntityQuery<StationDataComponent> _stationQuery = default!;
+
+    // Arcane-Start
+    [Dependency] private INetManager _net = default!;
+    [Dependency] private SharedUserInterfaceSystem _ui = default!;
+    // Arcane-End
 
     [SubscribeLocalEvent]
     private void OnRuneSelected(Entity<RuneDrawerComponent> ent, ref RuneDrawerSelectedMessage args)
@@ -244,14 +254,10 @@ public sealed partial class CultRuneSystem : EntitySystem
     /// </summary>
     public string? InvokeRune(Entity<CultRuneComponent> ent, EntityUid user)
     {
-        if (!_cult.IsCultist(user))
-            return "You stare blankly at the blood scribing";
-
-        var userPos = Transform(user).Coordinates;
-        var runePos = Transform(ent).Coordinates;
-        if (!userPos.TryDistance(EntityManager, runePos, out var distance) ||
-            distance > ent.Comp.RuneActivationRange)
-            return "Come closer...";
+        // Arcane-Edit-Start: Reuse the invocation access checks when choosing a rune destination.
+        if (GetInvocationAccessFailure(ent, user) is { } failure)
+            return failure;
+        // Arcane-Edit-End
 
         if (!_useDelay.TryResetDelay(ent.Owner))
             return "The rune's magic is on cooldown!";
@@ -284,6 +290,128 @@ public sealed partial class CultRuneSystem : EntitySystem
 
         return null;
     }
+
+    // Arcane-Start
+    private string? GetInvocationAccessFailure(Entity<CultRuneComponent> ent, EntityUid user)
+    {
+        if (!_cult.IsCultist(user))
+            return "You stare blankly at the blood scribing";
+
+        var userPos = Transform(user).Coordinates;
+        var runePos = Transform(ent).Coordinates;
+        return !userPos.TryDistance(EntityManager, runePos, out var distance) ||
+            distance > ent.Comp.RuneActivationRange
+            ? "Come closer..."
+            : null;
+    }
+
+    private bool CanSelectRune(Entity<CultRuneComponent> ent, EntityUid user)
+        => !TerminatingOrDeleted(ent) && !EntityManager.IsQueuedForDeletion(ent)
+            && !TerminatingOrDeleted(user) && !EntityManager.IsQueuedForDeletion(user)
+            && GetInvocationAccessFailure(ent, user) == null;
+
+    private bool OwnsRuneSelection(Entity<CultRuneComponent> ent, EntityUid user)
+        => ent.Comp.SelectionOwner is { } owner && owner.Actor == user
+            && TryComp<ActorComponent>(user, out var actor) && actor.PlayerSession.UserId == owner.User
+            && actor.PlayerSession.AttachedEntity == user && CanSelectRune(ent, user);
+
+    internal bool HasActiveRuneSelection(EntityUid rune)
+    {
+        var key = WizardTeleportUiKey.Key;
+        if (_net.IsClient || !TryComp<CultRuneComponent>(rune, out var comp))
+            return _ui.IsUiOpen(rune, key);
+
+        if (comp.SelectionOwner is { } owner && OwnsRuneSelection((rune, comp), owner.Actor)
+            && _ui.IsUiOpen(rune, key, owner.Actor))
+            return true;
+
+        if (comp.SelectionOwner != null || _ui.IsUiOpen(rune, key))
+        {
+            // Recover a stale picker before collecting another list, without polling.
+            ClearRuneSelection((rune, comp));
+            _ui.CloseUi(rune, key);
+        }
+
+        return false;
+    }
+
+    internal bool TryOpenRuneSelection(EntityUid rune, EntityUid user, List<WizardWarp> warps)
+    {
+        var key = WizardTeleportUiKey.Key;
+        if (!TryComp<CultRuneComponent>(rune, out var comp) || !CanSelectRune((rune, comp), user)
+            || _ui.IsUiOpen(rune, key))
+            return false;
+
+        // Only the actor who successfully invoked the rune may use its destination picker.
+        if (_net.IsServer)
+        {
+            if (!TryComp<ActorComponent>(user, out var actor) || actor.PlayerSession.AttachedEntity != user)
+                return false;
+
+            comp.SelectionOwner = (user, actor.PlayerSession.UserId);
+        }
+
+        var owner = comp.SelectionOwner;
+        _ui.SetUiState(rune, key, new WizardTeleportState(warps));
+        if (_ui.TryOpenUi(rune, key, user))
+            return true;
+
+        if (_net.IsClient || comp.SelectionOwner == owner)
+            ClearRuneSelection((rune, comp));
+
+        return false;
+    }
+
+    [SubscribeLocalEvent]
+    private void OnRuneSelectionAttempt(Entity<CultRuneComponent> ent, ref BoundUserInterfaceMessageAttempt args)
+    {
+        if (_net.IsServer && args.UiKey is WizardTeleportUiKey.Key
+            && !OwnsRuneSelection(ent, args.Actor))
+            args.Cancel();
+    }
+
+    [SubscribeLocalEvent]
+    private void OnRuneSelectionClosed(EntityUid uid, CultRuneComponent comp, BoundUIClosedEvent args)
+    {
+        if (_net.IsServer && args.UiKey is WizardTeleportUiKey.Key && comp.SelectionOwner?.Actor == args.Actor)
+            ClearRuneSelection((uid, comp));
+    }
+
+    private void ClearRuneSelection(Entity<CultRuneComponent> ent)
+    {
+        ent.Comp.SelectionOwner = null;
+        _ui.SetUiState(ent.Owner, WizardTeleportUiKey.Key, null);
+    }
+
+    internal bool TryConsumeRuneSelection(EntityUid rune, WizardTeleportLocationSelectedMessage args, out EntityUid target)
+    {
+        target = default;
+        var key = WizardTeleportUiKey.Key;
+        if (_net.IsClient || args.UiKey is not WizardTeleportUiKey.Key ||
+            !TryComp<CultRuneComponent>(rune, out var comp) || !OwnsRuneSelection((rune, comp), args.Actor) ||
+            !_ui.IsUiOpen(rune, key, args.Actor) ||
+            !_ui.TryGetUiState<WizardTeleportState>(rune, key, out var state))
+            return false;
+
+        foreach (var warp in state.Warps)
+        {
+            if (warp.Entity != args.Location)
+                continue;
+
+            var destination = GetEntity(warp.Entity);
+            if (TerminatingOrDeleted(destination) || EntityManager.IsQueuedForDeletion(destination))
+                return false;
+
+            // Consume the paid invocation before teleportation can cause callbacks.
+            ClearRuneSelection((rune, comp));
+            _ui.CloseUi(rune, key, args.Actor);
+            target = destination;
+            return true;
+        }
+
+        return false;
+    }
+    // Arcane-End
 
     private bool CanDrawRune(EntityUid uid, BloodRunePrototype rune)
     {

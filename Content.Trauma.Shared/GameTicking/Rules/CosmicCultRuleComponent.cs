@@ -69,6 +69,18 @@ public sealed partial class CosmicCultRuleComponent : Component
     /// </summary>
     public Entity<MonumentComponent>? MonumentInGame;
 
+    // Arcane-Start
+    /// <summary>
+    /// The active summon animation, whose despawn must produce the god before victory.
+    /// </summary>
+    public EntityUid? FinaleAnimation;
+
+    /// <summary>
+    /// Recheck defeat after a cultist component is removed and the membership is settled.
+    /// </summary>
+    public bool RecheckDefeat;
+    // Arcane-End
+
     /// <summary>
     ///     Current tier of the cult
     /// </summary>

@@ -87,7 +87,13 @@ namespace Content.Client.Examine
         public override void Update(float frameTime)
         {
             if (_examineTooltipOpen is not {Visible: true}) return;
-            if (!_examinedEntity.Valid || _playerManager.LocalEntity is not { } player) return;
+            // Arcane-Edit-Start: Release the tooltip and its portrait when the source or viewer is gone.
+            if (!_examinedEntity.Valid || TerminatingOrDeleted(_examinedEntity) || _playerManager.LocalEntity is not { } player)
+            {
+                CloseTooltip();
+                return;
+            }
+            // Arcane-Edit-End
 
             if (!CanExamine(player, _examinedEntity))
                 CloseTooltip();
@@ -95,6 +101,7 @@ namespace Content.Client.Examine
 
         public override void Shutdown()
         {
+            CloseTooltip(); // Arcane
             CommandBinds.Unregister<ExamineSystem>();
             base.Shutdown();
         }
@@ -214,6 +221,7 @@ namespace Content.Client.Examine
 
             // Actually open the tooltip.
             _examineTooltipOpen = new Popup { MaxWidth = 400 };
+            _examineTooltipOpen.OnPopupHide += ReleaseExaminePortrait; // Arcane
             _userInterfaceManager.ModalRoot.AddChild(_examineTooltipOpen);
             var panel = new PanelContainer() { Name = "ExaminePopupPanel" };
             panel.AddStyleClass(StyleClassEntityTooltip);
@@ -237,14 +245,14 @@ namespace Content.Client.Examine
 
             vBox.AddChild(hBox);
 
-            if (HasComp<SpriteComponent>(target))
+            if (TryComp<SpriteComponent>(target, out var sprite)) // Arcane-Edit: HasComp<SpriteComponent> > TryComp<SpriteComponent>
             {
                 var spriteView = new SpriteView
                 {
                     OverrideDirection = Direction.South,
                     SetSize = new Vector2(32, 32)
                 };
-                spriteView.SetEntity(target);
+                spriteView.SetEntity(CreateExaminePortrait(target, sprite)); // Arcane-Edit: Live sprite > Front-facing portrait snapshot
                 hBox.AddChild(spriteView);
             }
 
@@ -449,6 +457,7 @@ namespace Content.Client.Examine
 
         private void CloseTooltip()
         {
+            ReleaseExaminePortrait(); // Arcane
             if (_examineTooltipOpen != null)
             {
                 foreach (var control in _examineTooltipOpen.Children)

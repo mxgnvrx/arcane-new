@@ -25,7 +25,7 @@ public sealed partial class ScrambleTag : IMarkupTagHandler
             !node.Attributes.TryGetValue("length", out var lengthParam) ||
             !lengthParam.TryGetLong(out var length) ||
             !node.Attributes.TryGetValue("chars", out var charsParam) ||
-            !charsParam.TryGetString(out var chars))
+            !charsParam.TryGetString(out var chars) || rate is <= 0 || length is <= 0 || string.IsNullOrEmpty(chars)) // Arcane-Edit: Check attribute types > Check types and usable values
             return string.Empty;
 
         var seed = (int) (_timing.CurTime.TotalMilliseconds / rate);

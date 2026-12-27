@@ -414,7 +414,7 @@ namespace Content.Server.Preferences.Managers
             if (!ShouldStorePrefs(session.Channel.AuthType))
             {
                 // Don't store data for guests.
-                var prefsData = new PlayerPrefData
+                var prefsData = new PlayerPrefData(cancel) // Arcane-Edit: new PlayerPrefData > new PlayerPrefData(cancel)
                 {
                     PrefsLoaded = true,
                     Prefs = new PlayerPreferences(
@@ -426,7 +426,7 @@ namespace Content.Server.Preferences.Managers
             }
             else
             {
-                var prefsData = new PlayerPrefData();
+                var prefsData = new PlayerPrefData(cancel); // Arcane-Edit: new PlayerPrefData() > new PlayerPrefData(cancel)
                 var loadTask = LoadPrefs();
                 _cachedPlayerPrefs[session.UserId] = prefsData;
 
@@ -569,7 +569,7 @@ namespace Content.Server.Preferences.Managers
             return loginType.HasStaticUserId();
         }
 
-        private sealed class PlayerPrefData
+        private sealed class PlayerPrefData(CancellationToken lifetimeToken) // Arcane-Edit: PlayerPrefData > PlayerPrefData(CancellationToken lifetimeToken)
         {
             public bool PrefsLoaded;
             public PlayerPreferences? Prefs;
@@ -580,6 +580,7 @@ namespace Content.Server.Preferences.Managers
             public Dictionary<int, Guid> CurrentTokens = new();
             public readonly HashSet<Guid> ConsumedSaveTokens = new();
             public readonly SemaphoreSlim SaveLock = new(1, 1);
+            public readonly CancellationToken LifetimeToken = lifetimeToken;
             // Arcane-End
         }
 

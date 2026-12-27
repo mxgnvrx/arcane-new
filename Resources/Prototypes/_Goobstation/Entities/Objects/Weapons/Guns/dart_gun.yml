@@ -43,6 +43,7 @@
   - type: Tag
     tags:
     - GunCanAimShooter
+  - type: Multishot # Arcane
 
 - type: entity
   categories: [ HideSpawnMenu ]

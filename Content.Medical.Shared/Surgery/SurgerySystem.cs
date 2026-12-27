@@ -138,6 +138,11 @@ public sealed partial class SurgerySystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnTargetDoAfter(Entity<SurgeryTargetComponent> ent, ref SurgeryDoAfterEvent args)
     {
+        // Arcane-Start: Already handled completions must not notify failure twice.
+        if (args.Handled)
+            return;
+        // Arcane-End
+
         if (args.Cancelled || args.RequireAttachedPart && args.Target is { } attached && _body.GetBody(attached) != ent.Owner) // Arcane-Edit: a detached or transferred part interrupts the step
         {
             var failEv = new SurgeryStepFailedEvent(args.User, ent, args.Surgery, args.Step);
@@ -146,18 +151,25 @@ public sealed partial class SurgerySystem : EntitySystem
         }
 
         var tool = _hands.GetActiveItemOrSelf(args.User);
-        if (args.Handled
-            || args.Target is not { } target
+        if (args.Target is not { } target // Arcane-Edit: args.Handled || args.Target is not { } target > args.Target is not { } target
             || !IsSurgeryValid(ent, target, args.Surgery, args.Step, args.User, out var surgery, out var part, out var step)
             || !PreviousStepsComplete(ent, part, surgery, args.Step, args.User)) // Arcane-Edit: Tool readiness is checked separately below.
         {
-            Log.Warning($"{ToPrettyString(args.User)} tried to start invalid surgery.");
+            // Arcane-Edit-Start: A stale surgery can become invalid while a step is in progress.
+            Log.Debug($"{ToPrettyString(args.User)} finished an invalid surgery step.");
+            var failEv = new SurgeryStepFailedEvent(args.User, ent, args.Surgery, args.Step);
+            RaiseLocalEvent(args.User, ref failEv);
+            // Arcane-Edit-End
             return;
         }
 
         // Arcane-Start: Switching off or losing a usable tool during a step is an ordinary interruption.
         if (!CanPerformStep(args.User, ent, part, step, tool, false))
+        {
+            var failEv = new SurgeryStepFailedEvent(args.User, ent, args.Surgery, args.Step);
+            RaiseLocalEvent(args.User, ref failEv);
             return;
+        }
         // A botched step does not apply its normal effects
         var outcome = new SurgeryStepOutcomeEvent(args.User, ent, part, args.FailureChance, args.Penalty);
         RaiseLocalEvent(step, ref outcome);

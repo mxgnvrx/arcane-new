@@ -13,7 +13,7 @@ public sealed partial class EnvironmentThemeSecretDoorProfile
     public ResPath WallRsi;
 
     /// <summary>
-    /// Prefix of the eight wall corner states.
+    /// Prefix of the wall corner states.
     /// </summary>
     [DataField(required: true)]
     public string Base = string.Empty;
@@ -29,4 +29,16 @@ public sealed partial class EnvironmentThemeSecretDoorProfile
     /// </summary>
     [DataField(required: true)]
     public HashSet<string> Mask = [];
+
+    /// <summary>
+    /// Alternate neighbor keys for cardinal corner smoothing; null uses ordinary corner smoothing.
+    /// </summary>
+    [DataField]
+    public HashSet<string>? AltMask;
+
+    /// <summary>
+    /// Keep the native closing animation visible until its existing playback finishes.
+    /// </summary>
+    [DataField]
+    public bool WaitForClosingAnimation;
 }

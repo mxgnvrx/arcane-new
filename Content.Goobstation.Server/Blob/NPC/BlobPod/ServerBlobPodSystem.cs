@@ -33,6 +33,12 @@ public sealed partial class ServerBlobPodSystem : BlobPodSystem
     [Dependency] private SharedDoAfterSystem _doAfter = default!;
     [Dependency] private SharedMoverController _mover = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
+    // Arcane-Start
+    /// <summary>
+    /// Inventory slot used by a pod while attached to its host.
+    /// </summary>
+    public const string HeadSlot = "head";
+    // Arcane-End
 
     [SubscribeLocalEvent]
     private void OnBeforeDamageChanged(Entity<BlobPodComponent> ent, ref BeforeDamageChangedEvent args)
@@ -48,7 +54,7 @@ public sealed partial class ServerBlobPodSystem : BlobPodSystem
     [SubscribeLocalEvent]
     private void OnUnequip(Entity<BlobPodComponent> ent, ref EntGotRemovedFromContainerMessage args)
     {
-        if (args.Container.ID != "head")
+        if (args.Container.ID != HeadSlot) // Arcane-Edit: literal > shared head slot
             return;
 
         var target = args.Container.Owner;
@@ -64,14 +70,16 @@ public sealed partial class ServerBlobPodSystem : BlobPodSystem
         RemCompDeferred(target, zombieBlob);
     }
 
-    public bool Zombify(Entity<BlobPodComponent> ent, EntityUid target)
+    public bool Zombify(Entity<BlobPodComponent> ent, EntityUid target, bool broadcastEffects = true) // Arcane-Edit: always broadcast effects > optional broadcast effects
     {
-        _inventory.TryGetSlotEntity(target, "head", out var headItem);
+        _inventory.TryGetSlotEntity(target, HeadSlot, out var headItem); // Arcane-Edit: literal > shared head slot
         if (HasComp<BlobMobComponent>(headItem))
             return false;
 
-        _inventory.TryUnequip(target, "head", true, true);
-        var equipped = _inventory.TryEquip(target, ent, "head", true, true);
+        // Arcane-Edit-Start
+        _inventory.TryUnequip(target, HeadSlot, true, true);
+        var equipped = _inventory.TryEquip(target, ent, HeadSlot, true, true);
+        // Arcane-Edit-End
 
         if (!equipped)
             return false;
@@ -80,28 +88,36 @@ public sealed partial class ServerBlobPodSystem : BlobPodSystem
             target,
             target,
             Content.Shared.Popups.PopupType.LargeCaution);
-        _popup.PopupEntity(
-            Loc.GetString("blob-mob-zombify-third-end", ("pod", ent.Owner), ("target", target)),
-            target,
-            Filter.PvsExcept(target),
-            true,
-            Content.Shared.Popups.PopupType.LargeCaution);
+        // Arcane-Edit-Start: Avoid broadcasting one conversion effect per occupant on victory.
+        if (broadcastEffects)
+        {
+            _popup.PopupEntity(
+                Loc.GetString("blob-mob-zombify-third-end", ("pod", ent.Owner), ("target", target)),
+                target,
+                Filter.PvsExcept(target),
+                true,
+                Content.Shared.Popups.PopupType.LargeCaution);
+        }
+        // Arcane-Edit-End
 
         RemComp<CombatModeComponent>(ent);
         RemComp<HTNComponent>(ent);
         RemComp<UnremoveableComponent>(ent);
 
-        _audio.PlayPvs(ent.Comp.ZombifyFinishSoundPath, ent);
+        if (broadcastEffects) // Arcane
+            _audio.PlayPvs(ent.Comp.ZombifyFinishSoundPath, ent); // Arcane-Edit: unconditional > suppress victory sound fanout
 
         var rejEv = new RejuvenateEvent();
         RaiseLocalEvent(target, rejEv);
 
         ent.Comp.ZombifiedEntityUid = target;
+        Dirty(ent); // Arcane
 
         var zombieBlob = EnsureComp<ZombieBlobComponent>(target);
         EnsureComp<CollectiveMindComponent>(target).Channels.Add(ent.Comp.CollectiveMind);
         zombieBlob.CollectiveMindAdded = ent.Comp.CollectiveMind;
         zombieBlob.BlobPodUid = ent;
+        Dirty(target, zombieBlob); // Arcane
         if (HasComp<ActorComponent>(ent))
         {
             _npc.SleepNPC(target);

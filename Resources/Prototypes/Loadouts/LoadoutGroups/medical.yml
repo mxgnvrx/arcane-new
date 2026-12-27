@@ -31,9 +31,11 @@
   loadouts:
   - EmergencyNitrogenMedical
   - EmergencyOxygenMedical
+  - EmergencyOxygenMedicalMeat # Arcane
   - LoadoutSpeciesVoxNitrogen
   # <Goob>
   - LoadoutSpeciesPlasma
+  - EmergencyPlasmaMedical # Arcane
   - EmergencySilicon
   # </Goob>
   - EmergencyWaterVaporMedical # Arcane

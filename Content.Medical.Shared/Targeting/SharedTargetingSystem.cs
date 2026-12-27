@@ -52,7 +52,13 @@ public abstract partial class SharedTargetingSystem : EntitySystem
 
     public void SetTarget(EntityUid user, TargetBodyPart target)
     {
-        if (!_query.TryComp(user, out var comp) || comp.Target == target)
+        // Arcane-Start: Target selection accepts a single known body part, not a damage mask
+        var bits = (ushort) target;
+        if (bits == 0 || (bits & (bits - 1)) != 0 || (target & TargetBodyPart.All) != target)
+            return;
+        // Arcane-End
+
+        if (TerminatingOrDeleted(user) || !_query.TryComp(user, out var comp) || comp.Target == target) // Arcane-Edit: Component and target checks > also TerminatingOrDeleted(user)
             return;
 
         comp.Target = target;

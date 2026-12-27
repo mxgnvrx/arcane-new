@@ -9,7 +9,7 @@ namespace Content.Trauma.Shared.GameTicking.Rules;
 public sealed partial class XenomorphsRuleComponent : Component
 {
     [DataField]
-    public List<EntityUid> Xenomorphs = new();
+    public HashSet<EntityUid> Xenomorphs = new(); // Arcane-Edit: List > HashSet (entity selection and initialization already register the same xenomorph).
 
     /// <summary>
     /// Total number of each caste this rule has ever had.

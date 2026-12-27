@@ -4,8 +4,6 @@ using Content.Server.Administration.Managers;
 using Content.Server.Antag.Components;
 using Content.Server.Chemistry.Components;
 using Content.Shared._Arcane.Administration;
-using Content.Shared.Actions;
-using Content.Shared.Actions.Components;
 using Content.Shared.Administration.Components;
 using Content.Shared.CombatMode;
 using Content.Shared.CombatMode.Pacification;
@@ -27,7 +25,6 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
     [Dependency] private SharedPunishmentRestrictionSystem _restrictions = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private SharedCombatModeSystem _combat = default!;
-    [Dependency] private SharedActionsSystem _actions = default!;
     [Dependency] private PacificationSystem _pacification = default!;
     [Dependency] private IGameTiming _timing = default!;
 
@@ -121,6 +118,9 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
 
     private void EnsureRestrictions(Entity<PunishmentRestrictionComponent> ent)
     {
+        if (ent.Comp.HardRestricted)
+            _combat.SetCombatToggleBlocked<PunishmentRestrictionComponent>(ent.Owner, true);
+
         if (!EnsureComp<PacifiedComponent>(ent, out var pacified))
         {
             ent.Comp.AppliedPacified = true;
@@ -151,7 +151,6 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
 
         restriction.PreviousCanDisarm = combat.CanDisarm;
         restriction.PreviousCombatMode = combat.IsInCombatMode;
-        restriction.PreviousCombatActionEnabled = !TryComp<ActionComponent>(combat.CombatToggleActionEntity, out var action) || action.Enabled;
     }
 
     private void RestoreCombatState(Entity<PunishmentRestrictionComponent> ent)
@@ -162,8 +161,7 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
         if (TryComp<CombatModeComponent>(ent, out var combat))
         {
             _combat.SetCanDisarm(ent, ent.Comp.PreviousCanDisarm, combat);
-            _combat.SetInCombatMode(ent, ent.Comp.PreviousCombatMode, combat);
-            _actions.SetEnabled(combat.CombatToggleActionEntity, ent.Comp.PreviousCombatActionEnabled);
+            _combat.SetInCombatMode(ent, ent.Comp.PreviousCombatMode && !_combat.IsCombatModeSuppressed(ent.Owner), combat);
         }
 
         ent.Comp.SavedCombatState = false;
@@ -187,6 +185,7 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
 
             if (TryComp<PacifiedComponent>(ent, out var pacified))
                 _pacification.SetCombatRestrictions((ent.Owner, pacified), ent.Comp.PreviousAllCombat, ent.Comp.PreviousDisallowDisarm);
+            _combat.SetCombatToggleBlocked<PunishmentRestrictionComponent>(ent.Owner, false);
             if (restoreCombat)
                 RestoreCombatState(ent);
         }
@@ -202,7 +201,7 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
         try
         {
             var removePacified = ent.Comp.AppliedPacified && !_pacification.TryPreserveIndependentPacification(ent);
-            // Pacified shutdown resets disarm/action flags even when default pacifism never changed them.
+            // Pacified shutdown can reset disarm flags even when default pacifism never changed them.
             if (removePacified && !ent.Comp.SavedCombatState)
                 SaveCombatState(ent, ent.Comp);
 
@@ -222,6 +221,7 @@ public sealed partial class PunishmentRestrictionSystem : EntitySystem
 
     private void OnRestrictionShutdown(Entity<PunishmentRestrictionComponent> ent, ref ComponentShutdown args)
     {
+        _combat.SetCombatToggleBlocked<PunishmentRestrictionComponent>(ent.Owner, false);
         ent.Comp.DClassRestricted = false;
         ent.Comp.PacifismRestricted = false;
         ent.Comp.HardRestricted = false;

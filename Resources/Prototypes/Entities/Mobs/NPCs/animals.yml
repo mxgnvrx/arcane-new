@@ -2229,6 +2229,10 @@
   - type: MovementSpeedModifier
     baseWalkSpeed : 2.5
     baseSprintSpeed : 5
+  # Arcane-Start: Preserve mouse movement when hungry or thirsty, as before the satiation migration.
+  - type: SatiationSpeedModifier
+    satiations: {}
+  # Arcane-End
   - type: NameIdentifier
     group: AdjectivePrefix
   - type: DamageStateVisuals

@@ -3,5 +3,4 @@
   components:
   - type: EnergyReagentDispenser
     reagents:
-      Blood: 15
       Carbon: 10

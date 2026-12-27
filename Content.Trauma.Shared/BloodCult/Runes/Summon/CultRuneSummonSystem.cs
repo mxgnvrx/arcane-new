@@ -15,14 +15,16 @@ public sealed partial class CultRuneSummonSystem : EntitySystem
     [Dependency] private CultRuneSystem _rune = default!;
     [Dependency] private INetManager _net = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
+    /* // Arcane-Edit-Start: Rune selection uses the owner system.
     [Dependency] private SharedUserInterfaceSystem _ui = default!;
+    */ // Arcane-Edit-End
     [Dependency] private TeleportSystem _teleport = default!;
 
     [SubscribeLocalEvent]
     private void OnSummonRuneInvoked(Entity<CultRuneSummonComponent> rune, ref RuneInvokeEvent args)
     {
         var runeUid = rune.Owner;
-        if (_ui.IsUiOpen(runeUid, WizardTeleportUiKey.Key))
+        if (_rune.HasActiveRuneSelection(runeUid)) // Arcane-Edit: _ui.IsUiOpen > _rune.HasActiveRuneSelection
             return;
 
         if (_net.IsClient)
@@ -47,26 +49,21 @@ public sealed partial class CultRuneSummonSystem : EntitySystem
             return;
         }
 
-        _ui.SetUiState(runeUid, WizardTeleportUiKey.Key, new WizardTeleportState(warps));
-        _ui.TryToggleUi(runeUid, WizardTeleportUiKey.Key, user);
-        args.Handled = true;
+        args.Handled = _rune.TryOpenRuneSelection(runeUid, user, warps); // Arcane-Edit: Direct UI setup and toggle > TryOpenRuneSelection
     }
 
     [SubscribeLocalEvent]
     private void OnCultistSelected(Entity<CultRuneSummonComponent> ent, ref WizardTeleportLocationSelectedMessage args)
     {
-        var target = GetEntity(args.Location);
-        if (!Exists(target))
-            return; // client won't predict teleporting cultists outside of PVS range
+        // Arcane-Edit-Start
+        if (!_rune.TryConsumeRuneSelection(ent.Owner, args, out var target) ||
+            !_cult.IsCultist(target) || !HasComp<BloodCultistComponent>(target))
+            return;
 
         var user = args.Actor;
-        if (!_cult.IsCultist(target))
-        {
-            Log.Warning($"Evil client {ToPrettyString(user)} tried to summon non-cultist {ToPrettyString(target)}!");
-            return;
-        }
+        // Arcane-Edit-End
 
-        // client will predict never being cuffed due to PVS but it's very unlikely to worry about
+        // Recheck restraints at selection time. // Arcane-Edit: Client prediction > server selection
         if (TryComp(target, out CuffableComponent? cuffable) && cuffable.CuffedHandCount > 0)
         {
             _popup.PopupEntity(Loc.GetString("blood-cult-summon-cuffed"), ent, user);

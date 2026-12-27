@@ -100,7 +100,7 @@ public sealed partial class PossessionSystem : SharedPossessionSystem
         RaiseLocalEvent(possessed, ref swapEv);
 
         var possessEv = new BeforeMindPossessEvent(doesImmuneBlock, doesMindshieldBlock, doesChaplainBlock);
-        RaiseLocalEvent(possessed, ref swapEv);
+        RaiseLocalEvent(possessed, ref possessEv); // Arcane-Edit: swapEv > possessEv
 
         if (swapEv.Cancelled)
         {

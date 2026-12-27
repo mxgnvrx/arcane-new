@@ -4,7 +4,6 @@ using Content.Shared.Forensics.Components;
 using Content.Arcane.Shared.Stains;
 using Content.Shared.Tag;
 using Robust.Shared.Prototypes;
-using Robust.Shared.Containers;
 
 namespace Content.Arcane.Server.Stains;
 
@@ -14,15 +13,6 @@ public sealed partial class StainableSystem : SharedStainableSystem
 
     [Dependency] private ForensicsSystem _forensics = default!;
     [Dependency] private TagSystem _tag = default!;
-    [Dependency] private SharedContainerSystem _container = default!;
-
-    protected override void DirtyOwnerAppearance(EntityUid item)
-    {
-        if (_container.TryGetContainingContainer(item, out var container) && TryComp<AppearanceComponent>(container.Owner, out var appearance))
-        {
-            Dirty(container.Owner, appearance);
-        }
-    }
 
     protected override void StainForensics(Entity<StainableComponent> ent, Entity<SolutionComponent> solution)
     {

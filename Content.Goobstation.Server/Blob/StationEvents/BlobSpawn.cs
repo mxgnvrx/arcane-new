@@ -11,12 +11,15 @@ using Robust.Server.Player;
 using Robust.Shared.Map;
 using Robust.Shared.Random;
 
+using Content.Goobstation.Server.Blob.GameTicking; // Arcane
+
 namespace Content.Goobstation.Server.Blob.StationEvents;
 
 public sealed partial class BlobSpawnRule : StationEventSystem<BlobSpawnRuleComponent>
 {
     [Dependency] private IRobustRandom _random = default!;
     [Dependency] private IPlayerManager _playerSystem = default!;
+    [Dependency] private BlobRuleSystem _blobRules = default!; // Arcane
 
     public static readonly EntProtoId BlobRule = "BlobRule";
 
@@ -53,7 +56,7 @@ public sealed partial class BlobSpawnRule : StationEventSystem<BlobSpawnRuleComp
         }
 
         // start blob rule incase it isn't, for the sweet greentext
-        GameTicker.StartGameRule(BlobRule);
+        _blobRules.EnsureCaptureRule(); // Arcane-Edit: GameTicker.StartGameRule(BlobRule) > reuse active capture rule
     }
 
     // Because GameRule spawns just a GhostRoleSpawner, we can't just remove components

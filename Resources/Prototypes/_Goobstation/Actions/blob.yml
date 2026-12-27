@@ -83,6 +83,10 @@
   name: Split Core (400)
   description: You can only do this once. Turns selected node into an independent core that will act on its own.
   components:
+  # Arcane-Start
+  - type: Action
+    predicted: false
+  # Arcane-End
   - type: Sprite
     layers:
     - state: blobSplit
@@ -97,6 +101,10 @@
   name: Relocate core (200)
   description: Swaps the location of your core and the selected node.
   components:
+  # Arcane-Start
+  - type: Action
+    predicted: false
+  # Arcane-End
   - type: Sprite
     layers:
     - state: blobSwap
@@ -147,14 +155,19 @@
   parent: BaseBlobAction
   id: ActionDowngradeBlob
   name: Downgrade blob
-  description: Turns the selected tile back into a normal blob to install other types of cages.
+  description: Returns a special tile to a normal blob without refunding resources. # Arcane-Edit: Explain downgrade separately from removal
   components:
+  # Arcane-Start
+  - type: Action
+    predicted: false
+  # Arcane-End
   - type: Sprite
     layers:
     - state: blobDowngrade
   - type: TargetAction
     range: 200
   - type: WorldTargetAction
-    event: !type:BlobTransformTileActionEvent
-      transformFrom: null
-      tileType: Normal
+    # Arcane-Edit-Start: Voluntary downgrade requires authoritative dependency validation.
+    event: !type:BlobDismantleTileActionEvent
+      downgrade: true
+    # Arcane-Edit-End

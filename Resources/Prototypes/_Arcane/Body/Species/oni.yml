@@ -94,8 +94,10 @@
   - type: LanguageSpeaker
     speaks:
     - TauCetiBasic
+    - Gruntish
     understands:
     - TauCetiBasic
+    - Gruntish
   - type: Speech
     speechSounds: Baritone
     speechVerb: Oni

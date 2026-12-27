@@ -13,4 +13,11 @@ public sealed partial class CosmicCultAssociatedRuleComponent : Component
     /// </summary>
     [DataField]
     public EntityUid CultGamerule;
+
+    // Arcane-Start
+    /// <summary>
+    /// Whether this entity is the monument's pending god-summon animation.
+    /// </summary>
+    public bool FinaleAnimation;
+    // Arcane-End
 }

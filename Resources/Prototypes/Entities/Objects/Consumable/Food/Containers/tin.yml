@@ -207,6 +207,7 @@
   - type: Tag
     tags:
     - Meat
+    - FoodTinMRE # Arcane
 
 - type: entity
   parent: FoodTinBaseTrash

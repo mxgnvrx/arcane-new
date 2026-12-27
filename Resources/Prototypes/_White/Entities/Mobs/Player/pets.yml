@@ -8,6 +8,12 @@
   components:
   - type: Sprite
     sprite: _Trauma/Mobs/Xenos/old_facehugger.rsi
+  # Arcane-Start: The original facehugger sprite already has an animated walking state.
+  - type: SpriteMovement
+    movementLayers:
+      movement:
+        state: facehugger
+  # Arcane-End
   - type: FaceHugger
     knockdownTime: 0
     infectionPrototype: null

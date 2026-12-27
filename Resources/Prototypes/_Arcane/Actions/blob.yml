@@ -1,0 +1,16 @@
+- type: entity
+  parent: BaseBlobAction
+  id: ActionRemoveBlob
+  name: Remove blob
+  description: Removes one of your blob tiles. Paid structures may return resources. You cannot remove the core or structures with active dependants.
+  components:
+  - type: Action
+    predicted: false
+  - type: Sprite
+    layers:
+    - state: blobDowngrade
+      color: "#ff8080"
+  - type: TargetAction
+    range: 200
+  - type: WorldTargetAction
+    event: !type:BlobDismantleTileActionEvent

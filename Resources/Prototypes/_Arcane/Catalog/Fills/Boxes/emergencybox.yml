@@ -17,6 +17,8 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
 
@@ -39,6 +41,8 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
   - type: Sprite
@@ -63,6 +67,8 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
   - type: Sprite
@@ -87,6 +93,8 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
   - type: Sprite
@@ -111,6 +119,8 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
 
@@ -133,6 +143,8 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
 
@@ -155,7 +167,180 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
   - type: Label
     localizedLabel: reagent-name-water
   - type: Sprite
     state: box_syndie
+
+- type: entity
+  parent: BoxSurvivalSlotsPlasma
+  id: BoxMimeSlotsPlasma
+  suffix: Mime, Emergency Plasma
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkMilkBottleFull
+      flare:
+      - Flare
+      tank:
+      - EmergencyPlasmaTankFilled
+      mask:
+      - ClothingMaskBreath
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodBreadBaguette
+
+- type: entity
+  parent: BoxSurvivalSlots
+  id: BoxSurvivalSlotsMeat
+  suffix: Standard, MRE
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkWaterBottleFull
+      flare:
+      - Flare
+      tank:
+      - EmergencyOxygenTankFilled
+      mask:
+      - ClothingMaskBreath
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
+
+- type: entity
+  parent: BoxSurvivalSlotsEngineering
+  id: BoxSurvivalSlotsEngineeringMeat
+  suffix: Extended, MRE
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkWaterBottleFull
+      flare:
+      - Flare
+      tank:
+      - ExtendedEmergencyOxygenTankFilled
+      mask:
+      - ClothingMaskBreath
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
+
+- type: entity
+  parent: BoxSurvivalSlotsSecurity
+  id: BoxSurvivalSlotsSecurityMeat
+  suffix: Security, MRE
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkWaterBottleFull
+      flare:
+      - Flare
+      tank:
+      - ExtendedEmergencyOxygenTankFilled
+      mask:
+      - ClothingMaskGasSecurity
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
+
+- type: entity
+  parent: BoxSurvivalSlotsMedical
+  id: BoxSurvivalSlotsMedicalMeat
+  suffix: Medical, MRE
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkWaterBottleFull
+      flare:
+      - Flare
+      tank:
+      - EmergencyOxygenTankFilled
+      mask:
+      - ClothingMaskBreathMedical
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
+
+- type: entity
+  parent: BoxHugSlots
+  id: BoxHugSlotsMeat
+  suffix: Emergency, MRE
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkWaterBottleFull
+      flare:
+      - Flare
+      tank:
+      - EmergencyFunnyOxygenTankFilled
+      mask:
+      - ClothingMaskBreath
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
+
+- type: entity
+  parent: BoxSurvivalSlotsSyndicate
+  id: BoxSurvivalSlotsSyndicateMeat
+  suffix: Syndicate, MRE
+  components:
+  - type: ContainerFill
+    containers:
+      water:
+      - DrinkWaterBottleFull
+      flare:
+      - Flare
+      tank:
+      - ExtendedEmergencyOxygenTankFilled
+      mask:
+      - ClothingMaskGasSyndicate
+      emergencypen:
+      - EmergencyMedipen
+      spacepen:
+      - SpaceMedipen
+      nutriblock:
+      - FoodTinMRE
+
+- type: entity
+  parent: BoxSurvivalDeluxeExtended
+  id: BoxSurvivalDeluxeExtendedMeat
+  suffix: MRE
+  description: A deluxe survival box containing a breath mask, an extended-capacity emergency oxygen tank, emergency and space medipens, a tin of meat, and a bottle of water.
+  components:
+  - type: EntityTableContainerFill
+    containers:
+      storagebase: !type:AllSelector
+        children:
+        - id: ClothingMaskBreath
+        - id: ExtendedEmergencyOxygenTankFilled
+        - id: EmergencyMedipen
+        - id: SpaceMedipen
+        - id: FoodTinMRE
+        - id: DrinkWaterBottleFull

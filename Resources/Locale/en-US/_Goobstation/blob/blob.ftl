@@ -49,6 +49,10 @@ blob-alert-out-off-station = The blob was removed because it was found outside t
 # Announcment
 blob-alert-recall-shuttle = The emergency shuttle can not be sent while there is a level 5 biohazard present on the station.
 blob-alert-detect = Confirmed outbreak of level 5 biohazard aboard the station. All personnel must contain the outbreak.
+# Arcane-Start
+blob-alert-victory-warning = The biohazard has reached critical mass. Station loss is imminent in { $seconds } seconds.
+blob-alert-victory-averted = The threat of immediate station loss has been averted. Continue containing the biohazard.
+# Arcane-End
 blob-alert-critical = Biohazard level critical, nuclear authentication codes have been sent to the station. Central Command orders any remaining personnel to activate the self-destruction mechanism.
 blob-alert-critical-NoNukeCode = Biohazard level critical. Central Command orders any remaining personnel to seek shelter, and await resque.
 blob-alert-shuttle-arrived = Biohazard detected on board. All personnel must evacuate immediately.
@@ -92,7 +96,10 @@ blob-round-end-agent-name = blob infection
 
 # Objectivies
 objective-condition-blob-capture-title = Take over the station
-objective-condition-blob-capture-description = Your only goal is to take over the whole station. You need to have at least {$count} blob tiles.
+# Arcane
+objective-condition-blob-capture-pending = Return to the station grid to take part in the takeover.
+# Arcane-Edit
+objective-condition-blob-capture-description = Together with other blobs, occupy at least { $count } tiles on your station grid.
 objective-condition-success = { $condition } | [color={ $markupColor }]Success![/color]
 objective-condition-fail = { $condition } | [color={ $markupColor }]Failure![/color] ({ $progress }%)
 

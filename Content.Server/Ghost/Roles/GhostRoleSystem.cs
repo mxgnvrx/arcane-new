@@ -527,6 +527,9 @@ public sealed partial class GhostRoleSystem : EntitySystem
         // Arcane-Start
         if (roleEnt.Comp.BanJob is { } banJob)
             jobs.Add(banJob);
+
+        if (roleEnt.Comp.BanAntag is { } banAntag)
+            antags.Add(banAntag);
         // Arcane-End
 
         // If there is a mind already, check its mind roles.

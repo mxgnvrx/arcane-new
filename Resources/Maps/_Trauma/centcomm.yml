@@ -31265,6 +31265,10 @@ entities:
     - type: Transform
       parent: 1
       pos: -3.5,-23.5
+    # Arcane-Start: Keep research functional without spawning anomalies on Central Command.
+    - type: PeriodicAnomalySpawner
+      chance: 0
+    # Arcane-End
 - proto: RevolutionaryManifesto
   entities:
   - uid: 5034

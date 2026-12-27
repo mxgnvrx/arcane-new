@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 - type: entity
-  name: empty blood vial
+  name: unsealed blood vial # Arcane-Edit: empty > unsealed
   parent: [DrinkBaseMaterialGlass, DrinkBaseCup, DrinkVisualsFillOverlay, BaseMagicalContraband]
-  description: An empty vial, needs to be filled with blood.
+  description: A vial for collecting blood. Fill it with blood and seal it to complete the enchanted vial. # Arcane-Edit: Empty vial > unsealed preparation stage
   id: BloodVial
   components:
   - type: ScannableForPoints

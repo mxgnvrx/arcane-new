@@ -32,3 +32,7 @@ language-Miliran-description = Аэльрийский язык — родной 
 language-CorporateVeya-name = Общекорпоративный Ве-Я
 chat-language-CorporateVeya-name = Общекорпоративный Ве-Я
 language-CorporateVeya-description = Общекорпоративный язык Ве-Я.
+
+language-Gruntish-name = Грунтич
+chat-language-Gruntish-name = Грунтич
+language-Gruntish-description = Для обычного слушателя этот язык — непостижимая солянка ворчащих звуков. Для Они этот хаос каким-то образом понятен.

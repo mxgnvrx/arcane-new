@@ -62,6 +62,7 @@
     - ActionSplitBlobCore
     - ActionSwapBlobCore
     - ActionDowngradeBlob
+    - ActionRemoveBlob # Arcane
   - type: BlobNode
   - type: BlobResource
     pointsPerPulsed: 5

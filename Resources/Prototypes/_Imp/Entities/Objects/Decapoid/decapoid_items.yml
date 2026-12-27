@@ -191,5 +191,9 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-water

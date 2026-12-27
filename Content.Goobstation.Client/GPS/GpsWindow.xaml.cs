@@ -8,6 +8,11 @@ using Content.Goobstation.Shared.GPS.Components;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Timing;
 
+// Arcane-Start
+using Content.Shared.CCVar;
+using Robust.Shared.Configuration;
+// Arcane-End
+
 namespace Content.Goobstation.Client.GPS;
 
 [GenerateTypedNameReferences]
@@ -17,6 +22,7 @@ public sealed partial class GpsWindow : BaseWindow
     [Dependency] private IPrototypeManager _prototypeManager = default!;
     [Dependency] private IResourceCache _cache = default!;
     [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private IConfigurationManager _nameConfig = default!; // Arcane
 
     private readonly SharedTransformSystem _transform;
     private readonly SpriteSystem _sprite;
@@ -47,6 +53,11 @@ public sealed partial class GpsWindow : BaseWindow
 
         ClearButton.OnPressed += _ => TrackedEntitySelected?.Invoke(null);
         GpsName.OnTextEntered += GpsNameOnOnTextEntered;
+        // Arcane-Start: Existing overlong labels remain visible and can be shortened.
+        GpsName.IsValid = name => name.Length <= _nameConfig.GetCVar(CCVars.MaxNameLength) ||
+                                  name.Length < GpsName.Text.Length ||
+                                  (_entityManager.TryGetComponent(_owner, out GPSComponent? gps) && name == gps.GpsName);
+        // Arcane-End
         DistressButton.OnPressed += _ => DistressPressed?.Invoke(!_inDistress);
         EnabledButton.OnPressed += _ => EnabledPressed?.Invoke(!_enabled);
         CloseButton.OnPressed += _ => Close();
@@ -54,6 +65,11 @@ public sealed partial class GpsWindow : BaseWindow
 
     private void GpsNameOnOnTextEntered(LineEdit.LineEditEventArgs e)
     {
+        // Arcane-Start
+        if (e.Text.Length > _nameConfig.GetCVar(CCVars.MaxNameLength))
+            return;
+        // Arcane-End
+
         _lastEnteredText = e.Text;
         GpsNameChanged?.Invoke(e.Text);
     }

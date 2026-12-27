@@ -29,11 +29,6 @@ public sealed class ChameleonStainVisualTest : InteractionTest
         });
         await RunUntilSynced();
         var clientSuit = ToClient(netSuit);
-        await Client.WaitPost(() =>
-        {
-            var appearance = CEntMan.GetComponent<AppearanceComponent>(clientSuit);
-            CEntMan.System<SharedAppearanceSystem>().QueueUpdate(clientSuit, appearance);
-        });
         await RunTicks(5);
         await Client.WaitAssertion(() =>
             Assert.That(CEntMan.GetComponent<StainableComponent>(clientSuit).RevealedIconVisuals, Has.Count.EqualTo(1)));
@@ -59,5 +54,16 @@ public sealed class ChameleonStainVisualTest : InteractionTest
         });
         await RunTicks(5);
         await Client.WaitAssertion(AssertLayers);
+
+        await Server.WaitPost(() =>
+        {
+            var solutions = SEntMan.System<SharedSolutionContainerSystem>();
+            Assert.That(solutions.TryGetSolution(suit, "stain", out var solution), Is.True);
+            solutions.RemoveAllSolution(solution!.Value);
+        });
+        await RunUntilSynced();
+        await RunTicks(5);
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.GetComponent<StainableComponent>(clientSuit).RevealedIconVisuals, Is.Empty));
     }
 }

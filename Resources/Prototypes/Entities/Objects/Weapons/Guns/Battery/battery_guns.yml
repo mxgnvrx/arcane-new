@@ -24,6 +24,7 @@
     startingCharge: 1000
   - type: StaticPrice
     price: 500
+  - type: Multishot # Arcane
 
 - type: entity
   abstract: true
@@ -151,6 +152,7 @@
     quickEquip: false
     slots:
     - Belt
+  - type: Multishot # Arcane
 
 - type: entity
   name: svalinn laser pistol

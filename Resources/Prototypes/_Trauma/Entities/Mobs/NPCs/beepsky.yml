@@ -11,7 +11,20 @@
   components:
   - type: Sprite
     sprite: _Trauma/Mobs/Silicon/Bots/beepsky.rsi
-    state: secbot
+    # Arcane-Edit-Start: Select the original TG movement frames through the existing visualizer.
+    layers:
+    - state: secbot
+      map: ["movement"]
+    # Arcane-Edit-End
+  # Arcane-Start
+  - type: SpriteMovement
+    movementLayers:
+      movement:
+        state: secbot1
+    noMovementLayers:
+      movement:
+        state: secbot
+  # Arcane-End
   - type: Fixtures
     fixtures:
       fix1:

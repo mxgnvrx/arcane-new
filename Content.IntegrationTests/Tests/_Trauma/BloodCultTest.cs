@@ -19,12 +19,26 @@ using Robust.Shared.Map;
 using Robust.Shared.Player;
 using System.Linq;
 
+// Arcane-Start
+using Content.Server.Ghost;
+using Content.Shared.GameTicking.Components;
+using Content.Trauma.Shared.BloodCult.Runes.Rending;
+using Content.Trauma.Shared.BloodCult.Spells;
+using Content.Trauma.Shared.Wizard.Teleport;
+using Robust.Shared.Timing;
+// Arcane-End
+
 namespace Content.IntegrationTests.Tests._Trauma;
 
 [Category("GameRuleTests")]
 public sealed class BloodCultTest : InteractionTest
 {
     private static readonly EntProtoId CultRuneOffering = "CultRuneOffering";
+    // Arcane-Start
+    private static readonly EntProtoId CultRuneRending = "CultRuneDimensionalRending";
+    private static readonly EntProtoId NarSieSpawn = "MobNarsieSpawn";
+    private static readonly EntProtoId CultRuneSummoning = "CultRuneSummoning";
+    // Arcane-End
     private static readonly EntProtoId Dagger = "RitualDagger";
     private static readonly EntProtoId GameRule = "BloodCult";
     private static readonly EntProtoId TestStation = "TestStation";
@@ -49,6 +63,11 @@ public sealed class BloodCultTest : InteractionTest
         var specifier = SProtoMan.Index(CultistSpecifier);
 
         var dummies = await Server.AddDummySessions(2);
+        // Arcane-Start
+        BloodCultRuleComponent testedRule = default!;
+        EntityUid originalBody = default;
+        EntityUid replacementBody = default;
+        // Arcane-End
         await Server.WaitPost(() =>
         {
             var (helper, helperMind) = SpawnWithMind(dummies[0], coords);
@@ -85,14 +104,90 @@ public sealed class BloodCultTest : InteractionTest
 
             Assert.That(_antag.GetAntagIdentifiers(antag).Count(), Is.EqualTo(3), "Conversion didn't work");
 
+            // Arcane-Start: A paid summoning invocation offers one destination selection.
+            Transform.SetCoordinates(initiate, coords.Offset(new(2f, 0f)));
+            var summoningRune = SSpawn(CultRuneSummoning, coords);
+            var summoningComp = SComp<CultRuneComponent>(summoningRune);
+            var ui = SEntMan.System<SharedUserInterfaceSystem>();
+            var key = WizardTeleportUiKey.Key;
+            Assert.That(ui.TryOpenUi(summoningRune, key, SPlayer), Is.False);
+            Assert.That(_rune.InvokeRune((summoningRune, summoningComp), SPlayer), Is.Null);
+            Assert.That(ui.IsUiOpen(summoningRune, key, SPlayer), Is.True);
+
+            var selection = new WizardTeleportLocationSelectedMessage(SEntMan.GetNetEntity(initiate))
+            {
+                Actor = SPlayer,
+                UiKey = key,
+            };
+            ui.RaiseUiMessage(summoningRune, key, selection);
+            Assert.That(Transform.GetWorldPosition(initiate), Is.EqualTo(Transform.GetWorldPosition(summoningRune)));
+            Assert.That(ui.IsUiOpen(summoningRune, key, SPlayer), Is.False);
+            Assert.That(ui.TryGetUiState<WizardTeleportState>(summoningRune, key, out _), Is.False);
+            Assert.That(ui.TryOpenUi(summoningRune, key, SPlayer), Is.False);
+            SDel(summoningRune);
+            // Arcane-End
+
+            // Arcane-Start: Losing a member must not defeat a different, unpopulated cult.
+            Assert.That(_ticker.StartGameRule(GameRule, out var other), Is.True);
+            var otherRule = other!.Value.Owner;
+            var otherCult = SComp<BloodCultRuleComponent>(otherRule);
+            SRemComp<BloodCultistComponent>(helper);
+            Assert.That(rule.Cultists, Does.Not.Contain(helper));
+            Assert.That(rule.WinCondition, Is.EqualTo(CultWinCondition.Draw));
+            Assert.That(otherCult.WinCondition, Is.EqualTo(CultWinCondition.Draw));
+
+            // EndGameRule removes GameRuleComponent, but the cult's roster must still be cleaned up.
+            otherCult.Cultists.Add(initiate);
+            otherCult.Cultists.Add(initiate);
+            Assert.That(_ticker.EndGameRule(other.Value.AsNullable()), Is.True);
+            Assert.That(SHasComp<GameRuleComponent>(otherRule), Is.False);
+            SRemComp<BloodCultistComponent>(initiate);
+            Assert.That(otherCult.Cultists, Is.Empty);
+            Assert.That(otherCult.WinCondition, Is.EqualTo(CultWinCondition.Draw));
+            // The final living cultist changes bodies; its roster entry and spell UI must be restored.
+            testedRule = rule;
+            originalBody = SPlayer;
+            replacementBody = SSpawn(Urist, coords);
+            var mainMind = _mind.GetMind(originalBody)!.Value;
+            var spells = SComp<BloodCultSpellsComponent>(mainMind);
+            _mind.TransferTo(mainMind, replacementBody);
+            Assert.That(rule.Cultists, Is.EqualTo(new[] { replacementBody }));
+            Assert.That(SComp<BloodCultMemberComponent>(replacementBody).Rule, Is.EqualTo(antag.Owner));
+            Assert.That(SComp<BloodCultSpellsComponent>(mainMind), Is.Not.SameAs(spells));
+            Assert.That(rule.WinCondition, Is.EqualTo(CultWinCondition.Draw));
+            SDel(otherRule);
+            // Arcane-End
+
             SDel(initiateMind);
             SDel(helperMind);
-            SDel(_mind.GetMind(SPlayer));
             SDel(rune);
             SDel(initiate);
             SDel(helper);
-            SDel(antag);
         });
+
+        // Arcane-Start
+        await RunTicks(1);
+        await Server.WaitPost(() =>
+        {
+            Assert.That(testedRule.WinCondition, Is.EqualTo(CultWinCondition.Draw));
+            var mainMind = _mind.GetMind(replacementBody)!.Value;
+            Assert.That(SHasComp<BloodCultSpellsComponent>(mainMind));
+            _mind.TransferTo(mainMind, originalBody);
+            SDel(replacementBody);
+
+            SRemComp<BloodCultistComponent>(originalBody);
+            Assert.That(testedRule.Cultists, Is.Empty);
+        });
+        await RunTicks(1);
+        await Server.WaitPost(() =>
+        {
+            Assert.That(testedRule.WinCondition, Is.EqualTo(CultWinCondition.Failure));
+            var mainMind = _mind.GetMind(originalBody)!.Value;
+            Assert.That(SHasComp<BloodCultSpellsComponent>(mainMind), Is.False);
+            SDel(mainMind);
+            SDel(testedRule.Owner);
+        });
+        // Arcane-End
 
         /*
         var dagger = SSpawn(Dagger, coords);
@@ -124,7 +219,7 @@ public sealed class BloodCultTest : InteractionTest
 
         var specifier = SProtoMan.Index(CultistSpecifier);
 
-        var dummy = await Server.AddDummySession();
+        var dummies = await Server.AddDummySessions(5); // Arcane-Edit: AddDummySession() > AddDummySessions(5)
 
         await Server.WaitAssertion(() =>
         {
@@ -132,19 +227,140 @@ public sealed class BloodCultTest : InteractionTest
 
             var (antag, rule) = StartRule();
             Assert.That(rule.OfferingTarget, Is.EqualTo(SPlayer), "Blood cult rule didn't pick an offering target");
+            Assert.That(SComp<BloodCultTargetComponent>(SPlayer).Rule, Is.EqualTo(rule.Owner)); // Arcane
             Assert.That(rule.RitualAreas.Count, Is.EqualTo(rule.AreaCount), "Blood cult rule didn't start with enough ritual areas");
 
-            var (mob, mind) = SpawnWithMind(dummy, coords);
+            var (mob, mind) = SpawnWithMind(dummies[0], coords); // Arcane-Edit: dummy > dummies[0]
             // force set it since the test playercount is too low for 3 cultists naturally
-            _antag.ForceMakeAntag(dummy, antag, specifier);
+            _antag.ForceMakeAntag(dummies[0], antag, specifier); // Arcane-Edit: dummy > dummies[0]
 
             Assert.That(_antag.GetAntagIdentifiers(antag).Count, Is.EqualTo(1));
             Assert.That(_cult.GetRule(mob)?.Owner, Is.EqualTo(rule.Owner), "Cultist did not get its cult rule set");
             Assert.That(mind.Comp.Objectives.Count, Is.EqualTo(2), "Wrong number of objectives assigned to mind of {mind.Comp.CharacterName}");
             var obj = FindObjectiveWith<KillTargetCultComponent>(mind.Comp);
             Assert.That(SName(obj), Does.Contain(SName(SPlayer)), "Sacrifice objective does not include the target's name");
+            // Arcane-Start: Verify the actual authoritative spawn and deadline without waiting.
+            var (observerCultist, observerMind) = SpawnWithMind(dummies[1], coords);
+            _antag.ForceMakeAntag(dummies[1], antag, specifier);
+            var ghost = SEntMan.System<GhostSystem>().SpawnGhost(observerMind.AsNullable(), coords.Offset(new(8, 0)), canReturn: true);
+            Assert.That(ghost, Is.Not.Null);
+            Assert.That(dummies[1].AttachedEntity, Is.EqualTo(ghost));
+
+            // Give the second rule its own eligible sacrifice target on the existing station.
+            var (otherTarget, otherTargetMind) = SpawnWithMind(dummies[2], coords);
+            Assert.That(_ticker.StartGameRule(GameRule, out var other), Is.True);
+            var otherAntag = new Entity<AntagSelectionComponent>(other!.Value.Owner, SComp<AntagSelectionComponent>(other.Value));
+            var otherRule = SComp<BloodCultRuleComponent>(other.Value);
+            Assert.That(otherRule.OfferingTarget, Is.EqualTo(otherTarget));
+            var (otherCultist, otherMind) = SpawnWithMind(dummies[3], coords);
+            _antag.ForceMakeAntag(dummies[3], otherAntag, specifier);
+
+            // The marker owns transform notifications and preserves the deadline off station.
+            var targetMarker = SComp<BloodCultTargetComponent>(otherTarget);
+            Assert.That(targetMarker.Rule, Is.EqualTo(otherRule.Owner));
+            var metadata = SEntMan.System<MetaDataSystem>();
+            metadata.RemoveFlag(otherTarget, MetaDataFlags.ExtraTransformEvents);
+            Assert.That(SComp<MetaDataComponent>(otherTarget).Flags.HasFlag(MetaDataFlags.ExtraTransformEvents), Is.True);
+
+            var originalCoords = SComp<TransformComponent>(otherTarget).Coordinates;
+            var offStation = MapSystem.CreateGridEntity(MapData.MapId);
+            Transform.SetCoordinates(offStation, new EntityCoordinates(MapData.MapUid, new Vector2(30f, 0f)));
+            MapSystem.SetTile(offStation, Vector2i.Zero, new Tile(TileMan["Plating"].TileId));
+            var exileTime = Server.ResolveDependency<IGameTiming>().CurTime;
+            Transform.SetCoordinates(otherTarget, new EntityCoordinates(offStation, new Vector2(0.5f, 0.5f)));
+            Assert.That(SComp<TransformComponent>(otherTarget).GridUid, Is.EqualTo(offStation.Owner));
+            Assert.That(targetMarker.NextExiled, Is.EqualTo(exileTime + targetMarker.ExileTime));
+
+            // Model elapsed exile without spending 30 seconds of integration ticks.
+            targetMarker.NextExiled = exileTime + TimeSpan.FromSeconds(5);
+            Transform.SetCoordinates(otherTarget, new EntityCoordinates(MapData.MapUid, new Vector2(40f, 0f)));
+            Assert.That(SComp<TransformComponent>(otherTarget).GridUid, Is.Null);
+            Assert.That(targetMarker.NextExiled, Is.EqualTo(exileTime + TimeSpan.FromSeconds(5)));
+            Transform.SetCoordinates(otherTarget, originalCoords);
+            Assert.That(SComp<TransformComponent>(otherTarget).GridUid, Is.EqualTo(MapData.Grid.Owner));
+            Assert.That(targetMarker.NextExiled, Is.Null);
+            SDel(offStation.Owner);
+
+            // Removing one cult's target must update only that cult, before networking its next state.
+            var (replacementTarget, replacementTargetMind) = SpawnWithMind(dummies[4], coords);
+            SDel(otherTargetMind);
+            SDel(otherTarget);
+            Assert.That(otherRule.OfferingTarget, Is.EqualTo(replacementTarget));
+            Assert.That(SComp<BloodCultTargetComponent>(replacementTarget).Rule, Is.EqualTo(otherRule.Owner));
+            Assert.That(otherRule.TargetSacrificed, Is.False);
+            Assert.That(rule.OfferingTarget, Is.EqualTo(SPlayer));
+
+            SDel(replacementTargetMind);
+            SDel(replacementTarget);
+            Assert.That(otherRule.OfferingTarget, Is.Null);
+            Assert.That(otherRule.TargetSacrificed, Is.True, "Without another eligible victim, the cult cannot be left with an impossible sacrifice.");
+            Assert.That(rule.OfferingTarget, Is.EqualTo(SPlayer));
+            var otherRending = SSpawn(CultRuneRending, coords);
+            _cult.SetCultRule(otherRending, otherAntag);
+            Assert.That(_cult.GetRule(otherCultist)?.Owner, Is.EqualTo(otherRule.Owner));
+
+            var rending = SSpawn(CultRuneRending, coords);
+            _cult.SetCultRule(rending, antag);
+            Assert.That(SEntMan.AllEntities<MetaDataComponent>().Any(e => e.Comp.EntityPrototype?.ID == NarSieSpawn.Id), Is.False);
+            var summon = new BloodCultNarsieSummonedEvent(mob, rending);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref summon);
+            Assert.That(rule.NarSieSummoned, Is.False, "Cannot summon before completing the sacrifice.");
+            Assert.That(SEntMan.AllEntities<MetaDataComponent>().Any(e => e.Comp.EntityPrototype?.ID == NarSieSpawn.Id), Is.False);
+
+            rule.TargetSacrificed = true;
+            var now = Server.ResolveDependency<IGameTiming>().CurTime;
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref summon);
+            Assert.That(rule.NarSieSummoned, Is.True);
+            Assert.That(rule.WinCondition, Is.EqualTo(CultWinCondition.Win));
+            Assert.That(rule.NarSieRoundEndAt, Is.EqualTo(now + rule.NarSieRoundEndDelay));
+            var spawned = SEntMan.AllEntities<MetaDataComponent>().Single(e => e.Comp.EntityPrototype?.ID == NarSieSpawn.Id);
+            Assert.That(mind.Comp.CurrentEntity, Is.Not.Null.And.Not.EqualTo(mob));
+            var harvester = mind.Comp.CurrentEntity!.Value;
+            Assert.That(observerMind.Comp.OwnedEntity, Is.Not.Null.And.Not.EqualTo(observerCultist));
+            var observerHarvester = observerMind.Comp.OwnedEntity!.Value;
+            Assert.That(observerMind.Comp.VisitingEntity, Is.Null);
+            Assert.That(dummies[1].AttachedEntity, Is.EqualTo(observerHarvester));
+            Assert.That(_cult.GetRule(observerHarvester)?.Owner, Is.EqualTo(rule.Owner));
+
+            // Simulate elapsed time; a repeated summon must not shift the deadline or spawn again.
+            var deadline = now + rule.NarSieRoundEndDelay - TimeSpan.FromSeconds(1);
+            rule.NarSieRoundEndAt = deadline;
+            summon = new BloodCultNarsieSummonedEvent(harvester, rending);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref summon);
+            Assert.That(rule.NarSieRoundEndAt, Is.EqualTo(deadline));
+            Assert.That(mind.Comp.CurrentEntity, Is.EqualTo(harvester));
+            Assert.That(SEntMan.AllEntities<MetaDataComponent>().Count(e => e.Comp.EntityPrototype?.ID == NarSieSpawn.Id), Is.EqualTo(1));
+
+            summon = new BloodCultNarsieSummonedEvent(otherCultist, otherRending);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref summon);
+            Assert.That(otherRule.NarSieSummoned, Is.False);
+            Assert.That(otherRule.NarSieRoundEndAt, Is.Null);
+            Assert.That(SEntMan.AllEntities<MetaDataComponent>().Count(e => e.Comp.EntityPrototype?.ID == NarSieSpawn.Id), Is.EqualTo(1));
+            SDel(otherMind);
+            SDel(otherCultist);
+            SDel(otherRending);
+            SDel(otherAntag);
+            SDel(rending);
+            SDel(spawned.Owner);
+            SDel(observerMind);
+            SDel(observerHarvester);
+            // Arcane-End
             SDel(mind);
+            SDel(harvester); // Arcane
+            // Arcane-Start: Releasing a target must not remove another component's transform notification flag.
+            var tracker = SEntMan.AddComponent<StationTrackerComponent>(SPlayer);
+            _station.SetStation((SPlayer, tracker), rule.Station);
+            // Arcane-End
             SDel(antag);
+            // Arcane-Start: A removed rule must release its target for immediate same-tick reselection.
+            Assert.That(SHasComp<BloodCultTargetComponent>(SPlayer), Is.False);
+            Assert.That(SComp<MetaDataComponent>(SPlayer).Flags.HasFlag(MetaDataFlags.ExtraTransformEvents), Is.True);
+            Assert.That(_ticker.StartGameRule(GameRule, out var next), Is.True);
+            var nextRule = SComp<BloodCultRuleComponent>(next!.Value.Owner);
+            Assert.That(nextRule.OfferingTarget, Is.EqualTo(SPlayer));
+            SDel(next.Value.Owner);
+            SRemComp<StationTrackerComponent>(SPlayer);
+            // Arcane-End
         });
         }
         catch (Exception e)
@@ -193,6 +409,11 @@ public sealed class BloodCultTest : InteractionTest
 
             // hit hard ye
             Assert.That(_rune.InvokeRune((rune, runeComp), SPlayer), Is.Not.Null, "The target shouldn't be able to sacrifice himself");
+            // Arcane-Start: A victim who is already observing must still receive the construct role.
+            var observer = SEntMan.System<GhostSystem>().SpawnGhost(mind.AsNullable(), coords.Offset(new(8, 0)), canReturn: true);
+            Assert.That(observer, Is.Not.Null);
+            Assert.That(ServerSession.AttachedEntity, Is.EqualTo(observer));
+            // Arcane-End
             Assert.That(_rune.InvokeRune((rune, runeComp), mobs[0]), Is.Null, "Failed to invoke the offering rune!");
 
             Assert.That(rule.TargetSacrificed, "Gamerule didn't recgonize the target being sacrificedn");
@@ -200,8 +421,21 @@ public sealed class BloodCultTest : InteractionTest
             Assert.That(_antag.GetAntagIdentifiers(antag).Count() - _antag.GetAssignedAntagCount(antag, ConstructSpecifier), Is.EqualTo(3), "Sacrifice should not have converted");
 
             var shard = GetFirst<SoulShardComponent>();
+            // Arcane-Start
+            Assert.That(ServerSession.AttachedEntity, Is.EqualTo(shard.Owner));
+            Assert.That(_cult.GetRule(shard)?.Owner, Is.EqualTo(antag.Owner));
+            // Arcane-End
 
-            SDel(_mind.GetMind(shard));
+            // Arcane-Start: The shell copies cult ownership before transferring the mind.
+            var construct = SSpawn(rule.HarvesterPrototype, coords);
+            _cult.CopyMember(shard.Owner, construct);
+            var shardMind = _mind.GetMind(shard)!.Value;
+            _mind.TransferTo(shardMind, construct);
+            Assert.That(rule.Constructs.Count(member => member == construct), Is.EqualTo(1));
+            Assert.That(_cult.GetRule(construct)?.Owner, Is.EqualTo(antag.Owner));
+            SDel(shardMind);
+            SDel(construct);
+            // Arcane-End
             SDel(shard);
             foreach (var mob in mobs)
             {

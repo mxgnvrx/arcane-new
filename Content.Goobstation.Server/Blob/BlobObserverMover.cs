@@ -9,6 +9,8 @@ using Robust.Shared.CPUJob.JobQueues;
 using Robust.Shared.Map;
 using Robust.Shared.Timing;
 
+using Content.Arcane.Common.Blob; // Arcane
+
 namespace Content.Goobstation.Server.Blob;
 
 public sealed class BlobObserverMover : Job<object>
@@ -26,6 +28,7 @@ public sealed class BlobObserverMover : Job<object>
         _transform = transform;
         _entityManager = entityManager;
     }
+    public EntityCoordinates OldPosition; // Arcane
     public EntityCoordinates NewPosition;
     public Entity<BlobObserverComponent> Observer;
 
@@ -39,10 +42,27 @@ public sealed class BlobObserverMover : Job<object>
     {
         try
         {
+            // Arcane-Start
+            if (!_entityManager.TryGetComponent<BlobObserverComponent>(Observer.Owner, out var currentObserver) ||
+                !ReferenceEquals(currentObserver, Observer.Comp) || _entityManager.IsQueuedForDeletion(Observer.Owner))
+                return default;
+            // Arcane-End
+
             if (Observer.Comp.Core == null)
             {
                 return default;
             }
+
+            // Arcane-Start
+            var captureMove = new BlobCapturedMoveQueryEvent(Observer.Owner, Observer.Comp.Core.Value, OldPosition);
+            _entityManager.EventBus.RaiseEvent(EventSource.Local, ref captureMove);
+            if (captureMove.Handled)
+            {
+                if (captureMove.Correction is { } correction)
+                    _transform.SetCoordinates(Observer, correction);
+                return default;
+            }
+            // Arcane-End
 
             var newPos = _transform.ToMapCoordinates(NewPosition);
 

@@ -6,7 +6,7 @@ namespace Content.Trauma.Shared.GameTicking.Rules;
 public sealed partial class NewAntagOrEvacComponent : Component
 {
     /// <summary>
-    /// How many alive players there were when this game-rule started.
+    /// Number of living humanoid players at round start, or when a rule is activated mid-round. <!-- Arcane-Edit -->
     /// </summary>
     [DataField]
     public int PlayersOnStart;

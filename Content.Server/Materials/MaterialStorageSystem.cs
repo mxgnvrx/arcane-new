@@ -9,15 +9,22 @@ using Content.Shared.Popups;
 using Content.Shared.Stacks;
 using Content.Server.Power.Components;
 using Content.Server.Stack;
+/* // Arcane-Edit-Start: Material ejection now uses validated BUI messages.
 using Content.Shared.ActionBlocker;
+*/ // Arcane-Edit-End
 using Content.Shared.Construction;
 using Content.Shared.Database;
 using JetBrains.Annotations;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
-using Content.Shared.Ghost.Components; // Arcane
-using Content.Arcane.Common.ItemAnimations; // Arcane
+// Arcane-Start
+using Content.Arcane.Common.ItemAnimations;
+using Content.Shared.Construction.Components;
+using Content.Shared.Lathe;
+using Content.Shared.Materials.OreSilo;
+using Content.Trauma.Common.ChemiCompiler;
+// Arcane-End
 
 namespace Content.Server.Materials;
 
@@ -27,7 +34,9 @@ namespace Content.Server.Materials;
 public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
 {
     [Dependency] private IAdminLogManager _adminLogger = default!;
+    /* // Arcane-Edit-Start: Interaction validation is handled by the BUI.
     [Dependency] private ActionBlockerSystem _actionBlocker = default!;
+    */ // Arcane-Edit-End
     [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private StackSystem _stackSystem = default!;
@@ -37,7 +46,7 @@ public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
         base.Initialize();
         SubscribeLocalEvent<MaterialStorageComponent, MachineDeconstructedEvent>(OnDeconstructed);
 
-        SubscribeAllEvent<EjectMaterialMessage>(OnEjectMessage);
+        SubscribeLocalEvent<MaterialStorageComponent, EjectMaterialMessage>(OnEjectMessage); // Arcane-Edit: Unbound network event > Validated BUI event
     }
 
     private void OnDeconstructed(EntityUid uid, MaterialStorageComponent component, MachineDeconstructedEvent args)
@@ -51,26 +60,18 @@ public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
         }
     }
 
-    private void OnEjectMessage(EjectMaterialMessage msg, EntitySessionEventArgs args)
+    private void OnEjectMessage(EntityUid uid, MaterialStorageComponent component, EjectMaterialMessage msg) // Arcane-Edit: Session message > Directed BUI message
     {
-        if (args.SenderSession.AttachedEntity is not { } player)
+        // Arcane-Edit-Start: The BUI authenticates the actor, subscription and interaction range.
+        if (msg.SheetsToExtract <= 0 || TerminatingOrDeleted(uid) || TerminatingOrDeleted(msg.Actor))
             return;
 
-        // Arcane-Start - ghosts can view lathes since Orion #379, but not eject from them
-        if (TryComp<GhostComponent>(player, out var ghost) && !ghost.CanGhostInteract)
+        if (!msg.UiKey.Equals(LatheUiKey.Key) &&
+            !msg.UiKey.Equals(FlatpackCreatorUIKey.Key) &&
+            !msg.UiKey.Equals(OreSiloUiKey.Key) &&
+            !msg.UiKey.Equals(ChemiCompilerUiKey.Key))
             return;
-        // Arcane-End
-
-        var uid = GetEntity(msg.Entity);
-
-        if (!TryComp<MaterialStorageComponent>(uid, out var component))
-            return;
-
-        if (!Exists(uid))
-            return;
-
-        if (!_actionBlocker.CanInteract(player, uid))
-            return;
+        // Arcane-Edit-End
 
         if (!component.CanEjectStoredMaterials || !ProtoMan.TryIndex<MaterialPrototype>(msg.Material, out var material))
             return;

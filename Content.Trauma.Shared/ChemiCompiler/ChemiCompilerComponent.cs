@@ -286,11 +286,13 @@ public sealed partial class ChemiCompilerComponent : Component
         };
 }
 
+/* // Arcane-Edit-Start: Moved the interface key to Content.Trauma.Common.ChemiCompiler.
 [Serializable, NetSerializable]
 public enum ChemiCompilerUiKey : byte
 {
     Key
 }
+*/ // Arcane-Edit-End
 
 /// <summary>
 /// State for the ChemiCompiler BUI.

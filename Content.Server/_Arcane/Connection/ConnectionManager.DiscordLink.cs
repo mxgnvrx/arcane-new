@@ -64,10 +64,7 @@ public sealed partial class ConnectionManager
         var codeText = (await GetOrCreateDiscordLinkCodeAsync(e)).ToString();
         properties[DiscordLinkCodeKey] = codeText;
 
-        var reason = _loc.GetString(
-            "rmc-ui-discord-link-required-with-code",
-            ("code", codeText),
-            ("command", $"/link code:{codeText}"));
+        var reason = _loc.GetString("rmc-ui-discord-link-required-with-code", ("code", codeText));
 
         if (!string.IsNullOrWhiteSpace(inviteLink))
             reason += "\n" + _loc.GetString("rmc-ui-discord-invite-link", ("invite", inviteLink));

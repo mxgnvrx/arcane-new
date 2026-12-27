@@ -6,11 +6,13 @@ namespace Content.Goobstation.Shared.Blob.Components;
 [AutoGenerateComponentState]
 public sealed partial class BlobFactoryComponent : Component
 {
+    public static readonly EntProtoId<BlobMobComponent> DefaultPod = "MobBlobPod"; // Arcane
+
     [DataField]
     public float SpawnLimit = 3;
 
     [DataField]
-    public EntProtoId<BlobMobComponent> Pod = "MobBlobPod";
+    public EntProtoId<BlobMobComponent> Pod = DefaultPod; // Arcane-Edit: literal prototype > shared default
 
     [DataField]
     public EntProtoId<BlobbernautComponent> BlobbernautId = "MobBlobBlobbernaut";

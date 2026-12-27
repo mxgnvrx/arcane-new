@@ -7,6 +7,7 @@ using Robust.Shared.Timing;
 using System.Linq;
 using System.Numerics;
 using DrawDepth = Content.Shared.DrawDepth.DrawDepth;
+using Content.Client.Sprites; // Arcane
 
 namespace Content.Client.Holopad;
 
@@ -79,7 +80,7 @@ public sealed partial class HolopadSystem : SharedHolopadSystem
             {
                 _sprite.CopySprite((target.Value, targetSprite), (hologram, hologramSprite));
                 // Arcane-Start
-                var copied = new HologramAppearanceCopiedEvent((hologram, hologramSprite));
+                var copied = new FrontFacingSpriteCopiedEvent((hologram, hologramSprite));
                 RaiseLocalEvent(target.Value, ref copied);
                 // Arcane-End
             }

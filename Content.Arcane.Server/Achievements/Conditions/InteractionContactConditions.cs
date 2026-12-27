@@ -24,15 +24,11 @@ public sealed partial class HugConditionSystem : AchievementConditionSystem<HugC
     {
         base.Initialize();
         SubscribeLocalEvent<HumanoidProfileComponent, InteractionSuccessEvent>(OnHugged);
-        SubscribeLocalEvent<HumanoidProfileComponent, GhostHugSuccessEvent>(OnGhostHugged);
     }
 
-    private void OnHugged(Entity<HumanoidProfileComponent> ent, ref InteractionSuccessEvent args) => ProgressHug(ent, args.User);
-
-    private void OnGhostHugged(Entity<HumanoidProfileComponent> ent, ref GhostHugSuccessEvent args) => ProgressHug(ent, args.User);
-
-    private void ProgressHug(Entity<HumanoidProfileComponent> ent, EntityUid user)
+    private void OnHugged(Entity<HumanoidProfileComponent> ent, ref InteractionSuccessEvent args)
     {
+        var user = args.User;
         if (user == ent.Owner)
             return;
         foreach (var (proto, condition) in Entries)

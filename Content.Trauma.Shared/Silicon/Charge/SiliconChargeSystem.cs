@@ -15,6 +15,10 @@ using Content.Trauma.Shared.Silicon.Components;
 using Robust.Shared.Configuration;
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
+// Arcane-Start
+using Content.Shared.Power;
+using Content.Shared.Power.Components;
+// Arcane-End
 
 namespace Content.Trauma.Shared.Silicon.Charge;
 
@@ -38,6 +42,10 @@ public sealed partial class SiliconChargeSystem : EntitySystem
         base.Initialize();
 
         Subs.CVar(_cfg, GoobCVars.SiliconNpcUpdateTime, x => _npcUpdateDelay = TimeSpan.FromSeconds(x), true);
+        // Arcane-Start
+        SubscribeLocalEvent<SiliconComponent, PowerCellChangedEvent>(OnPowerCellChanged);
+        SubscribeLocalEvent<SiliconComponent, BatteryStateChangedEvent>(OnBatteryStateChanged);
+        // Arcane-End
     }
 
     // TODO: kill this slop, just have ipcs set power cell draw while alive with a mind
@@ -65,12 +73,7 @@ public sealed partial class SiliconChargeSystem : EntitySystem
             // If you can't find a battery, set the indicator and skip it.
             if (!_powerCell.TryGetBatteryFromEntityOrSlot(ent.Owner, out var battery))
             {
-                UpdateChargeState(ent, 0, true); // Arcane-Edit: 0 > 0, true (Missing battery is depleted)
-                if (_alerts.IsShowingAlert(ent.Owner, ent.Comp.BatteryAlert))
-                {
-                    _alerts.ClearAlert(ent.Owner, ent.Comp.BatteryAlert);
-                    _alerts.ShowAlert(ent.Owner, ent.Comp.NoBatteryAlert);
-                }
+                SetMissingBatteryState(ent); // Arcane-Edit: Inline missing-cell state > SetMissingBatteryState
                 continue;
             }
 
@@ -95,12 +98,52 @@ public sealed partial class SiliconChargeSystem : EntitySystem
             _battery.UseCharge(batt, frameTime * drainRate); // Arcane-Edit: TryUseCharge > UseCharge (Drain the last fractional charge)
 
             // Figure out the current state of the Silicon.
-            var chargePercent = (short) _battery.GetRemainingUses(batt, batteryComp.MaxCharge * 0.1f);
-            var depleted = _battery.GetChargeLevel(batt) <= 0f; // Arcane
-
-            UpdateChargeState(ent, chargePercent, depleted); // Arcane-Edit: chargePercent > chargePercent, depleted
+            UpdateChargeFromBattery(ent, battery.Value); // Arcane-Edit: Inline charge calculation > UpdateChargeFromBattery
         }
     }
+
+    // Arcane-Start: Battery swaps and charge-state transitions must also update unattended silicons.
+    private void OnPowerCellChanged(Entity<SiliconComponent> ent, ref PowerCellChangedEvent args)
+    {
+        RefreshSlottedChargeState(ent);
+    }
+
+    private void OnBatteryStateChanged(Entity<SiliconComponent> ent, ref BatteryStateChangedEvent args)
+    {
+        if (HasComp<PowerCellSlotComponent>(ent))
+            RefreshSlottedChargeState(ent);
+    }
+
+    private void RefreshSlottedChargeState(Entity<SiliconComponent> ent)
+    {
+        if (_timing.ApplyingState || TerminatingOrDeleted(ent) || !ent.Comp.BatteryPowered || _mob.IsDead(ent.Owner))
+            return;
+
+        if (!_powerCell.TryGetBatteryFromEntityOrSlot(ent.Owner, out var battery))
+        {
+            SetMissingBatteryState(ent);
+            return;
+        }
+
+        UpdateChargeFromBattery(ent, battery.Value);
+        // Even an empty cell replaces the missing-cell alert.
+        _alerts.ShowAlert(ent.Owner, ent.Comp.BatteryAlert, ent.Comp.ChargeState);
+    }
+
+    private void SetMissingBatteryState(Entity<SiliconComponent> ent)
+    {
+        UpdateChargeState(ent, 0, true);
+        _alerts.ShowAlert(ent.Owner, ent.Comp.NoBatteryAlert);
+    }
+
+    private void UpdateChargeFromBattery(Entity<SiliconComponent> ent, Entity<BatteryComponent> battery)
+    {
+        var batt = battery.AsNullable();
+        var chargePercent = (short) _battery.GetRemainingUses(batt, battery.Comp.MaxCharge * 0.1f);
+        var depleted = _battery.GetChargeLevel(batt) <= 0f;
+        UpdateChargeState(ent, chargePercent, depleted);
+    }
+    // Arcane-End
 
     /// <summary>
     ///     Checks if anything needs to be updated, and updates it.
@@ -118,11 +161,13 @@ public sealed partial class SiliconChargeSystem : EntitySystem
 
         _moveMod.RefreshMovementSpeedModifiers(ent.Owner);
 
+        /* // Arcane-Edit-Start: Charge-state events update the shared battery alert category.
         // If the battery was replaced and the no battery indicator is showing, replace the indicator
         if (_alerts.IsShowingAlert(ent.Owner, ent.Comp.NoBatteryAlert) && !depleted) // Arcane-Edit: chargePercent != 0 > !depleted
         {
             _alerts.ClearAlert(ent.Owner, ent.Comp.NoBatteryAlert);
             _alerts.ShowAlert(ent.Owner, ent.Comp.BatteryAlert, chargePercent);
         }
+        */ // Arcane-Edit-End
     }
 }

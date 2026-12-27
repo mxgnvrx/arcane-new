@@ -115,10 +115,16 @@ public sealed partial class EnergyReagentDispenserSystem : EntitySystem
 
     private static float GetEnergyCostForReagent(ProtoId<ReagentPrototype> reagentId, FixedPoint2 amount, EnergyReagentDispenserComponent comp)
         => comp.Reagents.TryGetValue(reagentId, out var cost)
-            ? (amount * cost).Float() * comp.EnergyCostMultiplier // Arcane-Edit
+            ? GetEnergyCost(cost, amount, comp.EnergyCostMultiplier) // Arcane-Edit: Inline energy cost > GetEnergyCost
             : 0f;
 
     // Arcane-Start
+    /// <summary>
+    /// Calculates the energy required for the specified amount of a reagent.
+    /// </summary>
+    public static float GetEnergyCost(int cost, FixedPoint2 amount, float multiplier)
+        => (amount * cost).Float() * multiplier;
+
     [SubscribeLocalEvent]
     private void OnPartsRefresh(Entity<EnergyReagentDispenserComponent> ent, ref RefreshPartsEvent args)
     {

@@ -60,6 +60,7 @@ public sealed partial class ServerBlobObserverSystem : BlobObserverSystem
         var job = new BlobObserverMover(EntityManager, Xform, this, MoverJobTime)
         {
             Observer = ent,
+            OldPosition = args.OldPosition, // Arcane
             NewPosition = args.NewPosition
         };
 

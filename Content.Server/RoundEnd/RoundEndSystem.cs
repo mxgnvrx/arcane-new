@@ -67,15 +67,34 @@ namespace Content.Server.RoundEnd
         {
             base.Initialize();
             SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => Reset());
+            SubscribeLocalEvent<GameRunLevelChangedEvent>(OnRunLevelChanged); // Arcane
             SetAutoCallTime();
         }
+
+        // Arcane-Start
+        private void OnRunLevelChanged(GameRunLevelChangedEvent args)
+        {
+            // Cancel stale callbacks before cleanup subscribers can interrupt the restart.
+            if (args.New == GameRunLevel.PreRoundLobby)
+            {
+                Reset(notify: false);
+                return;
+            }
+
+            if (args.New != GameRunLevel.InRound || args.Old == GameRunLevel.InRound)
+                return;
+
+            SetAutoCallTime();
+            _autoCalledBefore = false;
+        }
+        // Arcane-End
 
         private void SetAutoCallTime()
         {
             AutoCallStartTime = _gameTiming.CurTime;
         }
 
-        private void Reset()
+        private void Reset(bool notify = true) // Arcane-Edit: Reset() > Reset with optional notification.
         {
             if (_countdownTokenSource != null)
             {
@@ -95,7 +114,10 @@ namespace Content.Server.RoundEnd
             ExpectedCountdownEnd = null;
             SetAutoCallTime();
             _autoCalledBefore = false;
-            RaiseLocalEvent(RoundEndSystemChangedEvent.Default);
+            // Arcane-Edit-Start: The lobby fallback resets state without another cleanup notification.
+            if (notify)
+                RaiseLocalEvent(RoundEndSystemChangedEvent.Default);
+            // Arcane-Edit-End
         }
 
         /// <summary>
@@ -312,13 +334,13 @@ namespace Content.Server.RoundEnd
             }
         }
 
-        public void EndRound(TimeSpan? countdownTime = null)
+        public void EndRound(TimeSpan? countdownTime = null, string roundEndText = "", string? restartAnnouncement = null) // Arcane-Edit: countdownTime > countdownTime, roundEndText, restartAnnouncement
         {
             if (_gameTicker.RunLevel != GameRunLevel.InRound) return;
             LastCountdownStart = null;
             ExpectedCountdownEnd = null;
             RaiseLocalEvent(RoundEndSystemChangedEvent.Default);
-            _gameTicker.EndRound();
+            _gameTicker.EndRound(roundEndText); // Arcane-Edit: EndRound() > EndRound(roundEndText)
             _countdownTokenSource?.Cancel();
             _countdownTokenSource = new();
 
@@ -336,7 +358,7 @@ namespace Content.Server.RoundEnd
                 unitsLocString = "eta-units-minutes";
             }
             _chatManager.DispatchServerAnnouncement(
-                Loc.GetString(
+                restartAnnouncement ?? Loc.GetString( // Arcane-Edit: Loc.GetString > restartAnnouncement ?? Loc.GetString
                     "round-end-system-round-restart-eta-announcement",
                     ("time", time),
                     ("units", Loc.GetString(unitsLocString, ("amount", time)))));
@@ -402,6 +424,11 @@ namespace Content.Server.RoundEnd
 
         public override void Update(float frameTime)
         {
+            // Arcane-Start: The auto-call interval only runs during a round.
+            if (_gameTicker.RunLevel != GameRunLevel.InRound)
+                return;
+            // Arcane-End
+
             // Check if we should auto-call.
             int mins = _autoCalledBefore ? _cfg.GetCVar(CCVars.EmergencyShuttleAutoCallExtensionTime)
                                         : _cfg.GetCVar(CCVars.EmergencyShuttleAutoCallTime);
@@ -410,7 +437,10 @@ namespace Content.Server.RoundEnd
                 if (!_shuttle.EmergencyShuttleArrived && ExpectedCountdownEnd is null)
                 {
                     RequestRoundEnd(checkCooldown: false, text: "round-end-system-shuttle-auto-called-announcement");
-                    _autoCalledBefore = true;
+                    // Arcane-Edit-Start: Only a scheduled call starts the extension interval.
+                    if (ExpectedCountdownEnd != null)
+                        _autoCalledBefore = true;
+                    // Arcane-Edit-End
                 }
 
                 // Always reset auto-call in case of a recall.

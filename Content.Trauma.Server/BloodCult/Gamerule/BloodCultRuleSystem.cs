@@ -36,10 +36,13 @@ using Robust.Shared.Random;
 using Robust.Shared.Timing;
 
 // Arcane-Start
-using Content.Server.GameTicking;
 using Content.Server.Shuttles.Systems;
 using Content.Shared._Arcane.Administration;
-using Content.Shared.GameTicking.Prototypes;
+using Content.Shared.Ghost.Components;
+using Content.Shared.Mobs.Components;
+using Content.Trauma.Common.Roles;
+using Content.Trauma.Shared.BloodCult.Spells;
+using Content.Trauma.Shared.Roles;
 using Robust.Shared.Prototypes;
 // Arcane-End
 
@@ -47,8 +50,6 @@ namespace Content.Trauma.Server.BloodCult.Gamerule;
 
 public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleComponent>
 {
-    private static readonly ProtoId<GamePresetPrototype> DynamicPreset = "Dynamic"; // Arcane
-
     [Dependency] private AntagSelectionSystem _antag = default!;
     [Dependency] private BloodCultSystem _cult = default!;
     [Dependency] private EmergencyShuttleSystem _emergencyShuttle = default!; // Arcane
@@ -63,6 +64,7 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
     [Dependency] private SharedContainerSystem _container = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private SharedMindSystem _mind = default!;
+    [Dependency] private MetaDataSystem _meta = default!; // Arcane
     [Dependency] private StationSystem _station = default!;
     [Dependency] private EntityQuery<ActorComponent> _actorQuery = default!;
     [Dependency] private EntityQuery<BloodCultistComponent> _cultistQuery = default!;
@@ -75,6 +77,7 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
     private static readonly Color AnnounceColor = Color.FromHex("#dc143c");
 
     private List<EntityUid> _targets = new();
+    private int? _narSieSummonedRound; // Arcane
 
     public override void Update(float frameTime)
     {
@@ -83,18 +86,35 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         var now = _timing.CurTime;
         foreach (var ent in EntityQueryEnumerator<BloodCultTargetComponent>())
         {
-            if (ent.Comp.NextExiled is not { } exiled || exiled < now)
+            if (ent.Comp.NextExiled is not { } exiled || now < exiled) // Arcane-Edit: exiled < now > now < exiled
                 continue;
 
-            var rule = ent.Comp.Rule;
-            // target fucked off to lavaland cryod etc so pick a new one
-            ent.Comp.Rule = EntityUid.Invalid;
+            ReplaceLostTarget(ent); // Arcane-Edit: Inline target release > ReplaceLostTarget
             RemCompDeferred(ent, ent.Comp);
-
-            if (_query.TryComp(rule, out var comp))
-                PickTarget((rule, comp));
         }
     }
+
+    // Arcane-Start: A removed winning rule must not allow another god in the same round.
+    [SubscribeLocalEvent]
+    private void OnRoundRestartCleanup(RoundRestartCleanupEvent args)
+    {
+        _narSieSummonedRound = null;
+    }
+    // Arcane-End
+
+    // Arcane-Start: Reuse the active rule tick for the delayed cult victory.
+    protected override void ActiveTick(EntityUid uid, BloodCultRuleComponent component, GameRuleComponent gameRule, float frameTime)
+    {
+        base.ActiveTick(uid, component, gameRule, frameTime);
+
+        if (GameTicker.RunLevel != GameRunLevel.InRound ||
+            component.NarSieRoundEndAt is not { } end || _timing.CurTime < end)
+            return;
+
+        component.NarSieRoundEndAt = null;
+        _roundEnd.EndRound();
+    }
+    // Arcane-End
 
     protected override void Started(Entity<BloodCultRuleComponent, GameRuleComponent> ent, ref GameRuleStartedEvent args)
     {
@@ -111,12 +131,14 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         comp.Station = station.Value;
 
         PickTarget((ent, comp));
+        /* // Arcane-Edit-Start: PickTarget now handles missing targets during selection and replacement.
         if (comp.OfferingTarget == null)
         {
             Log.Warning($"Couldn't find an offering target, cult won't need it");
             comp.TargetSacrificed = true;
             DirtyField(ent, comp, nameof(BloodCultRuleComponent.TargetSacrificed));
         }
+        */ // Arcane-Edit-End
 
         while (comp.RitualAreas.Count < comp.AreaCount)
         {
@@ -127,6 +149,18 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         }
         DirtyField(ent, comp, nameof(BloodCultRuleComponent.RitualAreas));
     }
+
+    // Arcane-Start: Release the target for ended rules and direct component removal.
+    protected override void Ended(Entity<BloodCultRuleComponent> rule, ref GameRuleEndedEvent args)
+    {
+        base.Ended(rule, ref args);
+        SetOfferingTarget(rule, null);
+    }
+
+    [SubscribeLocalEvent]
+    private void OnRuleShutdown(Entity<BloodCultRuleComponent> rule, ref ComponentShutdown args)
+        => SetOfferingTarget(rule, null, dirty: false);
+    // Arcane-End
 
     protected override void AppendRoundEndText(Entity<BloodCultRuleComponent> ent, ref RoundEndTextAppendEvent args)
     {
@@ -154,27 +188,39 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
             return;
 
         rule.Comp.TargetSacrificed = true;
-        rule.Comp.OfferingTarget = null;
-        DirtyFields(rule.AsNullable(), null,
-            nameof(BloodCultRuleComponent.TargetSacrificed),
-            nameof(BloodCultRuleComponent.OfferingTarget));
+        // Arcane-Edit-Start: Clear the target marker before the victim's queued deletion can reroll it.
+        SetOfferingTarget(rule, null);
+        DirtyField(rule, rule.Comp, nameof(BloodCultRuleComponent.TargetSacrificed));
+        // Arcane-Edit-End
         AnnounceToCult(rule, "Nar'Sie's target has been sacrificed! Summon her to your realm and elevate your cult to godhood!");
     }
 
     [SubscribeLocalEvent]
     private void OnNarsieSummoned(ref BloodCultNarsieSummonedEvent args)
     {
-        if (_cult.GetRule(args.User) is not { } rule)
+        // Arcane-Edit-Start: Validate the source rune, invoker and active cult before granting victory.
+        if (GameTicker.RunLevel == GameRunLevel.PostRound || !_cult.IsCultist(args.User) ||
+            _cult.GetRule(args.User) is not { } rule || !HasComp<GameRuleComponent>(rule) ||
+            !HasComp<ActiveGameRuleComponent>(rule) || !rule.Comp.TargetSacrificed ||
+            TerminatingOrDeleted(args.Rune) || !TryComp<CultRuneRendingComponent>(args.Rune, out var rending) ||
+            _cult.GetRule(args.Rune)?.Owner != rule.Owner)
         {
-            Log.Error($"Nar'Sie was summoned by a non-cultist {ToPrettyString(args.User)}!?");
-            _roundEnd.EndRound();
+            Log.Debug($"Nar'Sie summon from {ToPrettyString(args.Rune)} by {ToPrettyString(args.User)} rejected.");
             return;
         }
+        // Arcane-Edit-End
+
+        // Arcane-Start: Do not grant a second Nar'Sie victory to another cult this round.
+        if (rule.Comp.NarSieSummoned || _narSieSummonedRound == GameTicker.RoundId)
+            return;
+
+        _narSieSummonedRound = GameTicker.RoundId;
+        // Arcane-End
 
         rule.Comp.NarSieSummoned = true;
         DirtyField(rule, rule.Comp, nameof(BloodCultRuleComponent.NarSieSummoned));
         rule.Comp.WinCondition = CultWinCondition.Win;
-        _roundEnd.EndRound();
+        rule.Comp.NarSieRoundEndAt = _timing.CurTime + rule.Comp.NarSieRoundEndDelay; // Arcane-Edit: _roundEnd.EndRound() > Schedule the victory deadline.
 
         var cultists = rule.Comp.Cultists;
         rule.Comp.Cultists = new();
@@ -186,9 +232,11 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
             var harvester = Spawn(rule.Comp.HarvesterPrototype, Transform(ent).Coordinates);
             _cult.CopyMember(ent, harvester);
             if (_mind.GetMind(ent) is { } mind)
-                _mind.TransferTo(mind, harvester);
+                _mind.TransferTo(mind, harvester, ghostCheckOverride: true); // Arcane-Edit: TransferTo(mind, harvester) > TransferTo(mind, harvester, ghostCheckOverride: true)
             _gibbing.Gib(ent);
         }
+
+        Spawn(rending.NarsiePrototype, Transform(args.Rune).Coordinates); // Arcane
     }
 
     [SubscribeLocalEvent(before: [typeof(AntagObjectivesSystem)])]
@@ -198,7 +246,10 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         _cult.SetCultRule(mob, rule);
         if (!_constructQuery.HasComp(mob) && !_soulShardQuery.HasComp(mob))
         {
-            rule.Comp.Cultists.Add(mob);
+            // Arcane-Edit-Start: Do not register the same cultist twice.
+            if (!rule.Comp.Cultists.Contains(mob))
+                rule.Comp.Cultists.Add(mob);
+            // Arcane-Edit-End
             UpdateCultistAppearance(mob, rule.Comp.Stage, rule.Comp.EyeColor);
             UpdateCultStage(rule.Comp);
         }
@@ -225,12 +276,7 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
     [SubscribeLocalEvent]
     private void OnCultistRemove(Entity<BloodCultistComponent> cultist, ref ComponentShutdown args)
     {
-        if (_cult.GetRule(cultist) is { } rule)
-        {
-            rule.Comp.Cultists.Remove(cultist);
-        }
-
-        CheckRoundShouldEnd();
+        CheckCultDefeat(cultist, removed: true); // Arcane-Edit: Remove member; CheckRoundShouldEnd > CheckCultDefeat(cultist, removed: true)
 
         if (TerminatingOrDeleted(cultist.Owner))
             return;
@@ -245,37 +291,96 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         }
     }
 
+    // Arcane-Start
+    [SubscribeLocalEvent(after: [typeof(RoleEffectsSystem)])]
+    private void OnCultistMindAdded(Entity<BloodCultistRoleComponent> role, ref RoleMindAddedEvent args)
+    {
+        if (!_query.TryComp(role.Comp.Rule, out var cult) || TerminatingOrDeleted(role.Comp.Rule) ||
+            !HasComp<GameRuleComponent>(role.Comp.Rule) || !HasComp<ActiveGameRuleComponent>(role.Comp.Rule) ||
+            !TryComp<BloodCultMemberComponent>(args.Mob, out var member))
+            return;
+
+        if (member.Rule != role.Comp.Rule)
+            _cult.SetCultRule(args.Mob, role.Comp.Rule);
+
+        if (cult.NarSieSummoned || !IsCultistBody(args.Mob))
+            return;
+
+        // The old body's cleanup removed the spell component and its prepared spells.
+        EnsureComp<BloodCultSpellsComponent>(args.Mind);
+
+        if (cult.Cultists.Contains(args.Mob))
+            return;
+
+        cult.Cultists.Add(args.Mob);
+        UpdateCultistAppearance(args.Mob, cult.Stage, cult.EyeColor);
+        UpdateCultStage(cult);
+    }
+    // Arcane-End
+
     [SubscribeLocalEvent]
     private void OnCultistsStateChanged(Entity<BloodCultistComponent> ent, ref MobStateChangedEvent args)
     {
         if (args.NewMobState == MobState.Dead)
-            CheckRoundShouldEnd();
+            CheckCultDefeat(ent); // Arcane-Edit: CheckRoundShouldEnd() > CheckCultDefeat(ent)
     }
+
+    // Arcane-Start: Grid change notifications must be enabled while this target exists.
+    [SubscribeLocalEvent]
+    private void OnTargetStartup(Entity<BloodCultTargetComponent> ent, ref ComponentStartup args)
+        => _meta.AddFlag(ent, MetaDataFlags.ExtraTransformEvents);
+
+    [SubscribeLocalEvent]
+    private void OnTargetRemove(Entity<BloodCultTargetComponent> ent, ref ComponentRemove args)
+    {
+        if (!TerminatingOrDeleted(ent))
+            _meta.RemoveFlag(ent, MetaDataFlags.ExtraTransformEvents);
+    }
+
+    [SubscribeLocalEvent]
+    private void OnTargetMetaFlagRemoveAttempt(Entity<BloodCultTargetComponent> ent, ref MetaFlagRemoveAttemptEvent args)
+    {
+        if (ent.Comp.LifeStage <= ComponentLifeStage.Running)
+            args.ToRemove &= ~MetaDataFlags.ExtraTransformEvents;
+    }
+    // Arcane-End
 
     [SubscribeLocalEvent]
     private void OnTargetShutdown(Entity<BloodCultTargetComponent> ent, ref ComponentShutdown args)
     {
-        var rule = ent.Comp.Rule;
-        if (TerminatingOrDeleted(rule) || !_query.TryComp(rule, out var comp))
+        ReplaceLostTarget(ent); // Arcane-Edit: Inline target reassignment > ReplaceLostTarget
+    }
+
+    // Arcane-Start
+    private void ReplaceLostTarget(Entity<BloodCultTargetComponent> target)
+    {
+        var rule = target.Comp.Rule;
+        target.Comp.Rule = EntityUid.Invalid;
+        if (TerminatingOrDeleted(rule) || !_query.TryComp(rule, out var comp) || comp.OfferingTarget != target.Owner)
             return;
 
-        ent.Comp.Rule = EntityUid.Invalid;
-
-        // gibbed or something pick a new target if it wasn't just sacrificed
-        PickTarget((rule, comp));
+        if (HasComp<GameRuleComponent>(rule) && HasComp<ActiveGameRuleComponent>(rule) &&
+            !EntityManager.IsQueuedForDeletion(rule) && GameTicker.RunLevel != GameRunLevel.PostRound)
+            PickTarget((rule, comp), target.Owner);
+        else
+            SetOfferingTarget((rule, comp), null);
     }
+    // Arcane-End
 
     [SubscribeLocalEvent]
     private void OnTargetGridChanged(Entity<BloodCultTargetComponent> ent, ref GridUidChangedEvent args)
     {
         var rule = ent.Comp.Rule;
-        if (TerminatingOrDeleted(ent) || !_query.TryComp(rule, out var comp))
+        if (TerminatingOrDeleted(ent) || !_query.TryComp(rule, out var comp) || comp.OfferingTarget != ent.Owner) // Arcane-Edit: Target and rule checks > also verify OfferingTarget ownership
             return; // shutdown will handle it when detaching
 
         var station = _station.GetOwningStation(args.NewGrid);
-        ent.Comp.NextExiled = station == comp.Station
-            ? null // still on station don't care
-            : _timing.CurTime + ent.Comp.ExileTime;
+        // Arcane-Edit-Start: Only returning to the station resets the continuous exile deadline.
+        if (station == comp.Station)
+            ent.Comp.NextExiled = null;
+        else
+            ent.Comp.NextExiled ??= _timing.CurTime + ent.Comp.ExileTime;
+        // Arcane-Edit-End
     }
 
     public bool Convert(EntityUid rule, EntityUid target, [ForbidLiteral] ProtoId<AntagSpecifierPrototype> specifier)
@@ -297,53 +402,77 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         return true;
     }
 
-    private void CheckRoundShouldEnd()
+    // Arcane-Edit-Start: Revalidate defeat after synchronous mind and role effects have settled.
+    private void CheckCultDefeat(EntityUid member, bool removed = false)
     {
-        var query = QueryActiveRules();
-        while (query.MoveNext(out _, out var cult, out _, out _))
+        var query = AllEntityQuery<BloodCultRuleComponent>();
+        while (query.MoveNext(out var uid, out var cult))
         {
-            var aliveCultists = cult.Cultists.Count(cultist => !_mob.IsDead(cultist));
-            if (aliveCultists != 0)
-                continue;
-
-            cult.WinCondition = CultWinCondition.Failure;
-
-            // Arcane-Start: In mixed modes the rest of the round continues after the cult is defeated.
-            if (!cult.EndRoundOnCultDefeat)
-                continue;
-            // Arcane-End
-
-            // Check for all at once gamemode
-            // Arcane-Edit-Start: Preserve the Ramping exclusion before Dynamic evacuation.
-            if (GameTicker.GetActiveGameRules().Any(HasComp<RampingStationEventSchedulerComponent>))
-                continue;
-            // Arcane-Edit-End
-
-            // Arcane-Start: In Dynamic, let a cult defeat go through ordinary evacuation.
-            if (GameTicker is ServerGameTicker ticker && ticker.CurrentPreset?.ID == DynamicPreset.Id)
-            {
-                if (!cult.DefeatEvacuationRequested
-                    && ticker.RunLevel == GameRunLevel.InRound
-                    && !_emergencyShuttle.EmergencyShuttleArrived)
-                {
-                    cult.DefeatEvacuationRequested = true;
-                    _roundEnd.RequestRoundEnd(checkCooldown: false);
-                }
-
-                continue;
-            }
-            // Arcane-End
-
-            _roundEnd.EndRound(); // Arcane
+            var wasMember = removed ? cult.Cultists.RemoveAll(cultist => cultist == member) > 0 : cult.Cultists.Contains(member);
+            if (wasMember && CanEvaluateDefeat((uid, cult)) && !HasSurvivingCultists((uid, cult)))
+                QueueLocalEvent(new CultDefeatCheckEvent(uid));
         }
     }
 
-    private void PickTarget(Entity<BloodCultRuleComponent> rule)
+    private bool CanEvaluateDefeat(Entity<BloodCultRuleComponent> rule)
+        => !TerminatingOrDeleted(rule) && HasComp<GameRuleComponent>(rule) &&
+           HasComp<ActiveGameRuleComponent>(rule) && !rule.Comp.NarSieSummoned &&
+           rule.Comp.WinCondition != CultWinCondition.Win && GameTicker.RunLevel != GameRunLevel.PostRound;
+
+    private bool IsCultistBody(EntityUid body)
+        => !TerminatingOrDeleted(body) && _cultistQuery.HasComp(body) && HasComp<MobStateComponent>(body) &&
+           !HasComp<GhostComponent>(body) && !_constructQuery.HasComp(body) && !_soulShardQuery.HasComp(body);
+
+    private bool HasSurvivingCultists(Entity<BloodCultRuleComponent> rule)
+    {
+        foreach (var cultist in rule.Comp.Cultists)
+        {
+            if (IsCultistBody(cultist) && (_mob.IsAlive(cultist) || _mob.IsCritical(cultist)) &&
+                _mind.GetMind(cultist) is { } mind &&
+                !TerminatingOrDeleted(mind) && TryComp<MindComponent>(mind, out var mindComp) &&
+                mindComp.OwnedEntity == cultist && _cult.MindGetRule(mind)?.Owner == rule.Owner)
+                return true;
+        }
+
+        return false;
+    }
+
+    private sealed class CultDefeatCheckEvent(EntityUid rule) : EntityEventArgs
+    {
+        public readonly EntityUid Rule = rule;
+    }
+
+    [SubscribeLocalEvent]
+    private void OnCultDefeatCheck(CultDefeatCheckEvent args)
+    {
+        if (!_query.TryComp(args.Rule, out var cult) || !CanEvaluateDefeat((args.Rule, cult)) ||
+            HasSurvivingCultists((args.Rule, cult)))
+            return;
+
+        cult.WinCondition = CultWinCondition.Failure;
+
+        // In mixed modes the rest of the round continues after the cult is defeated.
+        if (!cult.EndRoundOnCultDefeat || GameTicker.GetActiveGameRules().Any(HasComp<RampingStationEventSchedulerComponent>))
+            return;
+
+        // A defeated cult calls evacuation instead of skipping straight to the scoreboard.
+        if (cult.DefeatEvacuationRequested || GameTicker.RunLevel != GameRunLevel.InRound ||
+            _emergencyShuttle.EmergencyShuttleArrived)
+            return;
+
+        cult.DefeatEvacuationRequested = true;
+        _roundEnd.RequestRoundEnd(checkCooldown: false);
+    }
+    // Arcane-Edit-End
+
+    private void PickTarget(Entity<BloodCultRuleComponent> rule, EntityUid? excluded = null) // Arcane-Edit: PickTarget(rule) > PickTarget(rule, excluded)
     {
         var comp = rule.Comp;
-        comp.OfferingTarget = comp.TargetSacrificed
-            ? null // done the job
-            : PickTarget(comp.Station);
+        // Arcane-Edit-Start
+        SetOfferingTarget(rule, comp.TargetSacrificed
+            ? null
+            : PickTarget(comp.Station, excluded));
+        // Arcane-Edit-End
 
         if (comp.OfferingTarget is { } target)
         {
@@ -351,9 +480,42 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
             var ev = new CultTargetAssignedEvent(rule, target);
             RaiseLocalEvent(ref ev);
         }
+        // Arcane-Start: As at round start, waive the sacrifice if no replacement exists.
+        else if (!comp.TargetSacrificed)
+        {
+            Log.Warning($"Couldn't find an offering target, cult won't need it");
+            comp.TargetSacrificed = true;
+            DirtyField(rule, comp, nameof(BloodCultRuleComponent.TargetSacrificed));
+        }
+        // Arcane-End
     }
 
-    private EntityUid? PickTarget(EntityUid station)
+    // Arcane-Start
+    private void SetOfferingTarget(Entity<BloodCultRuleComponent> rule, EntityUid? target, bool dirty = true)
+    {
+        var previous = rule.Comp.OfferingTarget;
+        if (previous == target)
+            return;
+
+        rule.Comp.OfferingTarget = target;
+
+        if (previous is { } old && _targetQuery.TryComp(old, out var marker) && marker.Rule == rule.Owner)
+        {
+            marker.Rule = EntityUid.Invalid;
+            // Another rule may select this living target in the same tick.
+            if (!TerminatingOrDeleted(old) && !EntityManager.IsQueuedForDeletion(old))
+                RemComp(old, marker);
+        }
+
+        if (target is { } assigned)
+            EnsureComp<BloodCultTargetComponent>(assigned).Rule = rule.Owner;
+
+        if (dirty && !TerminatingOrDeleted(rule))
+            DirtyField(rule, rule.Comp, nameof(BloodCultRuleComponent.OfferingTarget));
+    }
+    // Arcane-End
+
+    private EntityUid? PickTarget(EntityUid station, EntityUid? excluded) // Arcane-Edit: PickTarget(station) > PickTarget(station, excluded)
     {
         _targets.Clear();
         // TODO: use mind pools, prioritize command and sec before literally everyone
@@ -361,8 +523,11 @@ public sealed partial class BloodCultRuleSystem : GameRuleSystem<BloodCultRuleCo
         while (query.MoveNext(out var uid, out _, out _, out var mc))
         {
             // never include cultists as targets or people off station
-            if (mc.Mind is not { } mind || _cult.IsMindCultist(mind) || _station.GetOwningStation(uid) != station)
+            // Arcane-Edit-Start
+            if (uid == excluded || TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid) ||
+                mc.Mind is not { } mind || _cult.IsMindCultist(mind) || _station.GetOwningStation(uid) != station)
                 continue;
+            // Arcane-Edit-End
 
             // multiple cults cant target the same guy
             if (_targetQuery.HasComp(uid))

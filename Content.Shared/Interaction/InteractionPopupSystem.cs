@@ -54,13 +54,12 @@ public sealed partial class InteractionPopupSystem : EntitySystem
         SharedInteract(uid, component, args, args.Target, args.User);
     }
 
-    public void SharedInteract( // Arcane-Edit: private > public for the validated ghost hug caller
+    private void SharedInteract(
         EntityUid uid,
         InteractionPopupComponent component,
         HandledEntityEventArgs args,
         EntityUid target,
-        EntityUid user, // Arcane-Edit: user) > user,
-        bool ghostHug = false) // Arcane: Spectral hugs have no physical success event
+        EntityUid user)
     {
         if (args.Handled || user == target)
             return;
@@ -110,18 +109,8 @@ public sealed partial class InteractionPopupSystem : EntitySystem
             if (component.InteractSuccessSpawn != null)
                 Spawn(component.InteractSuccessSpawn, _transform.GetMapCoordinates(uid));
 
-            // Arcane-Edit-Start
-            if (ghostHug)
-            {
-                var spectral = new GhostHugSuccessEvent(user);
-                RaiseLocalEvent(target, ref spectral);
-            }
-            else
-            {
-                var ev = new InteractionSuccessEvent(user);
-                RaiseLocalEvent(target, ref ev);
-            }
-            // Arcane-Edit-End
+            var ev = new InteractionSuccessEvent(user);
+            RaiseLocalEvent(target, ref ev);
         }
         else
         {

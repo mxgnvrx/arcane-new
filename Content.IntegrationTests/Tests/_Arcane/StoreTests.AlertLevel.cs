@@ -54,6 +54,12 @@ public sealed partial class StoreTests
             }
             Assert.That(ui.TryOpenUi(view, StoreUiKey.Key, human), Is.True);
             Assert.That(store.LastAvailableListings.Any(item => item.ID == "Bioweapon"), Is.False);
+            Assert.That(ui.TryGetUiState<StoreUpdateState>(caller, StoreUiKey.Key, out var previousState), Is.True);
+            SEntMan.EventBus.RaiseLocalEvent(view, new StoreRequestUpdateInterfaceMessage { Actor = human, Entity = SEntMan.GetNetEntity(view) });
+            Assert.That(ui.TryGetUiState<StoreUpdateState>(caller, StoreUiKey.Key, out var refreshedState), Is.True);
+            Assert.That(refreshedState, Is.Not.SameAs(previousState));
+            Assert.That(ui.TryGetUiState<StoreUpdateState>(view, StoreUiKey.Key, out var viewState), Is.True);
+            Assert.That(viewState, Is.SameAs(refreshedState));
             var otherStation = SEntMan.SpawnEntity(null, map.GridCoords);
             SEntMan.AddComponent<AlertLevelComponent>(otherStation);
             var unchanged = store.LastAvailableListings;

@@ -6,6 +6,7 @@ using Content.Shared.Projectiles;
 using Content.Trauma.Common.Knowledge.Components;
 using Content.Trauma.Shared.Knowledge.Components;
 // Arcane-Start
+using Content.Shared.Weapons.Misc;
 using Content.Shared.Weapons.Ranged.Components;
 using Content.Shared.Weapons.Ranged.Events;
 using Content.Trauma.Common.Knowledge.Systems;
@@ -54,7 +55,7 @@ public sealed partial class ShootingKnowledgeSystem : EntitySystem
     private void OnAddShootingExperience(Entity<KnowledgeHolderComponent> ent, ref AmmoShotUserEvent args)
     {
         // Arcane-Start
-        if (!args.FiredHitscan && args.FiredProjectiles.Count == 0)
+        if (HasComp<GrapplingGunComponent>(args.Gun) || !args.FiredHitscan && args.FiredProjectiles.Count == 0)
             return;
         // Arcane-End
 
@@ -72,7 +73,7 @@ public sealed partial class ShootingKnowledgeSystem : EntitySystem
 
     private void OnHitShootingExperience(Entity<ProjectileComponent> ent, ref ProjectileHitEvent args)
     {
-        if (args.Shooter is not { } shooter || _knowledge.GetContainer(shooter) is not { } brain || !_mobState.IsAlive(args.Target))
+        if (HasComp<GrapplingProjectileComponent>(ent) || args.Shooter is not { } shooter || _knowledge.GetContainer(shooter) is not { } brain || !_mobState.IsAlive(args.Target)) // Arcane-Edit: Shooter and target checks > also exclude GrapplingProjectileComponent
             return;
 
         // TODO: higher caliber has higher limit

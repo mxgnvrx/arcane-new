@@ -87,7 +87,7 @@ public sealed partial class ScenePhotoAuditSystem : EntitySystem
         handler.Values[ScenePhotoAuditReference.PixelsKey] = Convert.ToBase64String(pixels);
         Commit(ref handler, id, photo.Comp.AuditRound);
 
-        // The printer can put the result directly in a free hand before the image arrives.
+        // Direct delivery precedes the first pickup event that has an image to log.
         if (_hands.IsHolding(actor, photo.Owner))
             Pickup(photo, actor);
     }

@@ -483,11 +483,11 @@ public sealed partial class ServerGameTicker
 
     public override void EndRound(string text = "")
     {
-        // If this game ticker is a dummy, do nothing!
-        if (DummyTicker)
+        // Arcane-Edit-Start: A duplicate or stale callback must not re-end a finished round in Release.
+        if (DummyTicker || RunLevel != GameRunLevel.InRound)
             return;
+        // Arcane-Edit-End
 
-        DebugTools.Assert(RunLevel == GameRunLevel.InRound);
         Log.Info("Ending round!");
 
         RunLevel = GameRunLevel.PostRound;

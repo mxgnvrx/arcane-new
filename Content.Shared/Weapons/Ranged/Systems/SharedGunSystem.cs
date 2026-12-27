@@ -1,5 +1,4 @@
 // <Trauma>
-using Content.Goobstation.Common.Weapons.Multishot;
 using Content.Goobstation.Common.Weapons.Ranged;
 using Content.Lavaland.Common.Weapons.Ranged;
 using Content.Shared.Mech.Components;
@@ -56,7 +55,7 @@ public abstract partial class SharedGunSystem : EntitySystem
     [Dependency] private ItemSlotsSystem _slots = default!;
     [Dependency] private RechargeBasicEntityAmmoSystem _recharge = default!;
     [Dependency] private SharedCombatModeSystem _combatMode = default!;
-    [Dependency] private SharedHandsSystem _hands = default!;
+    [Dependency] protected SharedHandsSystem _hands = default!; // Arcane-Edit: private > protected
     [Dependency] private UseDelaySystem _useDelay = default!;
     [Dependency] protected DamageableSystem Damageable = default!;
     [Dependency] protected ExamineSystemShared Examine = default!;
@@ -166,23 +165,42 @@ public abstract partial class SharedGunSystem : EntitySystem
         if (!TryGetGun(user.Value, out var gun))
             return;
 
-        if (HasComp<MultishotComponent>(gun)) // let multishot system handle it
-            return;
-
-        gun.Comp.ShootCoordinates = GetCoordinates(msg.Coordinates);
-        var potentialTarget = GetEntity(msg.Target);
-        if (gun.Comp.Target == null || !gun.Comp.BurstActivated || !gun.Comp.LockOnTargetBurst)
-            gun.Comp.Target = potentialTarget;
-        AttemptShoot(user.Value, gun);
-        if (msg.Continuous)
-            gun.Comp.ShotCounter = 0;
         // </Trauma>
+
+        // Arcane-Edit-Start: Replace the old multishot delegation with the shared trigger path.
+        if (_hands.IsHolding(user.Value, gun.Owner))
+        {
+            var paired = TryGetPairedGun(user.Value, gun, out var other);
+            if (PairInputBlocked(user.Value, msg.Continuous, paired))
+                return;
+
+            if (paired)
+            {
+                ShootPairFromInput(user.Value, gun, other, GetCoordinates(msg.Coordinates), GetEntity(msg.Target), msg.Continuous);
+                return;
+            }
+        }
+
+        ShootFromInput(user.Value, gun, GetCoordinates(msg.Coordinates), GetEntity(msg.Target), msg.Continuous);
+        // Arcane-Edit-End
     }
+
+    // Arcane-Start: Both trigger paths preserve semi-auto and burst input until release.
+    private void ShootFromInput(EntityUid user, Entity<GunComponent> gun, EntityCoordinates coordinates, EntityUid? target, bool continuous)
+    {
+        gun.Comp.ShootCoordinates = coordinates;
+        if (gun.Comp.Target == null || !gun.Comp.BurstActivated || !gun.Comp.LockOnTargetBurst)
+            gun.Comp.Target = target;
+        var fired = AttemptShoot(user, gun, null, PairTurn.Unavailable, out var empty);
+        if ((fired || empty) && _hands.IsHolding(user, gun.Owner))
+            RememberSingleTurn(user, gun, continuous, fired);
+        if (continuous)
+            gun.Comp.ShotCounter = 0;
+    }
+    // Arcane-End
 
     private void OnStopShootRequest(RequestStopShootEvent ev, EntitySessionEventArgs args)
     {
-        var gunUid = GetEntity(ev.Gun);
-
         // <Trauma> - evil shitcode for mechs :(
         if (args.SenderSession.AttachedEntity is not { } user)
             return;
@@ -190,11 +208,19 @@ public abstract partial class SharedGunSystem : EntitySystem
         if (TryComp<MechPilotComponent>(user, out var mechPilot))
             user = mechPilot.Mech;
 
+        // </Trauma>
+
+        // Arcane-Start: Release a paired trigger even when the previous active hand is empty.
+        if (ReleasePairInput(user))
+            return;
+        // Arcane-End
+
+        // <Trauma> - evil shitcode for mechs :(
         if (!TryGetGun(user, out var userGun))
             return;
-
-        if (gunUid != userGun.Owner)
         // </Trauma>
+
+        if (GetEntity(ev.Gun) != userGun.Owner) // Arcane-Edit: gunUid != userGun.Owner > GetEntity(ev.Gun) != userGun.Owner
             return;
 
         StopShooting(userGun);
@@ -300,8 +326,14 @@ public abstract partial class SharedGunSystem : EntitySystem
         return result;
     }
 
-    protected bool AttemptShoot(EntityUid user, Entity<GunComponent> gun) // Arcane-Edit: private > protected for predicted burst continuation
+    // Arcane-Start
+    protected bool AttemptShoot(EntityUid user, Entity<GunComponent> gun)
+        => AttemptShoot(user, gun, null, PairTurn.Unavailable, out _);
+    // Arcane-End
+
+    private bool AttemptShoot(EntityUid user, Entity<GunComponent> gun, TimeSpan? pairedDeadline, PairTurn preceding, out bool empty) // Arcane-Edit: protected bool AttemptShoot(EntityUid user, Entity<GunComponent> gun) > private bool AttemptShoot(EntityUid user, Entity<GunComponent> gun, TimeSpan? pairedDeadline, PairTurn preceding, out bool empty)
     {
+        empty = false; // Arcane
         if (gun.Comp.FireRateModified <= 0f ||
             !_actionBlockerSystem.CanAttack(user))
         {
@@ -319,6 +351,7 @@ public abstract partial class SharedGunSystem : EntitySystem
         var prevention = new ShotAttemptedEvent
         {
             User = user,
+            Quiet = preceding != PairTurn.Unavailable, // Arcane
             Used = gun
         };
         RaiseLocalEvent(gun, ref prevention);
@@ -342,8 +375,15 @@ public abstract partial class SharedGunSystem : EntitySystem
         // First shot
         // Previously we checked shotcounter but in some cases all the bullets got dumped at once
         // curTime - fireRate is insufficient because if you time it just right you can get a 3rd shot out slightly quicker.
-        if (gun.Comp.NextFire < curTime - fireRate || gun.Comp.ShotCounter == 0 && gun.Comp.NextFire < curTime)
+        // Arcane-Edit-Start: Transfer the other hand's fractional clock, never a backlog or an unexpired local delay.
+        if (pairedDeadline is {} deadline)
+        {
+            var due = gun.Comp.NextFire > deadline ? gun.Comp.NextFire : deadline;
+            gun.Comp.NextFire = due <= curTime && due > curTime - fireRate ? due : curTime;
+        }
+        else if (gun.Comp.NextFire < curTime - fireRate || gun.Comp.ShotCounter == 0 && gun.Comp.NextFire < curTime)
             gun.Comp.NextFire = curTime;
+        // Arcane-Edit-End
 
         bool isRechargingGun = HasComp<RechargeBasicEntityAmmoComponent>(gun); // Goobstation
 
@@ -391,7 +431,7 @@ public abstract partial class SharedGunSystem : EntitySystem
 
         if (attemptEv.Cancelled)
         {
-            if (attemptEv.Message != null)
+            if (preceding == PairTurn.Unavailable && attemptEv.Message != null) // Arcane-Edit: attemptEv.Message != null > preceding == PairTurn.Unavailable && attemptEv.Message != null
             {
                 PopupSystem.PopupEntity(attemptEv.Message, gun, user);
             }
@@ -424,6 +464,7 @@ public abstract partial class SharedGunSystem : EntitySystem
 
         if (ev.Ammo.Count <= 0)
         {
+            empty = shots > 0; // Arcane
             // triggers effects on the gun if it's empty
             var emptyGunShotEvent = new OnEmptyGunShotEvent(user);
             RaiseLocalEvent(gun, ref emptyGunShotEvent);
@@ -446,12 +487,14 @@ public abstract partial class SharedGunSystem : EntitySystem
             // If they're firing an existing clip then don't play anything.
             if (shots > 0)
             {
-                PopupSystem.PopupCursor(ev.Reason ?? Loc.GetString("gun-magazine-fired-empty"), user);
+                if (preceding != PairTurn.Empty) // Arcane
+                    PopupSystem.PopupCursor(ev.Reason ?? Loc.GetString("gun-magazine-fired-empty"), user);
 
                 // Don't spam safety sounds at gun fire rate, play it at a reduced rate.
                 // May cause prediction issues? Needs more tweaking
                 gun.Comp.NextFire = TimeSpan.FromSeconds(Math.Max(lastFire.TotalSeconds + SafetyNextFire, gun.Comp.NextFire.TotalSeconds));
-                Audio.PlayPredicted(gun.Comp.SoundEmpty, gun, user);
+                if (preceding != PairTurn.Empty) // Arcane
+                    Audio.PlayPredicted(gun.Comp.SoundEmpty, gun, user);
                 return false;
             }
 

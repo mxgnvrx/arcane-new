@@ -30,6 +30,10 @@ namespace Content.Server.Administration.UI
 
         private readonly ISawmill _sawmill;
         private bool _isLoading;
+        // Arcane-Start
+        private bool _viewClosed;
+        private uint _permissionRevision;
+        // Arcane-End
 
         private readonly List<(Admin a, string? lastUserName)> _admins = new List<(Admin, string? lastUserName)>();
         private readonly List<DbAdminRank> _adminRanks = new();
@@ -52,14 +56,20 @@ namespace Content.Server.Administration.UI
         public override void Closed()
         {
             base.Closed();
+            _viewClosed = true; // Arcane
 
             _adminManager.OnPermsChanged -= AdminManagerOnPermsChanged;
         }
 
         private void AdminManagerOnPermsChanged(AdminPermsChangedEventArgs obj)
         {
-            // Close UI if user loses +PERMISSIONS.
-            if (obj.Player == Player && !UserAdminFlagCheck(AdminFlags.Permissions))
+            // Arcane-Edit-Start: Invalidate pending operations when the actor's permissions change.
+            if (obj.Player != Player)
+                return;
+
+            _permissionRevision++;
+            if (!UserAdminFlagCheck(AdminFlags.Permissions))
+            // Arcane-Edit-End
             {
                 Close();
             }
@@ -67,7 +77,7 @@ namespace Content.Server.Administration.UI
 
         public override EuiStateBase GetNewState()
         {
-            if (_isLoading)
+            if (_isLoading || !CanUseView()) // Arcane-Edit: Loading check > Also verify current permission before disclosure
             {
                 return new PermissionsEuiState
                 {
@@ -100,55 +110,61 @@ namespace Content.Server.Administration.UI
         {
             base.HandleMessage(msg);
 
+            // Arcane-Start
+            var permissionRevision = _permissionRevision;
+            if (!CanChangePermissions(permissionRevision))
+                return;
+            // Arcane-End
+
             switch (msg)
             {
                 case AddAdmin ca:
                 {
-                    await HandleCreateAdmin(ca);
+                    await HandleCreateAdmin(ca, permissionRevision); // Arcane-Edit: Message > Message and permission revision
                     break;
                 }
 
                 case UpdateAdmin ua:
                 {
-                    await HandleUpdateAdmin(ua);
+                    await HandleUpdateAdmin(ua, permissionRevision); // Arcane-Edit: Message > Message and permission revision
                     break;
                 }
 
                 case RemoveAdmin ra:
                 {
-                    await HandleRemoveAdmin(ra);
+                    await HandleRemoveAdmin(ra, permissionRevision); // Arcane-Edit: Message > Message and permission revision
                     break;
                 }
 
                 case AddAdminRank ar:
                 {
-                    await HandleAddAdminRank(ar);
+                    await HandleAddAdminRank(ar, permissionRevision); // Arcane-Edit: Message > Message and permission revision
                     break;
                 }
 
                 case UpdateAdminRank ur:
                 {
-                    await HandleUpdateAdminRank(ur);
+                    await HandleUpdateAdminRank(ur, permissionRevision); // Arcane-Edit: Message > Message and permission revision
                     break;
                 }
 
                 case RemoveAdminRank ra:
                 {
-                    await HandleRemoveAdminRank(ra);
+                    await HandleRemoveAdminRank(ra, permissionRevision); // Arcane-Edit: Message > Message and permission revision
                     break;
                 }
             }
 
-            if (!IsShutDown)
+            if (CanUseView()) // Arcane-Edit: Shutdown check > Current session and permission
             {
                 LoadFromDb();
             }
         }
 
-        private async Task HandleRemoveAdminRank(RemoveAdminRank rr)
+        private async Task HandleRemoveAdminRank(RemoveAdminRank rr, uint permissionRevision) // Arcane-Edit: Message > Message and permission revision
         {
             var rank = await _db.GetAdminRankAsync(rr.Id);
-            if (rank == null)
+            if (rank == null || !CanChangePermissions(permissionRevision)) // Arcane-Edit: Missing rank > Also reject stale permission revision
             {
                 return;
             }
@@ -169,10 +185,10 @@ namespace Content.Server.Administration.UI
             _adminManager.ReloadAdminsWithRank(rr.Id);
         }
 
-        private async Task HandleUpdateAdminRank(UpdateAdminRank ur)
+        private async Task HandleUpdateAdminRank(UpdateAdminRank ur, uint permissionRevision) // Arcane-Edit: Message > Message and permission revision
         {
             var rank = await _db.GetAdminRankAsync(ur.Id);
-            if (rank == null)
+            if (rank == null || !CanChangePermissions(permissionRevision)) // Arcane-Edit: Missing rank > Also reject stale permission revision
             {
                 return;
             }
@@ -207,8 +223,13 @@ namespace Content.Server.Administration.UI
             _adminManager.ReloadAdminsWithRank(ur.Id);
         }
 
-        private async Task HandleAddAdminRank(AddAdminRank ar)
+        private async Task HandleAddAdminRank(AddAdminRank ar, uint permissionRevision) // Arcane-Edit: Message > Message and permission revision
         {
+            // Arcane-Start
+            if (!CanChangePermissions(permissionRevision))
+                return;
+            // Arcane-End
+
             if (!UserAdminFlagCheck(ar.Flags))
             {
                 _sawmill.Warning($"{Player} tried to give a rank permissions above their authorization.");
@@ -227,14 +248,13 @@ namespace Content.Server.Administration.UI
             _sawmill.Info($"{Player} added admin rank {rank.Name}/{flagText}.");
         }
 
-        private async Task HandleRemoveAdmin(RemoveAdmin ra)
+        private async Task HandleRemoveAdmin(RemoveAdmin ra, uint permissionRevision) // Arcane-Edit: Message > Message and permission revision
         {
             var admin = await _db.GetAdminDataForAsync(ra.UserId);
-            if (admin == null)
-            {
-                // Doesn't exist.
+            // Arcane-Edit-Start
+            if (admin == null || !CanChangePermissions(permissionRevision))
                 return;
-            }
+            // Arcane-Edit-End
 
             if (!CanTouchAdmin(admin))
             {
@@ -254,25 +274,25 @@ namespace Content.Server.Administration.UI
             }
         }
 
-        private async Task HandleUpdateAdmin(UpdateAdmin ua)
+        private async Task HandleUpdateAdmin(UpdateAdmin ua, uint permissionRevision) // Arcane-Edit: Message > Message and permission revision
         {
             if (!CheckCreatePerms(ua.PosFlags, ua.NegFlags))
             {
                 return;
             }
 
-            var (bad, rankName) = await FetchAndCheckRank(ua.RankId);
-            if (bad)
-            {
-                return;
-            }
-
+            // Arcane-Edit-Start: Read the target before the proposed rank, then validate both without another await.
             var admin = await _db.GetAdminDataForAsync(ua.UserId);
             if (admin == null)
-            {
-                // Was removed in the mean time I guess?
                 return;
-            }
+
+            var newRank = ua.RankId is { } rankId ? await _db.GetAdminRankAsync(rankId) : null;
+            if (!CanChangePermissions(permissionRevision) || !CheckCreatePerms(ua.PosFlags, ua.NegFlags) ||
+                !CanAssignRank(ua.RankId, newRank))
+                return;
+
+            var rankName = newRank?.Name;
+            // Arcane-Edit-End
 
             if (!CanTouchAdmin(admin))
             {
@@ -280,10 +300,7 @@ namespace Content.Server.Administration.UI
                 return;
             }
 
-            // Arcane-Start
-            var newRank = ua.RankId is { } newRankId ? await _db.GetAdminRankAsync(newRankId) : null;
-            var permissionReduction = IsPermissionReduction(admin, ua, newRank);
-            // Arcane-End
+            var permissionReduction = IsPermissionReduction(admin, ua, newRank); // Arcane
 
             admin.Title = ua.Title;
             admin.AdminRankId = ua.RankId;
@@ -310,7 +327,7 @@ namespace Content.Server.Administration.UI
             }
         }
 
-        private async Task HandleCreateAdmin(AddAdmin ca)
+        private async Task HandleCreateAdmin(AddAdmin ca, uint permissionRevision) // Arcane-Edit: Message > Message and permission revision
         {
             if (!CheckCreatePerms(ca.PosFlags, ca.NegFlags))
             {
@@ -355,13 +372,14 @@ namespace Content.Server.Administration.UI
                 return;
             }
 
-            var (bad, rankName) = await FetchAndCheckRank(ca.RankId);
-            if (bad)
-            {
+            // Arcane-Edit-Start: Revalidate the actor after all asynchronous reads.
+            var rank = ca.RankId is { } rankId ? await _db.GetAdminRankAsync(rankId) : null;
+            if (!CanChangePermissions(permissionRevision) || !CheckCreatePerms(ca.PosFlags, ca.NegFlags) ||
+                !CanAssignRank(ca.RankId, rank))
                 return;
-            }
 
-            rankName ??= "<no rank>";
+            var rankName = rank?.Name ?? "<no rank>";
+            // Arcane-Edit-End
 
             var admin = new Admin
             {
@@ -427,38 +445,42 @@ namespace Content.Server.Administration.UI
             return true;
         }
 
-        private async Task<(bool bad, string?)> FetchAndCheckRank(int? rankId)
+        // Arcane-Edit-Start: Validate the rank snapshot read by the caller at the final authorization check.
+        private bool CanAssignRank(int? rankId, DbAdminRank? rank)
         {
-            string? ret = null;
-            if (rankId is { } r)
+            if (rankId == null)
+                return true;
+
+            if (rank == null)
             {
-                var rank = await _db.GetAdminRankAsync(r);
-                if (rank == null)
-                {
-                    // Tried to set to nonexistent rank.
-                    _sawmill.Warning($"{Player} tried to assign nonexistent admin rank.");
-                    return (true, null);
-                }
-
-                ret = rank.Name;
-
-                var rankFlags = AdminFlagsHelper.NamesToFlags(rank.Flags.Select(p => p.Flag));
-                if (!UserAdminFlagCheck(rankFlags))
-                {
-                    // Can't assign a rank with flags you don't have yourself.
-                    _sawmill.Warning($"{Player} tried to assign admin rank above their authorization.");
-                    return (true, null);
-                }
+                _sawmill.Warning($"{Player} tried to assign nonexistent admin rank.");
+                return false;
             }
 
-            return (false, ret);
+            if (!CanTouchRank(rank))
+            {
+                _sawmill.Warning($"{Player} tried to assign admin rank above their authorization.");
+                return false;
+            }
+
+            return true;
         }
+        // Arcane-Edit-End
 
         private async void LoadFromDb()
         {
+            // Arcane-Start
+            if (!CanUseView())
+                return;
+            // Arcane-End
+
             StateDirty();
             _isLoading = true;
             var (admins, ranks) = await _db.GetAllAdminAndRanksAsync();
+            // Arcane-Start
+            if (!CanUseView())
+                return;
+            // Arcane-End
 
             _admins.Clear();
             _admins.AddRange(admins);
@@ -484,6 +506,20 @@ namespace Content.Server.Administration.UI
         {
             return AdminFlagsHelper.FlagsToNames(flags).Select(f => new AdminRankFlag {Flag = f}).ToList();
         }
+
+        // Arcane-Start
+        private bool CanUseView()
+        {
+            return !_viewClosed && Player.Channel.IsConnected &&
+                   _playerManager.TryGetSessionById(Player.UserId, out var session) &&
+                   ReferenceEquals(session, Player) && UserAdminFlagCheck(AdminFlags.Permissions);
+        }
+
+        private bool CanChangePermissions(uint permissionRevision)
+        {
+            return permissionRevision == _permissionRevision && CanUseView();
+        }
+        // Arcane-End
 
         private bool UserAdminFlagCheck(AdminFlags flags)
         {

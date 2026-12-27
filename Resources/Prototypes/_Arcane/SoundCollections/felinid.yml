@@ -50,3 +50,12 @@
   id: FelinidPurrs
   files:
   - /Audio/_Arcane/Voice/Felinid/cat_purr1.ogg
+
+- type: soundCollection
+  id: HarpyMeows
+  files:
+  - /Audio/_Arcane/Voice/Felinid/cat_meow1.ogg
+  - /Audio/_Arcane/Voice/Felinid/cat_meow2.ogg
+  - /Audio/_Arcane/Voice/Felinid/cat_meow3.ogg
+  - /Audio/Items/Toys/meow1.ogg
+  - /Audio/Animals/cat_meow.ogg

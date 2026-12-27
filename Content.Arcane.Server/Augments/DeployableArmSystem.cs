@@ -12,6 +12,8 @@ using Content.Shared.Hands.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction.Components;
 using Content.Shared.Popups;
+using Content.Shared.Power.Components;
+using Content.Shared.PowerCell;
 using Content.Shared.Silicons.Borgs.Components;
 using Content.Shared.Toggleable;
 using Content.Shared.Weapons.Melee.Events;
@@ -28,6 +30,7 @@ public sealed partial class DeployableArmSystem : EntitySystem
     [Dependency] private IRobustRandom _random = default!;
     [Dependency] private DamageableSystem _damageable = default!;
     [Dependency] private SharedEmpSystem _emp = default!;
+    [Dependency] private PowerCellSystem _powerCell = default!;
     [Dependency] private FlammableSystem _flammable = default!;
     [Dependency] private SharedActionsSystem _actions = default!;
     [Dependency] private SharedAudioSystem _audio = default!;
@@ -61,8 +64,17 @@ public sealed partial class DeployableArmSystem : EntitySystem
 
         foreach (var target in args.HitEntities)
         {
-            if (HasComp<SiliconComponent>(target) || HasComp<BorgChassisComponent>(target))
-                _emp.TryEmpEffects(target, ent.Comp.EmpEnergy, ent.Comp.EmpDuration, args.User);
+            var silicon = CompOrNull<SiliconComponent>(target);
+            if (silicon == null && !HasComp<BorgChassisComponent>(target))
+                continue;
+
+            if (!_emp.TryEmpEffects(target, ent.Comp.EmpEnergy, ent.Comp.EmpDuration, args.User))
+                continue;
+
+            // A direct EMP also affects the replaceable IPC power cell, not a second built-in battery.
+            if (silicon is { BatteryPowered: true } && !HasComp<BatteryComponent>(target) &&
+                _powerCell.TryGetBatteryFromSlot(target, out var battery))
+                _emp.TryEmpEffects(battery.Value.Owner, ent.Comp.EmpEnergy, ent.Comp.EmpDuration, args.User);
         }
     }
 

@@ -95,6 +95,7 @@ public abstract partial class SharedWieldableSystem : EntitySystem
         if (TryComp<WieldableComponent>(uid, out var wieldable) &&
             !wieldable.Wielded &&
             !HasComp<NoWieldNeededComponent>(args.User) // Goobstation
+            && !_gun.HasPairedGunMastery(args.User) // Arcane
             )
         {
             args.Cancel();
@@ -102,7 +103,7 @@ public abstract partial class SharedWieldableSystem : EntitySystem
             var time = _timing.CurTime;
             if (time > component.LastPopup + component.PopupCooldown &&
                 //!(HasComp<MeleeWeaponComponent>(uid) && // Trauma - many guns have melee for barrel/stock hits
-                !HasComp<MeleeRequiresWieldComponent>(uid))
+                !HasComp<MeleeRequiresWieldComponent>(uid) && !args.Quiet) // Arcane-Edit: !HasComp<MeleeRequiresWieldComponent>(uid) > !HasComp<MeleeRequiresWieldComponent>(uid) && !args.Quiet
             {
                 component.LastPopup = time;
                 var message = Loc.GetString("wieldable-component-requires", ("item", uid));
@@ -131,9 +132,13 @@ public abstract partial class SharedWieldableSystem : EntitySystem
 
     private void OnGunRefreshModifiers(Entity<GunWieldBonusComponent> bonus, ref GunRefreshModifiersEvent args)
     {
+        // Arcane-Edit-Start: The cigar grants the existing wield bonus without mutating gun fields.
         if (TryComp(bonus, out WieldableComponent? wield) &&
-            (wield.Wielded)
-            )
+            (wield.Wielded ||
+             _hands.IsHeld(bonus.Owner, out var holder) &&
+             _gun.HasPairedGunMastery(holder.Value) &&
+             !(TryComp<NoWieldNeededComponent>(holder, out var noWield) && noWield.GetBonus)))
+        // Arcane-Edit-End
         {
             args.MinAngle += bonus.Comp.MinAngle;
             args.MaxAngle += bonus.Comp.MaxAngle;

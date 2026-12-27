@@ -1242,13 +1242,41 @@
   description: uplink-holo-cigar-desc
   productEntity: HoloCigar
   cost:
-    Telecrystal: 5 # was 35, if you ever make it a non meme item raise it back and remove from emagged cig vendor
+    Telecrystal: 35 # Arcane-Edit: 5 > 35
   categories:
   - UplinkWearables
   conditions:
   - !type:BuyerSpeciesCondition
     whitelist:
     - Human
+  # Arcane-Start
+  - !type:StoreWhitelistCondition
+    blacklist:
+      tags:
+      - NukeOpsUplink
+      - ContravendUplink
+  # Arcane-End
+
+# Arcane-Start
+- type: listing
+  id: NukeOpsUplinkHoloCigar
+  name: uplink-holo-cigar-name
+  description: uplink-holo-cigar-desc
+  productEntity: HoloCigar
+  cost:
+    Telecrystal: 70
+  categories:
+  - UplinkWearables
+  conditions:
+  - !type:BuyerSpeciesCondition
+    whitelist:
+    - Human
+  - !type:StoreWhitelistCondition
+    whitelist:
+      tags:
+      - NukeOpsUplink
+      - ContravendUplink
+# Arcane-End
 
 # Arcane-Start
 - type: listing

@@ -52,6 +52,7 @@
   - type: EmitSoundOnLand
     sound:
       collection: LasersDrop
+  - type: Multishot # Arcane
 
 - type: entity
   parent: [BaseWeaponCustomCell, BasePistolWhip, BaseSidearmFlashlightMount] # Arcane

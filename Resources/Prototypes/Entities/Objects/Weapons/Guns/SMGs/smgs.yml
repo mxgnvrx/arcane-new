@@ -58,6 +58,7 @@
       gun_chamber: !type:ContainerSlot
   - type: StaticPrice
     price: 500
+  - type: Multishot # Arcane
 
 - type: entity
   name: Atreides

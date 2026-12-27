@@ -80283,11 +80283,6 @@ entities:
     - type: Transform
       parent: 2
       pos: -14.5,22.5
-    - type: Door
-      state: Closing
-      secondsUntilStateChange: -794.51965
-    - type: Firelock
-      emergencyCloseCooldown: 6150.3938516
   - uid: 11649
     components:
     - type: Transform

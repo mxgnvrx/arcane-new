@@ -67,6 +67,7 @@
     sound:
       collection: RiflesDrop
   # Goobstation edit end
+  - type: Multishot # Arcane
 
 - type: entity
   name: AKM

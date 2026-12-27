@@ -4,7 +4,7 @@
   id: ChiefMedicalOfficer
   guides:
   - Medical
-  - Command
+  # - Command # Arcane-Edit: Command > removed (already in base job)
   - Chemicals
   - Virology
   access:

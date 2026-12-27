@@ -2,6 +2,7 @@
 
 using Content.Client.UserInterface.Controls;
 using Content.Trauma.Shared.ChemiCompiler;
+using Content.Trauma.Common.ChemiCompiler; // Arcane
 
 namespace Content.Trauma.Client.ChemiCompiler.UI;
 
@@ -90,7 +91,7 @@ public sealed partial class ChemiCompilerWindow : FancyWindow
     /// </summary>
     public void SetOwner(EntityUid owner)
     {
-        MaterialsList.SetOwner(owner);
+        MaterialsList.SetOwner(owner, ChemiCompilerUiKey.Key); // Arcane-Edit: SetOwner(owner) > SetOwner(owner, ChemiCompilerUiKey.Key)
     }
 
     public void UpdateState(ChemiCompilerState state)

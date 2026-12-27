@@ -241,37 +241,64 @@ public sealed partial class PdaMessengerTest : InteractionTest
         await RunTicks(30);
         await OpenMessenger(sender);
 
-        string recipientId = null!, id = null!;
-        uint? receiveFrequency = null;
+        // Keep delivery and the subsequent relay refresh in one server tick. The periodic registration
+        // must not run while reception is disabled or send a history snapshot before the pin.
         await Server.WaitAssertion(() =>
         {
-            recipientId = Card(recipient).UserId!;
-            id = PdaMessengerConversation.GetId(Card(sender).UserId!, recipientId);
+            var senderId = Card(sender).UserId!;
+            var recipientId = Card(recipient).UserId!;
+            var id = PdaMessengerConversation.GetId(senderId, recipientId);
+            var senderUid = SEntMan.GetEntity(sender);
+            var recipientUid = SEntMan.GetEntity(recipient);
+            var relayDevice = SComp<DeviceNetworkComponent>(_relay);
+            var relayAddress = relayDevice.Address;
+            var frequency = relayDevice.ReceiveFrequency;
+            Assert.That(frequency, Is.Not.Null);
             Assert.That(Relay.Directory.Keys, Does.Contain(recipientId));
-            var uid = SEntMan.GetEntity(recipient);
-            var network = SEntMan.GetComponent<DeviceNetworkComponent>(uid);
-            receiveFrequency = network.ReceiveFrequency;
+            Assert.That(Relay.Directory[senderId].Loader, Is.EqualTo(senderUid));
+            Assert.That(Relay.Directory[recipientId].Loader, Is.EqualTo(recipientUid));
+            Assert.That(Cartridge(sender).Server, Is.EqualTo(relayAddress));
+            Assert.That(Cartridge(recipient).Server, Is.EqualTo(relayAddress));
+
+            var network = SEntMan.GetComponent<DeviceNetworkComponent>(recipientUid);
+            var receiveFrequency = network.ReceiveFrequency;
             Assert.That(receiveFrequency, Is.Not.Null);
             Assert.That(network.ReceiveAll, Is.False);
-            SEntMan.System<DeviceNetworkSystem>().SetReceiveFrequency(uid, null);
-        });
+            var deviceNetwork = SEntMan.System<DeviceNetworkSystem>();
+            int postId;
 
-        await Send(sender, new PdaMessengerSendMessage(recipientId, "First missed delivery"));
-        int postId = default;
-        await Server.WaitAssertion(() =>
-        {
-            postId = Relay.Conversations[id].Messages.Single().Id;
-            IReadOnlyDictionary<string, PdaMessengerConversation> history = Card(recipient).History;
-            Assert.That(history.ContainsKey(id), Is.False);
-            SEntMan.System<DeviceNetworkSystem>().SetReceiveFrequency(SEntMan.GetEntity(recipient), receiveFrequency);
-        });
+            deviceNetwork.SetReceiveFrequency(recipientUid, null);
+            try
+            {
+                var send = new CartridgeUiMessage(new PdaMessengerUiMessageEvent(
+                    new PdaMessengerSendMessage(recipientId, "First missed delivery")))
+                {
+                    Actor = SPlayer,
+                    UiKey = PdaUiKey.Key,
+                };
+                SEntMan.System<SharedUserInterfaceSystem>().RaiseUiMessage(senderUid, PdaUiKey.Key, send);
+                postId = Relay.Conversations[id].Messages.Single().Id;
+                IReadOnlyDictionary<string, PdaMessengerConversation> missed = Card(recipient).History;
+                Assert.That(missed.ContainsKey(id), Is.False);
+            }
+            finally
+            {
+                deviceNetwork.SetReceiveFrequency(recipientUid, receiveFrequency);
+            }
 
-        // A genuine pin refresh can be the first snapshot after reception resumes, before the next keepalive.
-        await WaitToPost();
-        await Send(sender, new PdaMessengerCommand(PdaMessengerAction.Pin, id, postId));
-        await Pair.RunUntilSynced();
-        await Server.WaitAssertion(() =>
-        {
+            // The pin refresh, not an earlier delivery or history request, must be the first snapshot.
+            IReadOnlyDictionary<string, PdaMessengerConversation> beforePin = Card(recipient).History;
+            Assert.That(beforePin.ContainsKey(id), Is.False);
+            // Exercise the real relay protocol without waiting for the unrelated UI post cooldown.
+            var pin = new PdaMessengerMutationPayload
+            {
+                SenderId = senderId,
+                ConversationId = id,
+                MessageId = postId,
+                Action = PdaMessengerAction.Pin,
+                Text = string.Empty,
+            };
+            Assert.That(deviceNetwork.SendPacket(senderUid, relayAddress, ref pin, frequency), Is.True);
             Assert.That(Relay.Conversations[id].PinnedMessageId, Is.EqualTo(postId));
             IReadOnlyDictionary<string, PdaMessengerConversation> history = Card(recipient).History;
             Assert.That(history.TryGetValue(id, out var conversation), Is.True);

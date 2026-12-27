@@ -43,6 +43,8 @@ using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 
+using CancellationTokenSource = System.Threading.CancellationTokenSource; // Arcane
+
 namespace Content.Server.GameTicking.Rules;
 
 /// <inheritdoc/>
@@ -69,6 +71,8 @@ public sealed partial class ServerNukeopsRuleSystem : NukeopsRuleSystem
 
     private static readonly ProtoId<CurrencyPrototype> TelecrystalCurrencyPrototype = "Telecrystal";
     private static readonly ProtoId<TagPrototype> NukeOpsUplinkTagPrototype = "NukeOpsUplink";
+
+    private CancellationTokenSource? _incorrectLocationRoundEnd; // Arcane
 
     #region Event Handlers
     protected override void AppendRoundEndText(Entity<NukeopsRuleComponent> rule,
@@ -199,19 +203,28 @@ public sealed partial class ServerNukeopsRuleSystem : NukeopsRuleSystem
                 nukeops.WinConditions.Add(WinCondition.NukeExplodedOnIncorrectLocation);
             }
 
-            // <Trauma> - replace gamerule-specific shitcode, nuke exploding means round ended
-            // Timer.Spawn is evil but round ending shitcode is worse
-            Timer.Spawn(TimeSpan.FromSeconds(10), () =>
+            // Arcane-Edit-Start: One delayed round end for this round, cancelled on any round transition.
+            if (_incorrectLocationRoundEnd == null && GameTicker.RunLevel == GameRunLevel.InRound)
             {
-                _roundEndSystem.EndRound();
-            });
-            // </Trauma>
+                _incorrectLocationRoundEnd = new CancellationTokenSource();
+                Timer.Spawn(TimeSpan.FromSeconds(10), () => _roundEndSystem.EndRound(), _incorrectLocationRoundEnd.Token);
+            }
+            // Arcane-Edit-End
         }
     }
 
     [SubscribeLocalEvent]
     private void OnRunLevelChanged(GameRunLevelChangedEvent ev)
     {
+        // Arcane-Start
+        if (ev.New != GameRunLevel.InRound && _incorrectLocationRoundEnd != null)
+        {
+            _incorrectLocationRoundEnd.Cancel();
+            _incorrectLocationRoundEnd.Dispose();
+            _incorrectLocationRoundEnd = null;
+        }
+        // Arcane-End
+
         if (ev.New is not GameRunLevel.PostRound)
             return;
 

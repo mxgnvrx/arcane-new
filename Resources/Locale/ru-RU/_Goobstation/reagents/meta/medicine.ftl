@@ -16,7 +16,8 @@ reagent-desc-monover = Относительно простой антидот, �
 reagent-name-synthcells = синтоклетки
 reagent-desc-synthcells = Искусственно созданные "клетки", которые быстро уничтожают и заменяют любые дефектные. Работают как при внешнем, так и при внутреннем применении. Действуют даже на мёртвых.
 reagent-name-salicylic-acid = салициловая кислота
-reagent-desc-salicylic-acid = Мощное исцеляющее средство, отлично восстанавливающее самые сильно повреждённые тела. Трудно вызвать передозировку.
+# Arcane-Edit: Corpse restoration > living patients; exclude actively bleeding wounds
+reagent-desc-salicylic-acid = Мощное средство для лечения механических повреждений у живых пациентов. Не останавливает кровотечение и не заживляет кровоточащие раны. Трудно вызвать передозировку.
 reagent-name-oxandrolone = оксандролон
 reagent-desc-oxandrolone = Желатиноподобное вещество, ускоряющее заживление ожогов. Трудно вызвать передозировку.
 reagent-name-pentenic-acid = пентеновая кислота

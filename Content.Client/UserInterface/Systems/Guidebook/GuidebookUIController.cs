@@ -235,7 +235,7 @@ public sealed partial class GuidebookUIController : UIController, IOnStateEntere
                 Log.Error($"Encountered unknown guide prototype: {guideId}");
                 continue;
             }
-            guides.Add(guideId, guide);
+            guides.TryAdd(guideId, guide); // Arcane-Edit: Add > TryAdd to tolerate repeated guide IDs.
         }
 
         OpenGuidebook(guides, rootEntries, forceRoot, includeChildren, selected);

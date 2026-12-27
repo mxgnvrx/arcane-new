@@ -7,3 +7,9 @@ public enum StainVisualLayers : byte
 {
     Layer
 }
+
+[Serializable, NetSerializable]
+public enum StainVisuals : byte
+{
+    Color
+}

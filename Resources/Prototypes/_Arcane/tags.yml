@@ -247,3 +247,6 @@
 
 - type: Tag
   id: ArcanePitbikeTrim
+
+- type: Tag
+  id: FoodTinMRE

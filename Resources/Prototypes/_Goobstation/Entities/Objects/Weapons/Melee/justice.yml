@@ -252,3 +252,8 @@
 #          params:
 #            variation: 0.250
       # Arcane-Edit-End
+  # Arcane-Start
+  - type: TTS
+    voice: Dazzle_dota_2
+    effect: robotic
+  # Arcane-End

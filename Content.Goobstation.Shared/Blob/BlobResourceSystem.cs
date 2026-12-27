@@ -13,6 +13,12 @@ public abstract partial class BlobResourceSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnSpecialPulse(Entity<BlobResourceComponent> ent, ref BlobSpecialPulseEvent args)
     {
+        // Arcane-Start
+        if (TerminatingOrDeleted(ent) || EntityManager.IsQueuedForDeletion(ent)
+            || TerminatingOrDeleted(args.Core) || EntityManager.IsQueuedForDeletion(args.Core))
+            return;
+        // Arcane-End
+
         var points = ent.Comp.PointsPerPulsed + args.Chem.BonusPoints;
         if (!_core.ChangeBlobPoint(args.Core, points) ||
             args.Core.Comp.Observer is not { } user)

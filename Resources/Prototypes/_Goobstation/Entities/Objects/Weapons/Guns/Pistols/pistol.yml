@@ -50,9 +50,10 @@
     tags:
     - WeaponPistolDualetta
   - type: Multishot
-    missChance: 0
-    spreadMultiplier: 1
-    spreadAddition: 0
+    # Arcane-Edit-Start: Dualetta retains no paired spread penalty.
+    oneHandedSpreadBonus: 0
+    twoHandedSpreadBonus: 0
+    # Arcane-Edit-End
   - type: RequiresDualWield
     whitelist:
       tags:

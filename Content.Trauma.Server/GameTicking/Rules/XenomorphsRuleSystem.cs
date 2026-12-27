@@ -278,9 +278,15 @@ public sealed partial class XenomorphsRuleSystem : GameRuleSystem<XenomorphsRule
             component.WinType = XenoWinType.CrewMajor;
             component.WinConditions.Add(XenoWinCondition.AllReproduceXenoDead);
             ForceEndSelf(uid, gameRule);
+            return; // Arcane
         }
 
-        if (xenomorphs.Count / (float) (xenomorphs.Count + GetHumans(stationGrids, true).Count) >= 1)
+        // Arcane-Start: Larva spawners can keep the rule active without any living xenomorphs.
+        if (xenomorphs.Count == 0)
+            return;
+        // Arcane-End
+
+        if (GetHumans(stationGrids, true).Count == 0) // Arcane-Edit: Xeno ratio >= 1 > no remaining humans after living-xeno check
         {
             component.WinType = XenoWinType.XenoMajor;
             component.WinConditions.Add(XenoWinCondition.AllCrewDead);

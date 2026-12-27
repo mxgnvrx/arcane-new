@@ -129,6 +129,7 @@
   # </Trauma>
   - EmergencyNitrogen
   - EmergencyOxygen
+  - EmergencyOxygenMeat # Arcane
   - LoadoutSpeciesVoxNitrogen
   - EmergencyWaterVapor # Arcane
 
@@ -674,6 +675,7 @@
   # </Trauma>
   - EmergencyNitrogenClown
   - EmergencyOxygenClown
+  - EmergencyOxygenClownMeat # Arcane
   - LoadoutSpeciesVoxNitrogen
   - EmergencyWaterVaporClown # Arcane
 
@@ -1105,6 +1107,7 @@
   # </Trauma>
   - EmergencyNitrogenExtended
   - EmergencyOxygenExtended
+  - EmergencyOxygenExtendedMeat # Arcane
   - LoadoutSpeciesVoxNitrogen
   - EmergencyWaterVaporExtended # Arcane
 
@@ -1471,6 +1474,7 @@
   loadouts:
   - EmergencyNitrogenSecurity
   - EmergencyOxygenSecurity
+  - EmergencyOxygenSecurityMeat # Arcane
   - EmergencyPlasmaSecurity
   - LoadoutSpeciesVoxNitrogen
   - LoadoutSpeciesPlasma # Goobstation
@@ -1559,6 +1563,7 @@
   loadouts:
   - EmergencyNitrogenExtendedAntag
   - EmergencyOxygenExtendedAntag
+  - EmergencyOxygenExtendedAntagMeat # Arcane
   - LoadoutSpeciesVoxNitrogen
 
 - type: loadoutGroup
@@ -1569,6 +1574,7 @@
   loadouts:
   - EmergencyNitrogenSyndicate
   - EmergencyOxygenSyndicate
+  - EmergencyOxygenSyndicateMeat # Arcane
   - EmergencyPlasmaSyndicate
   - LoadoutSpeciesVoxNitrogen
   - LoadoutSpeciesPlasma # Goobstation

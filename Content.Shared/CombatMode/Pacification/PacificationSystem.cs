@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Content.Shared.Actions;
 using Content.Shared.Alert;
 using Content.Shared.FixedPoint;
 using Content.Shared.IdentityManagement;
@@ -15,7 +14,6 @@ namespace Content.Shared.CombatMode.Pacification;
 public sealed partial class PacificationSystem : EntitySystem
 {
     [Dependency] private AlertsSystem _alertsSystem = default!;
-    [Dependency] private SharedActionsSystem _actionsSystem = default!;
     [Dependency] private SharedCombatModeSystem _combatSystem = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private IGameTiming _timing = default!;
@@ -69,7 +67,10 @@ public sealed partial class PacificationSystem : EntitySystem
         // Arcane-Edit-End
 
         // Disallow firing guns in all cases.
-        ShowPopup(ent, args.Used, "pacified-cannot-fire-gun");
+        // Arcane-Edit-Start: Both hands share one attempted input and its popup cooldown.
+        if (!args.Quiet)
+            ShowPopup(ent, args.Used, "pacified-cannot-fire-gun");
+        // Arcane-Edit-End
         args.Cancel();
     }
 
@@ -92,17 +93,14 @@ public sealed partial class PacificationSystem : EntitySystem
 
     private void OnStartup(EntityUid uid, PacifiedComponent component, ComponentStartup args)
     {
+        // Arcane-Edit-Start: Compose combat toggle restrictions with other sources.
+        _combatSystem.SetCombatToggleBlocked<PacifiedComponent>(uid, component.DisallowAllCombat);
         if (!TryComp<CombatModeComponent>(uid, out var combatMode))
             return;
 
         if (component.DisallowDisarm && combatMode.CanDisarm != null)
             _combatSystem.SetCanDisarm(uid, false, combatMode);
-
-        if (component.DisallowAllCombat)
-        {
-            _combatSystem.SetInCombatMode(uid, false, combatMode);
-            _actionsSystem.SetEnabled(combatMode.CombatToggleActionEntity, false);
-        }
+        // Arcane-Edit-End
 
         _alertsSystem.ShowAlert(uid, component.PacifiedAlert);
     }
@@ -110,6 +108,7 @@ public sealed partial class PacificationSystem : EntitySystem
     private void OnShutdown(EntityUid uid, PacifiedComponent component, ref ComponentShutdown args)
     {
         NotifyPunishmentPacifiedShutdown(uid); // Arcane
+        _combatSystem.SetCombatToggleBlocked<PacifiedComponent>(uid, false); // Arcane
         if (!TryComp<CombatModeComponent>(uid, out var combatMode))
             return;
 
@@ -122,7 +121,6 @@ public sealed partial class PacificationSystem : EntitySystem
         {
             if (combatMode.CanDisarm != null)
                 _combatSystem.SetCanDisarm(uid, true, combatMode);
-            _actionsSystem.SetEnabled(combatMode.CombatToggleActionEntity, true);
         }
         // Arcane-Edit-End
         _alertsSystem.ClearAlert(uid, component.PacifiedAlert);

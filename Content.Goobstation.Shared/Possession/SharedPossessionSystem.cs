@@ -161,5 +161,6 @@ public abstract partial class SharedPossessionSystem : EntitySystem
     }
 }
 
+[ByRefEvent] // Arcane
 [Serializable, NetSerializable]
 public record struct BeforeMindPossessEvent(bool DoesImmuneBlock, bool DoesMindshieldBlock, bool DoesChaplainBlock, bool Cancelled = false, string Message = "");

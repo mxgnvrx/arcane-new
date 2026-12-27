@@ -30,6 +30,7 @@ public abstract partial class SharedCombatModeSystem : EntitySystem
     {
         _actionsSystem.AddAction(uid, ref component.CombatToggleActionEntity, component.CombatToggleAction);
         Dirty(uid, component);
+        ApplyCombatToggleBlock(uid, component); // Arcane
     }
 
     protected virtual void OnShutdown(EntityUid uid, CombatModeComponent component, ref ComponentShutdown args) // Arcane-Edit: private void > protected virtual void
@@ -45,6 +46,10 @@ public abstract partial class SharedCombatModeSystem : EntitySystem
             return;
 
         args.Handled = true;
+        // Arcane-Start
+        if (IsCombatToggleBlocked(uid))
+            return;
+        // Arcane-End
         SetInCombatMode(uid, !component.IsInCombatMode, component);
 
         var msg = component.IsInCombatMode ? "action-popup-combat-enabled" : "action-popup-combat-disabled";

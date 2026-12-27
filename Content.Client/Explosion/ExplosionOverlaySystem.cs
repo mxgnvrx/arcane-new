@@ -25,6 +25,7 @@ public sealed partial class ExplosionOverlaySystem : EntitySystem
 
         SubscribeLocalEvent<ExplosionVisualsComponent, ComponentInit>(OnExplosionInit);
         SubscribeLocalEvent<ExplosionVisualsComponent, ComponentRemove>(OnCompRemove);
+        SubscribeLocalEvent<ExplosionVisualsTexturesComponent, ComponentRemove>(OnTexturesRemove); // Arcane
         SubscribeLocalEvent<ExplosionVisualsComponent, ComponentHandleState>(OnExplosionHandleState);
         _overlayMan.AddOverlay(new ExplosionOverlay(_appearance));
     }
@@ -51,9 +52,19 @@ public sealed partial class ExplosionOverlaySystem : EntitySystem
 
     private void OnCompRemove(EntityUid uid, ExplosionVisualsComponent component, ComponentRemove args)
     {
-        if (TryComp(uid, out ExplosionVisualsTexturesComponent? textures) && !Deleted(textures.LightEntity))
+        // Arcane-Edit-Start
+        if (!TerminatingOrDeleted(uid))
+            RemComp<ExplosionVisualsTexturesComponent>(uid);
+        // Arcane-Edit-End
+    }
+
+    // Arcane-Start
+    private void OnTexturesRemove(EntityUid uid, ExplosionVisualsTexturesComponent textures, ComponentRemove args)
+    {
+        if (!Deleted(textures.LightEntity))
             QueueDel(textures.LightEntity);
     }
+    // Arcane-End
 
     private void OnExplosionInit(EntityUid uid, ExplosionVisualsComponent component, ComponentInit args)
     {

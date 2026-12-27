@@ -32,6 +32,9 @@ public sealed partial class ArmorPointBlankSystem : EntitySystem
             return;
 
         args.Msg.PushNewline();
-        args.Msg.AddMarkupOrThrow($"Protection is [color=red]multplied by {ent.Comp.ResistancePenalty}x[/color] within a {ent.Comp.Range}m range on precise hit");
+        // Arcane-Edit-Start
+        args.Msg.AddMarkupOrThrow(Loc.GetString("armor-point-blank-examine",
+            ("multiplier", ent.Comp.ResistancePenalty), ("range", ent.Comp.Range)));
+        // Arcane-Edit-End
     }
 }

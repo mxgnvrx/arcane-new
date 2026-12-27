@@ -14,6 +14,13 @@
     sprite: _Goobstation/Clothing/Belt/geminiprojector.rsi
     size: Large
   - type: CloneProjector
+    ghostRoleBanAntag: TempGeminiGhostRoleAntag
+    ghostRoleRequirements:
+    - !type:OverallPlaytimeRequirement
+      time: 5h
+    - !type:RoleTimeRequirement
+      role: JobScientist
+      time: 5h
     damageOnDestroyed:
       types:
         Blunt: 3.33

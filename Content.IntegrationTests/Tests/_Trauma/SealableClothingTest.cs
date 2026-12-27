@@ -10,6 +10,10 @@ using Content.Trauma.Common.Inventory;
 using Content.Trauma.Shared.Clothing;
 using Content.Trauma.Shared.Clothing.MultiToggleable;
 using Content.Trauma.Shared.Clothing.Sealable;
+// Arcane-Start
+using Content.Shared.StatusEffectNew;
+using Content.Shared.Stunnable;
+// Arcane-End
 
 namespace Content.IntegrationTests.Tests._Trauma;
 
@@ -20,6 +24,11 @@ public sealed class SealableClothingTest : InteractionTest
     // Use these to test overslotting and preserving suitstorage clothing when toggling modsuit piece
     private static readonly EntProtoId TankHarness = "ClothingOuterVestTank";
     private static readonly EntProtoId OxygenTank = "OxygenTank";
+    // Arcane-Start
+    private static readonly EntProtoId Beret = "ClothingHeadHatBeret";
+    private static readonly EntProtoId BlackGloves = "ClothingHandsGlovesColorBlack";
+    private static readonly EntProtoId BlackShoes = "ClothingShoesColorBlack";
+    // Arcane-End
     private static readonly ProtoId<InventorySlotPrototype> Back = "back";
     private static readonly ProtoId<InventorySlotPrototype> OuterClothing = "outerClothing";
     private static readonly ProtoId<InventorySlotPrototype> SuitStorage = "suitstorage";
@@ -45,12 +54,17 @@ public sealed class SealableClothingTest : InteractionTest
         var mob = SPlayer;
         var harness = EntityUid.Invalid;
         var tank = EntityUid.Invalid;
+        // Arcane-Start
+        var hat = EntityUid.Invalid;
+        var gloves = EntityUid.Invalid;
+        var shoes = EntityUid.Invalid;
+        // Arcane-End
 
         var modsuit = SEntMan.GetEntity(await SpawnTarget(Modsuit));
         var toggleable = SComp<MultiToggleableClothingComponent>(modsuit);
         var control = SComp<SealableClothingControlComponent>(modsuit);
 
-        await Server.WaitPost(() =>
+        await Server.WaitAssertion(() => // Arcane-Edit: WaitPost > WaitAssertion
         {
             // Equip everything and toggle modsuit pieces
             Assert.That(_inventory.TryEquip(mob, modsuit, Back, silent: true), "Failed to equip modsuit.");
@@ -60,6 +74,15 @@ public sealed class SealableClothingTest : InteractionTest
 
             tank = SSpawn(OxygenTank, coords);
             Assert.That(_inventory.TryEquip(mob, tank, SuitStorage, silent: true), "Failed to equip oxygen tank.");
+
+            // Arcane-Start
+            hat = SSpawn(Beret, coords);
+            gloves = SSpawn(BlackGloves, coords);
+            shoes = SSpawn(BlackShoes, coords);
+            Assert.That(_inventory.TryEquip(mob, hat, Head, silent: true), Is.True);
+            Assert.That(_inventory.TryEquip(mob, gloves, "gloves", silent: true), Is.True);
+            Assert.That(_inventory.TryEquip(mob, shoes, "shoes", silent: true), Is.True);
+            // Arcane-End
 
             Assert.That(_toggleable.ToggleClothing(mob, mob, (modsuit, toggleable)), "Failed to toggle clothing after equipping modsuit");
 
@@ -76,13 +99,36 @@ public sealed class SealableClothingTest : InteractionTest
             Assert.That(attached.ClothingContainer.Contains(harness), "Failed to overslot modsuit piece over outer clothing");
             Assert.That(_inventory.TryGetSlotEntity(mob, SuitStorage, out var suitStorage) && suitStorage == tank, "Failed to preserve suit storage item after toggling modsuit piece");
 
+            // Arcane-Start: Restoring the previous equipment does not require the wearer to act.
+            var helper = SSpawn(Urist, coords.Offset(new Vector2(0.8f, 0)));
+            var stun = SEntMan.System<SharedStunSystem>();
+            Assert.That(stun.TryAddStunDuration(mob, TimeSpan.FromSeconds(1)), Is.True, "Failed to stun wearer");
+            Assert.That(SEntMan.HasComponent<StunnedComponent>(mob), Is.True, "Wearer must be unable to self-equip");
+            Assert.That(_toggleable.ToggleClothing(mob, helper, (modsuit, toggleable)), Is.True, "Foreign undeployment failed");
+            Assert.That(_inventory.TryGetSlotEntity(mob, Head, out var restoredHat) && restoredHat == hat, Is.True, "Hat was not restored");
+            Assert.That(_inventory.TryGetSlotEntity(mob, "gloves", out var restoredGloves) && restoredGloves == gloves, Is.True, "Gloves were not restored");
+            Assert.That(_inventory.TryGetSlotEntity(mob, "shoes", out var restoredShoes) && restoredShoes == shoes, Is.True, "Shoes were not restored");
+            Assert.That(_inventory.TryGetSlotEntity(mob, OuterClothing, out var restoredHarness) && restoredHarness == harness, Is.True, "Harness was not restored");
+            Assert.That(_inventory.TryGetSlotEntity(mob, SuitStorage, out var restoredTank) && restoredTank == tank, Is.True, "Suit storage was not restored");
+            Assert.That(SEntMan.System<StatusEffectsSystem>().TryRemoveStatusEffect(mob, SharedStunSystem.StunId), Is.True, "Failed to remove setup stun");
+            SDel(helper);
+        });
+
+        // The active status prevents TryUnstun until its queued deletion is processed.
+        await RunTicks(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<StunnedComponent>(mob), Is.False, "Setup stun did not end");
+            Assert.That(_toggleable.ToggleClothing(mob, mob, (modsuit, toggleable)), Is.True, "Failed to deploy restored modsuit");
+            // Arcane-End
+
             // Run seal process normally and wait until it is done
             Assert.That(_sealable.TryStartSealToggleProcess((modsuit, control), mob, mob), "Failed to start modsuit seal process");
         });
 
         await RunSeconds(3);
 
-        await Server.WaitPost(() =>
+        await Server.WaitAssertion(() => // Arcane-Edit: WaitPost > WaitAssertion
         {
             // Check if everything sealed correctly, also try unequipping parts and modsuit itself, should fail
             Assert.That(control.IsCurrentlySealed, "Failed to seal modsuit");
@@ -105,6 +151,10 @@ public sealed class SealableClothingTest : InteractionTest
             var head = _body.GetOrgan(mob, HeadOrgan);
             Assert.That(head, Is.Not.Null, "Failed to find head on mob");
             _body.RemoveOrgan(mob, head.Value);
+            // Arcane-Start: System restoration still respects missing body parts.
+            Assert.That(_inventory.TryGetSlotEntity(mob, Head, out _), Is.False);
+            Assert.That(SDeleted(hat), Is.False);
+            // Arcane-End
 
             Assert.That(toggleable.ClothingUids, Has.Count.EqualTo(clothingUids.Count), "Modsuit piece count changed, helmet was deleted after removing head?");
             Assert.That(control.IsCurrentlySealed, Is.False, "Modsuit seals failed to break after body part was removed");
@@ -116,6 +166,11 @@ public sealed class SealableClothingTest : InteractionTest
             SDel(head.Value);
             SDel(tank);
             SDel(harness);
+            // Arcane-Start
+            SDel(hat);
+            SDel(gloves);
+            SDel(shoes);
+            // Arcane-End
             SDel(modsuit);
             foreach (var uid in clothingUids)
             {

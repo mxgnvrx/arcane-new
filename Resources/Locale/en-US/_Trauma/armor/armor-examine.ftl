@@ -8,3 +8,6 @@ armor-coefficient-value-trauma = - [color=yellow]{$type}[/color] { -protection(p
 stamina-resistance-coefficient-value-trauma = - [color=lightyellow]Stamina[/color] { -protection(protect: $protect, value: $value) }
 
 armor-damage-type-ballistic = Ballistic
+
+# Arcane
+armor-point-blank-examine = On precise hits within { $range } m, protection is [color=red]multiplied by { $multiplier }[/color].

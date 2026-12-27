@@ -108,8 +108,7 @@ public sealed partial class CultRuneOfferingSystem : EntitySystem
             return;
 
         var shard = _shard.SpawnShard(pos, rule);
-        _mind.TransferTo(mindId, shard, mind: mind);
-        _mind.UnVisit(mindId);
+        _mind.TransferTo(mindId, shard, ghostCheckOverride: true, mind: mind); // Arcane-Edit: TransferTo then UnVisit > TransferTo with ghostCheckOverride
 
         _runeRevive.AddCharges(rule, 1);
     }

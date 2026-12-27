@@ -1,4 +1,3 @@
-using Content.Shared.FixedPoint;
 using Content.Client.Clothing;
 using Content.Client.Clothing.Systems;
 using Content.Client.Items.Systems;
@@ -7,7 +6,6 @@ using Content.Shared.Hands;
 using Content.Arcane.Shared.Stains;
 using Robust.Client.GameObjects;
 using Robust.Shared.Reflection;
-using Robust.Shared.Prototypes;
 using System.Linq;
 
 namespace Content.Arcane.Client.Stains;
@@ -15,7 +13,8 @@ namespace Content.Arcane.Client.Stains;
 public sealed partial class StainableSystem : SharedStainableSystem
 {
     [Dependency] private IReflectionManager _reflection = default!;
-    [Dependency] private IPrototypeManager _prototypeManager = default!;
+    [Dependency] private SharedAppearanceSystem _appearance = default!;
+    [Dependency] private ItemSystem _items = default!;
 
     private string _layerPrefix = string.Empty;
 
@@ -33,10 +32,15 @@ public sealed partial class StainableSystem : SharedStainableSystem
 
     private void OnAppearanceChanged(Entity<StainableComponent> ent, ref AppearanceChangeEvent args)
     {
-        if (args.Sprite is not {} sprite)
+        if (args.Sprite is {} sprite)
+            UpdateIconVisuals(ent, sprite, false);
+
+        var color = GetStainColor(ent);
+        if (ent.Comp.LastVisualColor == color)
             return;
 
-        UpdateIconVisuals(ent, sprite, false);
+        ent.Comp.LastVisualColor = color;
+        _items.VisualsChanged(ent.Owner);
     }
 
     private void OnChameleonSpriteUpdated(Entity<StainableComponent> ent, ref ChameleonSpriteUpdatedEvent args)
@@ -84,15 +88,16 @@ public sealed partial class StainableSystem : SharedStainableSystem
             args.Layers.Add((key, layer));
     }
 
+    private Color GetStainColor(Entity<StainableComponent> ent)
+        => _appearance.TryGetData<Color>(ent.Owner, StainVisuals.Color, out var color)
+            ? color
+            : Color.Transparent;
+
     private IEnumerable<(string, PrototypeLayerData)> UpdateVisuals(Entity<StainableComponent> ent, List<PrototypeLayerData> layers, object? identifier = null)
     {
-        if (!Solution.TryGetSolution(ent.Owner, ent.Comp.SolutionId, out var solution))
+        var color = GetStainColor(ent);
+        if (color.A <= 0f)
             yield break;
-
-        if (solution.Value.Comp.Solution.Volume <= FixedPoint2.Zero)
-            yield break;
-
-        var color = solution.Value.Comp.Solution.GetColor(_prototypeManager);
 
         var prefix = identifier == null
             ? $"{_layerPrefix}"

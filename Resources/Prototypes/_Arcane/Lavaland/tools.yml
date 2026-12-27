@@ -229,9 +229,8 @@
   description: An even more efficient mining drill with faster mining speed and range.
   components:
   - type: Sprite
-    sprite: Objects/Tools/handdrilldiamond.rsi
+    sprite: _Arcane/Lavaland/Objects/Tools/handdrill_super.rsi
     state: handdrill
-    color: "#B2E7D2"
   - type: MeleeWeapon
     range: 2
     attackRate: 5.5

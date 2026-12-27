@@ -40,10 +40,7 @@ public sealed partial class PacificationSystem
             if (definition.DisallowDisarm && restriction.PreviousCanDisarm != null)
                 restriction.PreviousCanDisarm = false;
             if (definition.DisallowAllCombat)
-            {
                 restriction.PreviousCombatMode = false;
-                restriction.PreviousCombatActionEnabled = false;
-            }
             return;
         }
     }
@@ -252,14 +249,12 @@ public sealed partial class PacificationSystem
         ent.Comp.DisallowAllCombat = disallowAllCombat;
         ent.Comp.DisallowDisarm = disallowDisarm;
         Dirty(ent);
+        _combatSystem.SetCombatToggleBlocked<PacifiedComponent>(ent.Owner, disallowAllCombat);
 
         if (!TryComp<CombatModeComponent>(ent, out var combat))
             return;
 
-        if (disallowAllCombat)
-            _combatSystem.SetInCombatMode(ent, false, combat);
         if (disallowDisarm && combat.CanDisarm != null)
             _combatSystem.SetCanDisarm(ent, false, combat);
-        _actionsSystem.SetEnabled(combat.CombatToggleActionEntity, !disallowAllCombat);
     }
 }

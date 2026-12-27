@@ -5,10 +5,14 @@
   hidden: true
   loadouts:
   - LoadoutSpeciesPlasma
-  - EmergencyPlasma
+  - EmergencyPlasmaMime
   - EmergencyVapor
   - EmergencySilicon
-  - EmergencyNitrogen
-  - EmergencyOxygen
+  - EmergencyNitrogenMime
+  - EmergencyOxygenMime
+  - EmergencySpeciesMothMime
+  - EmergencySpeciesReptilianMime
+  - EmergencyOxygenMeat
   - LoadoutSpeciesVoxNitrogen
   - EmergencyWaterVaporMime
+  - EmergencySynth

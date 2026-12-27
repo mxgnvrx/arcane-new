@@ -200,7 +200,7 @@
         Asphyxiation: 0.85
   - type: RecoilAbsorber
     modifier: 0.5
-  - type: WeakToHoly
+  - type: AlwaysTakeHoly
   - type: Sprinter
     staminaDrainRate: 13
     sprintSpeedMultiplier: 1.63

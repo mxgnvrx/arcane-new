@@ -1,17 +1,25 @@
+# Arcane-Start
 - type: entity
+  abstract: true
   parent: [BaseItem, BaseSyndicateContraband]
-  id: HoloparasiteInjector
-  name: holoparasite injector
-  description: A complex artwork of handheld machinery allowing the user to host a holoparasite guardian.
+  id: BaseGuardianInjector
   components:
   - type: Sprite
     sprite: Objects/Specific/Medical/hypospray.rsi
     state: combat_hypo
+# Arcane-End
+
+- type: entity
+  parent: BaseGuardianInjector # Arcane-Edit: [BaseItem, BaseSyndicateContraband] > BaseGuardianInjector
+  id: HoloparasiteInjector
+  name: holoparasite injector
+  description: A complex artwork of handheld machinery allowing the user to host a holoparasite guardian.
+  components:
   - type: GuardianCreator
     guardianProto: MobHoloparasiteGuardian
 
 - type: entity
-  parent: HoloparasiteInjector
+  parent: BaseGuardianInjector # Arcane-Edit: HoloparasiteInjector > BaseGuardianInjector
   id: HoloClownInjector
   name: holoclown injector
   description: A complex artwork of handheld machinery allowing the user to host a holoclown guardian.

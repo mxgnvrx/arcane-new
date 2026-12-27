@@ -3,6 +3,7 @@
 - type: emoteSounds
   parent: BaseSilicon
   id: UnisexIPC
+  voiceSelectorName: humanoid-profile-editor-voice-neutral # Arcane
   params:
     variation: 0
   sounds:

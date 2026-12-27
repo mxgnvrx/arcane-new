@@ -20,6 +20,8 @@ using Content.Shared.Whitelist;
 using Robust.Shared.Timing;
 using System.Linq;
 
+using Content.Shared.DoAfter; // Arcane
+
 namespace Content.Medical.Shared.Autodoc;
 
 public abstract partial class SharedAutodocSystem : EntitySystem
@@ -89,7 +91,7 @@ public abstract partial class SharedAutodocSystem : EntitySystem
         if (IsActive(ent))
             return;
 
-        if (args.Program >= ent.Comp.Programs.Count)
+        if (args.Program < 0 || args.Program >= ent.Comp.Programs.Count) // Arcane-Edit: Upper bound only > Check both bounds.
             return;
 
         var program = ent.Comp.Programs[args.Program];
@@ -156,24 +158,43 @@ public abstract partial class SharedAutodocSystem : EntitySystem
         ent.Comp.Waiting = repeatable;
     }
 
+    // Arcane-Edit-Start: Only a still-waiting operation can consume its failure callback.
     private void OnSurgeryStepFailed(Entity<ActiveAutodocComponent> ent, ref SurgeryStepFailedEvent args)
     {
-        if (!TryComp<AutodocComponent>(ent, out var comp))
+        if (!ent.Comp.Waiting || ent.Comp.CurrentSurgery is not { } current ||
+            args.User != ent.Owner || current.Item1 != args.Body || !TryComp<AutodocComponent>(ent, out var comp))
             return;
 
-        var program = comp.Programs[ent.Comp.CurrentProgram];
+        if (HandleSurgeryFailure((ent.Owner, comp, ent.Comp)))
+            RemCompDeferred<ActiveAutodocComponent>(ent);
+    }
+
+    private bool HandleSurgeryFailure(Entity<AutodocComponent, ActiveAutodocComponent> ent)
+    {
+        var program = CurrentProgram(ent);
         var error = Loc.GetString("autodoc-error-surgery-failed");
         if (program.SkipFailed)
         {
             Say(ent, Loc.GetString("autodoc-error", ("error", error)));
-            ent.Comp.ProgramStep++;
+            AdvanceProgramStep(ent.Comp2);
+            return false;
         }
-        else
-        {
-            Say(ent, Loc.GetString("autodoc-fatal-error", ("error", error)));
-            RemCompDeferred<ActiveAutodocComponent>(ent);
-        }
+
+        ent.Comp2.Waiting = false;
+        Say(ent, Loc.GetString("autodoc-fatal-error", ("error", error)));
+        return true;
     }
+    // Arcane-Edit-End
+
+    // Arcane-Start: Clear surgery-specific state whenever a program step is left.
+    private static void AdvanceProgramStep(ActiveAutodocComponent active)
+    {
+        active.Waiting = false;
+        active.CurrentSurgery = null;
+        active.Final = false;
+        active.ProgramStep++;
+    }
+    // Arcane-End
 
     private void OnActiveShutdown(Entity<ActiveAutodocComponent> ent, ref ComponentShutdown args)
     {
@@ -383,7 +404,7 @@ public abstract partial class SharedAutodocSystem : EntitySystem
     /// </summary>
     public bool RemoveProgram(Entity<AutodocComponent> ent, int index)
     {
-        if (IsActive(ent) || index >= ent.Comp.Programs.Count)
+        if (IsActive(ent) || index < 0 || index >= ent.Comp.Programs.Count) // Arcane-Edit: Upper bound only > Check both bounds.
             return false;
 
         ent.Comp.Programs.RemoveAt(index);
@@ -396,7 +417,7 @@ public abstract partial class SharedAutodocSystem : EntitySystem
     /// </summary>
     public bool AddStep(Entity<AutodocComponent> ent, int programIndex, IAutodocStep step, int index, EntityUid user)
     {
-        if (IsActive(ent) || programIndex >= ent.Comp.Programs.Count)
+        if (IsActive(ent) || programIndex < 0 || programIndex >= ent.Comp.Programs.Count) // Arcane-Edit: Upper bound only > Check both bounds.
             return false;
 
         var program = ent.Comp.Programs[programIndex];
@@ -415,11 +436,11 @@ public abstract partial class SharedAutodocSystem : EntitySystem
     /// </summary>
     public bool RemoveStep(Entity<AutodocComponent> ent, int programIndex, int step)
     {
-        if (IsActive(ent) || programIndex >= ent.Comp.Programs.Count)
+        if (IsActive(ent) || programIndex < 0 || programIndex >= ent.Comp.Programs.Count) // Arcane-Edit: Upper bound only > Check both bounds.
             return false;
 
         var program = ent.Comp.Programs[programIndex];
-        if (step >= program.Steps.Count)
+        if (step < 0 || step >= program.Steps.Count) // Arcane-Edit: Upper bound only > Check both bounds.
             return false;
 
         program.Steps.RemoveAt(step);
@@ -441,7 +462,7 @@ public abstract partial class SharedAutodocSystem : EntitySystem
     public bool StartProgram(Entity<AutodocComponent> ent, int index, EntityUid user)
     {
         // no error since UI checks this too
-        if (IsActive(ent) || index >= ent.Comp.Programs.Count || GetPatient(ent) is not {} patient)
+        if (IsActive(ent) || index < 0 || index >= ent.Comp.Programs.Count || GetPatient(ent) is not {} patient) // Arcane-Edit: Upper bound only > Check both bounds.
             return false;
 
         var active = EnsureComp<ActiveAutodocComponent>(ent);
@@ -459,8 +480,15 @@ public abstract partial class SharedAutodocSystem : EntitySystem
     /// </summary>
     public bool Proceed(Entity<AutodocComponent, ActiveAutodocComponent> ent)
     {
+        // Arcane-Edit-Start: A deleted patient can prevent the surgery completion event from being raised.
         if (ent.Comp2.Waiting)
-            return false;
+        {
+            if (HasComp<ActiveDoAfterComponent>(ent))
+                return false;
+
+            return HandleSurgeryFailure(ent);
+        }
+        // Arcane-Edit-End
 
         try
         {
@@ -473,8 +501,7 @@ public abstract partial class SharedAutodocSystem : EntitySystem
                     return false;
 
                 // done with the surgery onto next step!!!
-                ent.Comp2.CurrentSurgery = null;
-                ent.Comp2.ProgramStep++;
+                AdvanceProgramStep(ent.Comp2); // Arcane-Edit: Inline step advance > reset final-step flag when advancing
             }
 
             var program = ent.Comp1.Programs[ent.Comp2.CurrentProgram];
@@ -497,7 +524,7 @@ public abstract partial class SharedAutodocSystem : EntitySystem
             if (program.SkipFailed)
             {
                 Say(ent, Loc.GetString("autodoc-error", ("error", error)));
-                ent.Comp2.ProgramStep++;
+                AdvanceProgramStep(ent.Comp2); // Arcane-Edit: ProgramStep++ > AdvanceProgramStep(ent.Comp2)
             }
             else
             {

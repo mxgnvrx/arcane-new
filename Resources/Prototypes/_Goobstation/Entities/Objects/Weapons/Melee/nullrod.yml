@@ -619,8 +619,7 @@
   - type: ContainerContainer
     containers:
       ballistic-ammo: !type:Container
-  - type: Multishot
-    spreadMultiplier: 1.25
+  - type: Multishot # Arcane-Edit: spreadMultiplier: 1.25 > common flat spread defaults
   - type: Tag
     tags:
     - WeaponPistolCasul

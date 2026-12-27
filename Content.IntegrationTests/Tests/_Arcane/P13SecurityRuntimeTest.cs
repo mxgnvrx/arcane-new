@@ -6,6 +6,7 @@ using Content.Server.Station.Systems;
 using Content.Shared.Actions;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.DoAfter;
+using Content.Shared.Doors.Electronics;
 using Content.Shared.Emp;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
@@ -19,6 +20,7 @@ using Content.Shared.Radio.Components;
 using Content.Shared.Station.Components;
 using Content.Shared.Timing.Systems;
 using Content.Shared.Turrets;
+using Content.Shared.UserInterface;
 using Content.Trauma.Common.Carrying;
 using Content.Trauma.Shared.Carrying;
 using Robust.Shared.Map;
@@ -67,6 +69,53 @@ public sealed class P13SecurityRuntimeTest : InteractionTest
         });
     }
     // Arcane-End
+
+    [Test]
+    public async Task ActivatableUiOpenUsesItemAndOccupancyRequirements()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            var ui = SEntMan.System<SharedUserInterfaceSystem>();
+            var user = SEntMan.SpawnAttachedTo("InteractionTestMob", Center);
+            var other = SEntMan.SpawnAttachedTo("InteractionTestMob", Center);
+            var board = SEntMan.SpawnAttachedTo("DoorElectronics", Center);
+            var activation = SEntMan.GetComponent<ActivatableUIComponent>(board);
+            activation.SingleUser = true;
+            Enum key = DoorElectronicsConfigurationUiKey.Key;
+
+            Assert.That(ui.TryOpenUi(board, key, user), Is.False);
+            Assert.That(activation.CurrentSingleUser, Is.Null);
+
+            foreach (var actor in new[] { user, other })
+            {
+                var tool = SEntMan.SpawnAttachedTo("Multitool", Center);
+                Assert.That(HandSys.TryPickupAnyHand(actor, tool, checkActionBlocker: false, animate: false), Is.True);
+            }
+
+            activation.AdminOnly = true;
+            Assert.That(ui.TryOpenUi(board, key, user), Is.False);
+            Assert.That(activation.CurrentSingleUser, Is.Null);
+            activation.AdminOnly = false;
+
+            Assert.That(ui.TryOpenUi(board, key, user), Is.True);
+            Assert.That(activation.CurrentSingleUser, Is.EqualTo(user));
+            Assert.That(ui.TryOpenUi(board, key, other), Is.False);
+            Assert.That(activation.CurrentSingleUser, Is.EqualTo(user));
+            ui.CloseUi(board, key, user);
+            Assert.That(activation.CurrentSingleUser, Is.Null);
+            Assert.That(ui.TryOpenUi(board, key, other), Is.True);
+            ui.CloseUi(board, key, other);
+            Assert.That(activation.CurrentSingleUser, Is.Null);
+
+            var map = SEntMan.SpawnAttachedTo("HandheldStationMapUnpowered", Center);
+            var mapActivation = SEntMan.GetComponent<ActivatableUIComponent>(map);
+            Assert.That(ui.TryOpenUi(map, mapActivation.Key, SPlayer), Is.False);
+            Assert.That(HandSys.TryPickupAnyHand(SPlayer, map, checkActionBlocker: false, animate: false), Is.True);
+            Assert.That(ui.TryOpenUi(map, mapActivation.Key, SPlayer), Is.True);
+            ui.CloseUi(map, mapActivation.Key, SPlayer);
+            Assert.That(mapActivation.CurrentSingleUser, Is.Null);
+        });
+    }
 
     [Test]
     public async Task DeniedPanicButtonUseDoesNotStartCooldown()

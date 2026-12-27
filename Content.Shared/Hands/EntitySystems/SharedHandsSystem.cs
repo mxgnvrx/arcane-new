@@ -504,7 +504,7 @@ public abstract partial class SharedHandsSystem
         if (!ContainerSystem.TryGetContainer(ent, handId, out var container))
             return false;
 
-        held = container.ContainedEntities.FirstOrNull();
+        held = container.ContainedEntities is { Count: > 0 } items ? items[0] : null; // Arcane-Edit: container.ContainedEntities.FirstOrNull() > container.ContainedEntities is { Count: > 0 } items ? items[0] : null
 
         if (hideVirtualItems && HasComp<VirtualItemComponent>(held))
             held = null;

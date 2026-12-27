@@ -46,10 +46,15 @@ public sealed partial class ShadowCrawlSystem : EntitySystem
     {
         _actions.AddAction(ent.Owner, ref ent.Comp.ActionUid, ent.Comp.ActionId);
         Dirty(ent);
+        // Arcane-Start
+        if (ent.Comp.Active && TryComp<CombatModeComponent>(ent.Owner, out var combat) && !WhitelistedActions.Contains(combat.CombatToggleAction))
+            _combat.SetCombatToggleBlocked<ShadowCrawlComponent>(ent.Owner, true);
+        // Arcane-End
     }
 
     private void OnShutdown(Entity<ShadowCrawlComponent> ent, ref ComponentShutdown args)
     {
+        _combat.SetCombatToggleBlocked<ShadowCrawlComponent>(ent.Owner, false); // Arcane
         _actions.RemoveAction(ent.Owner, ent.Comp.ActionUid);
         Dirty(ent);
     }
@@ -159,12 +164,21 @@ public sealed partial class ShadowCrawlSystem : EntitySystem
     /// </summary>
     private void ToggleActions(HashSet<EntProtoId> whitelistedActions, EntityUid uid, bool toggle)
     {
+        // Arcane-Start: Only the toggle is shared with independent combat restrictions.
+        var combat = CompOrNull<CombatModeComponent>(uid);
+        if (toggle || combat != null && !whitelistedActions.Contains(combat.CombatToggleAction))
+            _combat.SetCombatToggleBlocked<ShadowCrawlComponent>(uid, !toggle);
+        // Arcane-End
         var actions = _actions.GetActions(uid);
         foreach (var action in actions)
         {
             if (Prototype(action) is not {} actionProto || whitelistedActions.Contains(actionProto))
                 continue;
 
+            // Arcane-Start
+            if (action.Owner == combat?.CombatToggleActionEntity)
+                continue;
+            // Arcane-End
             _actions.SetEnabled((action.Owner, action.Comp), toggle);
         }
     }

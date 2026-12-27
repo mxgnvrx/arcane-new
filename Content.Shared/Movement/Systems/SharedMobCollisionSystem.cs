@@ -149,6 +149,12 @@ public abstract partial class SharedMobCollisionSystem : EntitySystem
 
     private void OnCollision(MobCollisionMessage msg, EntitySessionEventArgs args)
     {
+        // Arcane-Start: Reject disabled collision updates and invalid movement values.
+        if (!CfgManager.GetCVar(CCVars.MovementMobPushing) ||
+            !float.IsFinite(msg.Direction.LengthSquared()) || !float.IsFinite(msg.SpeedModifier))
+            return;
+        // Arcane-End
+
         var player = args.SenderSession.AttachedEntity;
 
         if (!MobQuery.TryComp(player, out var comp))

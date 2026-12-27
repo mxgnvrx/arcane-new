@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Trauma.Common.GameTicking;
+using Content.Shared.GameTicking; // Arcane
 
 namespace Content.Trauma.Client.UserActions;
 
@@ -18,6 +19,13 @@ public sealed partial class StatusControlSystem : EntitySystem
     }
 
     // Arcane-Start
+    [SubscribeNetworkEvent]
+    private void OnRoundRestart(RoundRestartCleanupEvent args)
+    {
+        Info = null;
+        OnInfoUpdated?.Invoke();
+    }
+
     public string GetInfoText()
     {
         if (Info is not { GameModeTitle: { } gameModeTitle, GameModeDescription: { } gameModeDescription } info)

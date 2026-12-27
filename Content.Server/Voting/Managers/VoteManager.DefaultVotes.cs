@@ -43,6 +43,9 @@ namespace Content.Server.Voting.Managers
         public void CreateStandardVote(ICommonSession? initiator, StandardVoteType voteType, string[]? args = null)
         {
             // Arcane-Start
+            if (voteType == StandardVoteType.Restart && !CanStartRestartVote())
+                return;
+
             if (voteType == StandardVoteType.Map)
             {
                 CloseUnavailableLobbyMapVote();
@@ -149,6 +152,10 @@ namespace Content.Server.Voting.Managers
 
         private void StartVote(ICommonSession? initiator)
         {
+            // Arcane-Start
+            var ticker = _entityManager.System<ServerGameTicker>();
+            var startedRound = ticker.RoundId;
+            // Arcane-End
             var alone = _playerManager.PlayerCount == 1 && initiator != null;
             var options = new VoteOptions
             {
@@ -171,9 +178,15 @@ namespace Content.Server.Voting.Managers
             WirePresetVoteInitiator(options, initiator);
 
             var vote = CreateVote(options);
+            _restartVoteRounds.Add(vote.Id, startedRound); // Arcane
 
             vote.OnFinished += (_, _) =>
             {
+                // Arcane-Start: A ballot can never end a later round.
+                if (ticker.RoundId != startedRound || !CanStartRestartVote(ticker))
+                    return;
+                // Arcane-End
+
                 var votesYes = vote.VotesPerOption["yes"];
                 var votesNo = vote.VotesPerOption["no"];
                 var total = votesYes + votesNo;
@@ -288,6 +301,12 @@ namespace Content.Server.Voting.Managers
         }
 
         // Arcane-Start
+        private bool CanStartRestartVote(ServerGameTicker? ticker = null)
+        {
+            ticker ??= _entityManager.System<ServerGameTicker>();
+            return ticker.RunLevel == GameRunLevel.InRound;
+        }
+
         private TimeSpan GetPresetVoteDuration(bool playerCalled)
         {
             var timer = playerCalled && _playerManager.PlayerCount == 1 ? CCVars.VoteTimerAlone : CCVars.VoteTimerPreset;

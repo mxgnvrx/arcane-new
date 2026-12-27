@@ -26,6 +26,7 @@
   - type: ContainerContainer
     containers:
       water: !type:ContainerSlot
+      nutriblock: !type:ContainerSlot # Arcane
       flare: !type:ContainerSlot
       tank: !type:ContainerSlot
       mask: !type:ContainerSlot
@@ -38,6 +39,15 @@
         whitelist:
           tags:
           - DrinkBottle
+      # Arcane-Start
+      nutriblock:
+        ejectOnInteract: false
+        whitelist:
+          tags:
+          - FoodSnack
+          - BreadEmergency
+          - FoodTinMRE
+      # Arcane-End
       flare:
         ejectOnInteract: false
         whitelist:
@@ -86,8 +96,20 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: ItemMapper
     mapLayers:
+      # Arcane-Start
+      nutriblock:
+        whitelist:
+          tags:
+          - FoodSnack
+          - BreadEmergency
+          - FoodTinMRE
+      # Arcane-End
       flare:
         whitelist:
           tags:
@@ -165,6 +187,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
 
@@ -189,6 +215,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Sprite
     state: box_extend
 
@@ -211,6 +241,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
   - type: Sprite
@@ -237,6 +271,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Sprite
     state: box_sec
 
@@ -259,6 +297,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
   - type: Sprite
@@ -285,6 +327,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Sprite
     state: box_med
 
@@ -307,6 +353,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
   - type: Sprite
@@ -333,6 +383,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Sprite
     state: box_hug
   - type: Item
@@ -360,6 +414,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
 
@@ -384,6 +442,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Sprite
     state: box_syndie
 
@@ -406,6 +468,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
   - type: Sprite
@@ -430,6 +496,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodBreadBaguette
+      # Arcane-End
 
 - type: entity
   parent: BoxSurvivalSlots
@@ -450,6 +520,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodBreadBaguetteCotton
+      # Arcane-End
 
 - type: entity
   parent: BoxSurvivalSlots
@@ -470,6 +544,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodBreadBaguette
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-nitrogen
 
@@ -495,6 +573,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-plasma
 
@@ -517,6 +599,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-plasma
   - type: Sprite
@@ -541,6 +627,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-plasma
   - type: Sprite
@@ -565,6 +655,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-plasma
   - type: Sprite
@@ -589,6 +683,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-plasma
 
@@ -611,6 +709,10 @@
       - EmergencyMedipen
       spacepen:
       - SpaceMedipen
+      # Arcane-Start
+      nutriblock:
+      - FoodSnackNutribrick
+      # Arcane-End
   - type: Label
     localizedLabel: reagent-name-plasma
   - type: Sprite

@@ -4,7 +4,6 @@ using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Fluids;
 using Content.Shared.Inventory;
-using Content.Shared.Item;
 using Content.Shared.Slippery;
 using Content.Arcane.Shared.WashingMachine.Events;
 using Robust.Shared.Containers;
@@ -20,7 +19,7 @@ namespace Content.Arcane.Shared.Stains;
 public abstract partial class SharedStainableSystem : EntitySystem
 {
     [Dependency] private SharedAppearanceSystem _appearance = default!;
-    [Dependency] private SharedItemSystem _item = default!;
+    [Dependency] private IPrototypeManager _prototypes = default!;
     [Dependency] protected SharedSolutionContainerSystem Solution = default!;
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private SharedContainerSystem _container = default!;
@@ -37,6 +36,7 @@ public abstract partial class SharedStainableSystem : EntitySystem
         base.Initialize();
 
         SubscribeLocalEvent<StainableComponent, MapInitEvent>(OnMapInit);
+        SubscribeLocalEvent<StainableComponent, SolutionChangedEvent>(OnSolutionChanged);
 
         SubscribeLocalEvent<StainableComponent, InventoryRelayedEvent<StainSlippedEvent>>(OnSlipped);
         SubscribeLocalEvent<StainableComponent, InventoryRelayedEvent<StainSpilledOnEvent>>(OnSpilledOn);
@@ -56,7 +56,13 @@ public abstract partial class SharedStainableSystem : EntitySystem
             return;
 
         solution.Value.Comp.Solution.CanReact = false;
-        UpdateVisuals(ent);
+        UpdateVisuals(ent, solution.Value);
+    }
+
+    private void OnSolutionChanged(Entity<StainableComponent> ent, ref SolutionChangedEvent args)
+    {
+        if (args.Solution.Comp.Id == ent.Comp.SolutionId)
+            UpdateVisuals(ent, args.Solution);
     }
 
     private void OnSlipped(Entity<StainableComponent> ent, ref InventoryRelayedEvent<StainSlippedEvent> args)
@@ -70,9 +76,7 @@ public abstract partial class SharedStainableSystem : EntitySystem
         var source = args.Args.Source.Comp.Solution;
         CleanStains(target.Value, source);
         TransferStain(target.Value, source, ent.Comp.StainVolume);
-        UpdateVisuals(ent);
         StainForensics(ent, target.Value);
-        DirtyOwnerAppearance(ent.Owner);
     }
 
     private void OnSpilledOn(Entity<StainableComponent> ent, ref InventoryRelayedEvent<StainSpilledOnEvent> args)
@@ -86,10 +90,7 @@ public abstract partial class SharedStainableSystem : EntitySystem
         CleanStains(target.Value, args.Args.Solution);
         TransferStain(target.Value, args.Args.Solution, ent.Comp.StainVolume);
 
-        UpdateVisuals(ent);
         StainForensics(ent, target.Value);
-
-        DirtyOwnerAppearance(ent.Owner);
     }
 
     private void TransferStain(Entity<SolutionComponent> target, Solution source, FixedPoint2 amount)
@@ -178,7 +179,6 @@ public abstract partial class SharedStainableSystem : EntitySystem
 
         WashingForensics(ent, solution.Value, args.WashingMachine);
         Solution.RemoveAllSolution(solution.Value);
-        UpdateVisuals(ent);
     }
 
     protected virtual void StainForensics(Entity<StainableComponent> ent, Entity<SolutionComponent> solution)
@@ -189,23 +189,10 @@ public abstract partial class SharedStainableSystem : EntitySystem
     {
     }
 
-    private void UpdateVisuals(Entity<StainableComponent> ent)
+    private void UpdateVisuals(Entity<StainableComponent> ent, Entity<SolutionComponent> solution)
     {
-        _item.VisualsChanged(ent.Owner);
-
-        // there isnt a value to parse as its calculated on every change
-        // so just do a blanket update and calculate on the client
-        if (TryComp<AppearanceComponent>(ent.Owner, out var appearance))
-        {
-            _appearance.QueueUpdate(ent.Owner, appearance);
-
-            if (TryComp(ent.Owner, out MetaDataComponent? meta) && meta.EntityLifeStage < EntityLifeStage.Terminating)
-                Dirty(ent.Owner, appearance);
-        }
-    }
-
-    protected virtual void DirtyOwnerAppearance(EntityUid owner)
-    {
+        if (!TerminatingOrDeleted(ent.Owner))
+            _appearance.SetData(ent.Owner, StainVisuals.Color, solution.Comp.Solution.GetColor(_prototypes));
     }
 
     private void AddWringVerb(Entity<StainableComponent> ent, ref GetVerbsEvent<Verb> args)
@@ -255,11 +242,9 @@ public abstract partial class SharedStainableSystem : EntitySystem
         if (!_puddle.TrySpillAt(args.User, puddleSolution, out _))
         {
             Solution.AddSolution(stainSoln.Value, puddleSolution);
-            UpdateVisuals(ent);
             return;
         }
 
-        UpdateVisuals(ent);
         _popup.PopupEntity(Loc.GetString("stain-verb-wring-success", ("item", ent.Owner)), args.User, args.User);
     }
 }

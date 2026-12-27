@@ -5,8 +5,8 @@ namespace Content.Client.Materials.UI;
 
 public sealed class MaterialStorageUIController : UIController
 {
-    public void SendLatheEjectMessage(EntityUid uid, string material, int sheetsToEject)
+    public void SendLatheEjectMessage(EntityUid uid, Enum key, string material, int sheetsToEject) // Arcane-Edit: No interface key > Enum key
     {
-        EntityManager.RaisePredictiveEvent(new EjectMaterialMessage(EntityManager.GetNetEntity(uid), material, sheetsToEject));
+        EntityManager.System<SharedUserInterfaceSystem>().ClientSendUiMessage(uid, key, new EjectMaterialMessage(material, sheetsToEject)); // Arcane-Edit: Unbound event > Validated BUI message
     }
 }

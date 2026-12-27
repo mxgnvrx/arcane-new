@@ -41,3 +41,7 @@ language-Miliran-description = The language of the Milira. Its flowing vowels ar
 language-CorporateVeya-name = Corporate Veya
 chat-language-CorporateVeya-name = Corporate Veya
 language-CorporateVeya-description = The common corporate language Veya.
+
+language-Gruntish-name = Gruntish
+chat-language-Gruntish-name = Gruntish
+language-Gruntish-description = To the casual observer, this language is an incomprehensible mess of grunting sounds. To oni, the mess is somehow comprehensible.

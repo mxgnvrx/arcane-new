@@ -11,6 +11,11 @@ using Content.Shared.Timing.Systems;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Systems;
+// Arcane-Start
+using Content.Shared.ActionBlocker;
+using Content.Shared.CombatMode;
+using Content.Shared.Weapons.Melee;
+// Arcane-End
 
 namespace Content.Trauma.Shared.Blink;
 
@@ -23,6 +28,11 @@ public abstract partial class SharedBlinkSystem : EntitySystem
     [Dependency] private TelefragSystem _telefrag = default!;
     [Dependency] private UseDelaySystem _useDelay = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
+    // Arcane-Start
+    [Dependency] private ActionBlockerSystem _blocker = default!;
+    [Dependency] private SharedCombatModeSystem _combat = default!;
+    [Dependency] private SharedMeleeWeaponSystem _melee = default!;
+    // Arcane-End
 
     public override void Initialize()
     {
@@ -46,29 +56,30 @@ public abstract partial class SharedBlinkSystem : EntitySystem
 
     private void OnBlink(BlinkEvent msg, EntitySessionEventArgs args)
     {
-        if (args.SenderSession.AttachedEntity == null)
+        // Arcane-Edit-Start: Authenticate the active melee weapon using the same selection as normal attacks.
+        if (args.SenderSession.AttachedEntity is not {} user ||
+            TerminatingOrDeleted(user) ||
+            !_combat.IsInCombatMode(user) ||
+            !_melee.TryGetWeapon(user, out var weapon, out var melee) ||
+            TerminatingOrDeleted(weapon) ||
+            GetNetEntity(weapon) != msg.Weapon ||
+            !TryComp(weapon, out BlinkComponent? blink) || !blink.IsActive ||
+            !TryComp(weapon, out UseDelayComponent? delay) || _useDelay.IsDelayed((weapon, delay), blink.BlinkDelay) ||
+            !_blocker.CanAttack(user, weapon: (weapon, melee)) ||
+            !TryComp(user, out TransformComponent? xform))
             return;
 
-        var user = args.SenderSession.AttachedEntity.Value;
+        var length = msg.Direction.Length();
+        if (!float.IsFinite(length) || length <= 0f)
+            return;
 
         var ev = new TeleportAttemptEvent();
         RaiseLocalEvent(user, ref ev);
         if (ev.Cancelled)
             return;
 
-        if (!TryComp(user, out TransformComponent? xform))
-            return;
-
-        var weapon = GetEntity(msg.Weapon);
-
-        if (!TryComp(weapon, out BlinkComponent? blink) || !blink.IsActive ||
-            !TryComp(weapon, out UseDelayComponent? delay) || _useDelay.IsDelayed((weapon, delay), blink.BlinkDelay))
-            return;
-
         var coords = _transform.GetWorldPosition(xform);
-        var length = msg.Direction.Length();
-        if (length <= 0f)
-            return;
+        // Arcane-Edit-End
         var dir = msg.Direction.Normalized();
         var range = MathF.Min(blink.Distance, length);
 

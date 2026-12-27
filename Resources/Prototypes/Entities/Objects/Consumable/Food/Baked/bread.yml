@@ -697,6 +697,7 @@
     tags:
     - Bread
     - ClothMade
+    - BreadEmergency # Arcane
   - type: Clothing
     equippedPrefix: baguette-cotton
   - type: Item

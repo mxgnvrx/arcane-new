@@ -40,6 +40,12 @@
       collection: Bagawk
     Honk:
       collection: BikeHorn
+    Meow:
+      collection: HarpyMeows
+    Mew:
+      collection: FelinidMews
+    Bark:
+      collection: VulpkaninBarks
     Cough:
       collection: MaleCoughs
     Laugh:
@@ -69,6 +75,12 @@
       collection: Bagawk
     Honk:
       collection: BikeHorn
+    Meow:
+      collection: HarpyMeows
+    Mew:
+      collection: FelinidMews
+    Bark:
+      collection: VulpkaninBarks
     Cough:
       collection: FemaleCoughs
     Laugh:

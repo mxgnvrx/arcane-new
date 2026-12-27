@@ -68,16 +68,32 @@ public sealed partial class ServerPreferencesManager
         _netManager.ServerSendMessage(message, session.Channel);
     }
 
+    private static async Task<bool> TryAcquireProfileSaveLockAsync(PlayerPrefData data)
+    {
+        try
+        {
+            await data.SaveLock.WaitAsync(data.LifetimeToken);
+            return true;
+        }
+        catch (OperationCanceledException) when (data.LifetimeToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     private async Task SetProfileWithBaselineAsync(NetUserId userId, int slot, HumanoidCharacterProfile profile, Guid? requestedToken)
     {
         if (!_cachedPlayerPrefs.TryGetValue(userId, out var data) || !data.PrefsLoaded
             || slot < 0)
             return;
 
-        await data.SaveLock.WaitAsync();
+        if (!await TryAcquireProfileSaveLockAsync(data))
+            return;
+
         try
         {
-            if (!_cachedPlayerPrefs.TryGetValue(userId, out var attached) || attached != data
+            if (data.LifetimeToken.IsCancellationRequested
+                || !_cachedPlayerPrefs.TryGetValue(userId, out var attached) || attached != data
                 || !_playerManager.TryGetSessionById(userId, out var session))
                 return;
             if (slot >= GetMaxUserCharacterSlots(userId))
@@ -119,8 +135,12 @@ public sealed partial class ServerPreferencesManager
             if (outcome == ProfileSaveOutcome.Saved && token != Guid.Empty)
                 data.ConsumedSaveTokens.Add(token);
 
+            if (data.LifetimeToken.IsCancellationRequested)
+                return;
+
             var editing = await RefreshCommittedPreferencesAsync(userId);
-            if (!_cachedPlayerPrefs.TryGetValue(userId, out attached) || attached != data
+            if (data.LifetimeToken.IsCancellationRequested
+                || !_cachedPlayerPrefs.TryGetValue(userId, out attached) || attached != data
                 || !_playerManager.TryGetSessionById(userId, out var currentSession) || currentSession != session)
                 return;
             if (editing == null)
@@ -244,13 +264,16 @@ public sealed partial class ServerPreferencesManager
         if (!_cachedPlayerPrefs.TryGetValue(userId, out var data) || !data.PrefsLoaded
             || slot < 0 || slot >= GetMaxUserCharacterSlots(userId))
             return;
-        await data.SaveLock.WaitAsync();
+        if (!await TryAcquireProfileSaveLockAsync(data))
+            return;
+
         try
         {
-            if (!_cachedPlayerPrefs.TryGetValue(userId, out var attached) || attached != data
-                || slot >= GetMaxUserCharacterSlots(userId))
+            if (data.LifetimeToken.IsCancellationRequested
+                || !_cachedPlayerPrefs.TryGetValue(userId, out var attached) || attached != data
+                || slot >= GetMaxUserCharacterSlots(userId)
+                || !_playerManager.TryGetSessionById(userId, out var session))
                 return;
-            var session = _playerManager.GetSessionById(userId);
             var prior = data.Prefs!;
             if (!ShouldStorePrefs(session.Channel.AuthType))
             {
@@ -271,8 +294,12 @@ public sealed partial class ServerPreferencesManager
             var outcome = recognized
                 ? await _db.TryDeleteCharacterSlotAsync(userId, slot, snapshot!.Baseline)
                 : ProfileSaveOutcome.Conflict;
+            if (data.LifetimeToken.IsCancellationRequested)
+                return;
+
             var editing = await RefreshCommittedPreferencesAsync(userId);
-            if (!_cachedPlayerPrefs.TryGetValue(userId, out attached) || attached != data
+            if (data.LifetimeToken.IsCancellationRequested
+                || !_cachedPlayerPrefs.TryGetValue(userId, out attached) || attached != data
                 || !_playerManager.TryGetSessionById(userId, out var currentSession) || currentSession != session)
                 return;
             if (editing == null)

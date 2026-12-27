@@ -118,3 +118,153 @@
   storage:
     back:
     - BoxSurvivalSlotsSynth
+
+- type: loadoutEffectGroup
+  id: OxygenBreatherNutri
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreather
+  - !type:SpeciesLoadoutEffect
+    inverted: true
+    species:
+    - Tajaran
+    - Shadowkin
+    - Synth
+
+- type: loadoutEffectGroup
+  id: OxygenBreatherMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreather
+  - !type:SpeciesLoadoutEffect
+    species:
+    - Tajaran
+    - Shadowkin
+
+- type: loadout
+  id: EmergencyOxygenMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxSurvivalSlotsMeat
+
+- type: loadout
+  id: EmergencyOxygenExtendedMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxSurvivalSlotsEngineeringMeat
+
+- type: loadout
+  id: EmergencyOxygenSecurityMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxSurvivalSlotsSecurityMeat
+
+- type: loadout
+  id: EmergencyOxygenMedicalMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxSurvivalSlotsMedicalMeat
+
+- type: loadout
+  id: EmergencyOxygenClownMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxHugSlotsMeat
+
+- type: loadout
+  id: EmergencyOxygenSyndicateMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxSurvivalSlotsSyndicateMeat
+
+- type: loadout
+  id: EmergencyOxygenMime
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherNutri
+  - !type:SpeciesLoadoutEffect
+    inverted: true
+    species:
+    - Moth
+    - Reptilian
+  storage:
+    back:
+    - BoxMimeSlots
+
+- type: loadout
+  id: EmergencyNitrogenMime
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: NitrogenBreather
+  storage:
+    back:
+    - BoxMimeSlotsNitrogen
+
+- type: loadout
+  id: EmergencyPlasmaMime
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: PlasmaBreather
+  storage:
+    back:
+    - BoxMimeSlotsPlasma
+
+- type: loadout
+  id: EmergencySpeciesMothMime
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreather
+  - !type:SpeciesLoadoutEffect
+    species:
+    - Moth
+  storage:
+    back:
+    - BoxMimeMothSlots
+
+- type: loadout
+  id: EmergencySpeciesReptilianMime
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreather
+  - !type:SpeciesLoadoutEffect
+    species:
+    - Reptilian
+  storage:
+    back:
+    - BoxSurvivalSlots
+
+- type: loadout
+  id: EmergencyPlasmaMedical
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: PlasmaBreather
+  storage:
+    back:
+    - BoxSurvivalSlotsMedicalPlasma
+
+- type: loadout
+  id: EmergencyOxygenExtendedAntagMeat
+  effects:
+  - !type:GroupLoadoutEffect
+    proto: OxygenBreatherMeat
+  storage:
+    back:
+    - BoxSurvivalDeluxeExtendedMeat

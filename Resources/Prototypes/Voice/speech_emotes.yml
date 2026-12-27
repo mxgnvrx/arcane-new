@@ -223,6 +223,7 @@
   whitelist:
     tags: # Goob - tags replacing components
     - VulpEmotes
+    - HarpyEmotes # Arcane
   blacklist:
     tags:
     - SiliconEmotes
@@ -550,6 +551,11 @@
     - beeps
     - beeped
     - beeping
+    # Arcane-Start
+    - бип
+    - бипает
+    - бипнул
+    # Arcane-End
 
 - type: emote
   id: Chime
@@ -567,6 +573,7 @@
     - chimes
     - chimed
     - chiming
+    - дзынь # Arcane
 
 - type: emote
   id: Buzz-Two
@@ -590,6 +597,15 @@
     - buzzes twice
     - buzzing twice
     - buzzed twice
+    # Arcane-Start
+    - бипает дважды
+    - бипбуп
+    - бип буп
+    - бип-буп
+    - бипбип
+    - бип бип
+    - бип-бип
+    # Arcane-End
 
 - type: emote
   id: Ping
@@ -607,3 +623,7 @@
     - pings
     - pinged
     - pinging
+    # Arcane-Start
+    - пинг
+    - пингует
+    # Arcane-End

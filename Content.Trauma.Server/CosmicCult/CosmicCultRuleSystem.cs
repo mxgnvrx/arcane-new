@@ -53,7 +53,11 @@ using Robust.Shared.Enums;
 using Robust.Shared.Player;
 using Robust.Shared.Random;
 using Robust.Shared.Timing;
-using Content.Shared._Arcane.Administration; // Arcane
+// Arcane-Start
+using Content.Server.Spawners.Components;
+using Content.Server.Spawners.EntitySystems;
+using Content.Shared._Arcane.Administration;
+// Arcane-End
 
 namespace Content.Trauma.Server.CosmicCult;
 
@@ -89,6 +93,8 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
     [Dependency] private RejuvenateSystem _rejuvenate = default!;
     [Dependency] private EntityQuery<CosmicCultComponent> _cultistQuery = default!;
 
+    private const int MaxTier = 3; // Arcane
+
     private static readonly EntProtoId PressureImmunity = "StatusEffectPressureImmunity";
 
     private readonly SoundSpecifier _briefingSound = new SoundPathSpecifier("/Audio/_DV/CosmicCult/antag_cosmic_briefing.ogg");
@@ -109,7 +115,7 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
 
     protected override void ActiveTick(EntityUid uid, CosmicCultRuleComponent component, GameRuleComponent gameRule, float frameTime)
     {
-        if (component.ExtraRiftTimer is { } riftTimer && _timing.CurTime >= riftTimer && !component.RiftStop)
+        if (GameTicker.RunLevel == GameRunLevel.InRound && component.ExtraRiftTimer is { } riftTimer && _timing.CurTime >= riftTimer && !component.RiftStop) // Arcane-Edit: Any run level > InRound only
         {
             component.ExtraRiftTimer = _timing.CurTime + _rand.Next(TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(6));
             SpawnRift();
@@ -118,6 +124,13 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
         {
             component.UpdateAllCultists = false;
             UpdateCultData((uid, component));
+            // Arcane-Start: Component removal can eliminate the last cultist without a mob-state event.
+            if (component.RecheckDefeat)
+            {
+                component.RecheckDefeat = false;
+                CheckCultDefeat((uid, component));
+            }
+            // Arcane-End
         }
     }
 
@@ -149,27 +162,24 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
     /// </summary>
     private void UpdateCultData(Entity<CosmicCultRuleComponent> rule)
     {
-        if (rule.Comp.Cultists.Count == 0) return; // Everyone is dead no need to check anything
-
+        // Arcane-Edit-Start: Dead cultists contribute to neither side of the tier threshold.
         var totalCult = 0;
         var cultistsAtNextLevel = 0;
+        var speedrunning = false;
         foreach (var cultist in rule.Comp.Cultists)
         {
-            if (!_cultistQuery.TryComp(cultist, out var comp))
+            if (TerminatingOrDeleted(cultist) || EntityManager.IsQueuedForDeletion(cultist) ||
+                !_cultistQuery.TryComp(cultist, out var comp) || _mobState.IsDead(cultist))
                 continue;
 
-            if (comp.CurrentLevel > rule.Comp.CurrentTier + 1) // Someone is speedrunning, increase cult level immediately
-            {
-                IncreaseCultTier(rule);
-                return;
-            }
-
-            if (!_mobState.IsDead(cultist))
-                totalCult++; // Dead cultists don't count towards progression reqs to encourage sec to not just DNR captured cultists
-
+            totalCult++;
             if (comp.CurrentLevel > rule.Comp.CurrentTier)
                 cultistsAtNextLevel++;
+
+            if (comp.CurrentLevel > rule.Comp.CurrentTier + 1)
+                speedrunning = true;
         }
+        // Arcane-Edit-End
 
         rule.Comp.CultistsForNextTier = (int) Math.Ceiling(totalCult / 2f);
 
@@ -187,11 +197,14 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
             => session.Status == SessionStatus.InGame
                 && HasComp<HumanoidProfileComponent>(session.AttachedEntity));
 
-        if (cultistsAtNextLevel >= rule.Comp.CultistsForNextTier && !rule.Comp.IncreasingTier)
-            IncreaseCultTier(rule);
-
+        // Arcane-Edit-Start: Zero living cultists and maximum tier must never advance the cult.
         rule.Comp.TotalCult = totalCult;
         rule.Comp.CultistsAtNextLevel = cultistsAtNextLevel;
+
+        if (totalCult > 0 && rule.Comp.CurrentTier < MaxTier &&
+            (speedrunning || (cultistsAtNextLevel >= rule.Comp.CultistsForNextTier && !rule.Comp.IncreasingTier)))
+            IncreaseCultTier(rule);
+        // Arcane-Edit-End
     }
 
     /// <summary>
@@ -227,7 +240,7 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
             case 2:
                 break;
 
-            case 3:
+            case MaxTier: // Arcane-Edit: 3 > MaxTier
                 var sender = Loc.GetString("cosmiccult-announcement-sender");
                 _chat.DispatchGlobalAnnouncement(
                     Loc.GetString("cosmiccult-announce-tier3-fluff"),
@@ -267,17 +280,163 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
     #endregion
 
     #region Round & Objectives
-    [SubscribeLocalEvent]
-    private void OnGodSpawn(Entity<CosmicGodComponent> ent, ref ComponentInit args)
+    // Arcane-Edit-Start: Only the current monument of an active rule may complete its finale.
+    internal Entity<CosmicCultRuleComponent>? ActiveAssociatedRule(EntityUid uid)
     {
-        var query = QueryActiveRules();
-        _sound.StopStationEventMusic(ent, StationEventMusicType.CosmicCult);
+        if (TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid) ||
+            !HasComp<CosmicCultAssociatedRuleComponent>(uid) || AssociatedGamerule(uid) is not { } rule ||
+            !IsLiveActiveRule(rule))
+            return null;
 
-        while (query.MoveNext(out _, out var rule, out _, out _))
+        return rule;
+    }
+
+    private bool IsLiveActiveRule(Entity<CosmicCultRuleComponent> rule)
+        => GameTicker.RunLevel == GameRunLevel.InRound &&
+           !TerminatingOrDeleted(rule.Owner) && !EntityManager.IsQueuedForDeletion(rule.Owner) &&
+           HasComp<ActiveGameRuleComponent>(rule.Owner) && HasComp<GameRuleComponent>(rule.Owner);
+
+    internal Entity<CosmicCultRuleComponent>? ActiveCultistRule(EntityUid uid)
+    {
+        // The cult role follows a mind during body transfers.
+        if (_mind.TryGetMind(uid, out var mind, out _) && _role.MindHasRole<CosmicCultRoleComponent>(mind))
+            return ActiveAssociatedRule(mind);
+
+        return ActiveAssociatedRule(uid);
+    }
+
+    internal void BeginFinaleSummon(Entity<MonumentComponent> monument)
+    {
+        if (ActiveAssociatedRule(monument.Owner) is not { } rule ||
+            rule.Comp.MonumentInGame is not { } current || current.Owner != monument.Owner ||
+            !monument.Comp.Active || rule.Comp.FinaleAnimation != null || rule.Comp.WinType == CosmicWinType.CultWin)
+            return;
+
+        if (rule.Comp.RiftStop || !CultistsAlive(rule))
         {
-            rule.WinType = CosmicWinType.CultWin; // There's no coming back from this. Cult wins this round
-            _roundEnd.EndRound(); //Woo game over yeaaaah
-            foreach (var cultist in rule.Cultists)
+            CheckCultDefeat(rule);
+            ClearMonument(rule);
+            return;
+        }
+
+        var summon = Spawn(monument.Comp.CosmicGod, Transform(monument).Coordinates);
+        // The default prototype is a timed spawn animation, not the actual god.
+        if (HasComp<SpawnOnDespawnComponent>(summon))
+        {
+            TransferCultAssociation(monument.Owner, summon);
+            Comp<CosmicCultAssociatedRuleComponent>(summon).FinaleAnimation = true;
+            rule.Comp.FinaleAnimation = summon;
+        }
+        else if (HasComp<CosmicGodComponent>(summon))
+        {
+            CompleteFinale(rule, monument, summon);
+        }
+        else
+        {
+            QueueDel(summon);
+            ClearMonument(rule);
+        }
+    }
+
+    private bool TryGetPendingFinale(Entity<CosmicCultAssociatedRuleComponent> animation,
+        out Entity<CosmicCultRuleComponent> rule, out Entity<MonumentComponent> monument)
+    {
+        rule = default;
+        monument = default;
+        if (ActiveAssociatedRule(animation.Owner) is not { } activeRule || activeRule.Comp.FinaleAnimation != animation.Owner ||
+            activeRule.Comp.RiftStop || activeRule.Comp.WinType == CosmicWinType.CultWin || !CultistsAlive(activeRule) ||
+            activeRule.Comp.MonumentInGame is not { } current || ActiveAssociatedRule(current.Owner) is not { } monumentRule ||
+            monumentRule.Owner != activeRule.Owner || !TryComp<MonumentComponent>(current.Owner, out var comp) || !comp.Active)
+            return false;
+
+        rule = activeRule;
+        monument = (current.Owner, comp);
+        return true;
+    }
+
+    [SubscribeLocalEvent]
+    private void OnFinaleSummonAttempt(Entity<CosmicCultAssociatedRuleComponent> animation, ref SpawnOnDespawnAttemptEvent args)
+    {
+        // A despawn can become due on the same tick that its monument is destroyed.
+        if (!animation.Comp.FinaleAnimation || TryGetPendingFinale(animation, out _, out _))
+            return;
+
+        args.Cancelled = true;
+        RejectPendingFinale(animation);
+    }
+
+    private void RejectPendingFinale(Entity<CosmicCultAssociatedRuleComponent> animation)
+    {
+        if (AssociatedGamerule(animation.Owner) is not { } rule || rule.Comp.FinaleAnimation != animation.Owner)
+            return;
+
+        // Defeat still needs its normal one-shot evacuation when the last eligible cultist vanished.
+        CheckCultDefeat(rule);
+        ClearMonument(rule);
+    }
+
+    [SubscribeLocalEvent]
+    private void OnFinaleSummoned(Entity<CosmicCultAssociatedRuleComponent> animation, ref SpawnOnDespawnSpawnedEvent args)
+    {
+        if (!animation.Comp.FinaleAnimation)
+            return;
+
+        if (!TryGetPendingFinale(animation, out var rule, out var monument) || !HasComp<CosmicGodComponent>(args.Spawned))
+        {
+            QueueDel(args.Spawned);
+            RejectPendingFinale(animation);
+            return;
+        }
+
+        CompleteFinale(rule, monument, args.Spawned);
+    }
+
+    private void CompleteFinale(Entity<CosmicCultRuleComponent> rule, Entity<MonumentComponent> monument, EntityUid god)
+    {
+        if (rule.Comp.WinType == CosmicWinType.CultWin)
+            return;
+
+        if (!IsLiveActiveRule(rule) || rule.Comp.RiftStop || !CultistsAlive(rule) ||
+            ActiveAssociatedRule(monument.Owner) is not { } currentRule || currentRule.Owner != rule.Owner ||
+            rule.Comp.MonumentInGame is not { } current || current.Owner != monument.Owner || !monument.Comp.Active)
+        {
+            QueueDel(god);
+            CheckCultDefeat(rule);
+            ClearMonument(rule);
+            return;
+        }
+
+        rule.Comp.WinType = CosmicWinType.CultWin;
+        rule.Comp.MonumentInGame = null;
+        rule.Comp.FinaleAnimation = null;
+
+        // The round summary reads objectives synchronously when the round ends.
+        var minds = AllEntityQuery<MindComponent, CosmicCultAssociatedRuleComponent>();
+        while (minds.MoveNext(out var mind, out var mindComp, out var association))
+        {
+            if (association.CultGamerule != rule.Owner || !_role.MindHasRole<CosmicCultRoleComponent>(mind))
+                continue;
+
+            foreach (var objective in mindComp.Objectives)
+            {
+                if (TryComp<CosmicVictoryConditionComponent>(objective, out var victory))
+                    victory.Victory = true;
+            }
+        }
+
+        try
+        {
+            try
+            {
+                _sound.StopStationEventMusic(god, StationEventMusicType.CosmicCult);
+            }
+            finally
+            {
+                _roundEnd.EndRound();
+            }
+
+            // Gibbing a cultist removes their membership; iterate a snapshot.
+            foreach (var cultist in rule.Comp.Cultists.ToArray())
             {
                 if (!TryComp(cultist, out MobStateComponent? state)
                     || state.CurrentState == MobState.Dead
@@ -286,29 +445,94 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
                     continue;
 
                 var ascendant = Spawn("MobCosmicAstralAscended", Transform(cultist).Coordinates);
-                _mind.TransferTo(mind, ascendant);
-                _metaData.SetEntityName(ascendant, Loc.GetString("cosmiccult-astral-ascendant", ("name", cultist))); //Renames cultists' ascendant forms to "[CharacterName], Ascendant"
-                _gibbing.Gib(cultist); // you don't need that body anymore
+                _mind.UnVisit(mind);
+                _mind.TransferTo(mind, ascendant, ghostCheckOverride: true);
+                _metaData.SetEntityName(ascendant, Loc.GetString("cosmiccult-astral-ascendant", ("name", cultist)));
+                _gibbing.Gib(cultist);
             }
-
-            QueueDel(rule.MonumentInGame); // The monument doesn't need to stick around postround! Into the bin with you.
+        }
+        finally
+        {
+            QueueDel(monument);
         }
     }
 
-    private bool CultistsAlive()
+    internal void CancelFinaleSummon(Entity<CosmicCultRuleComponent> rule)
     {
-        var query = EntityQueryEnumerator<CosmicCultComponent, MobStateComponent>();
-        while (query.MoveNext(out var ent, out var comp, out var mob))
+        if (rule.Comp.FinaleAnimation is not { } animation)
+            return;
+
+        rule.Comp.FinaleAnimation = null;
+        if (TerminatingOrDeleted(animation))
+            return;
+
+        // Removing the spawn component prevents a due timer in this tick from spawning the god.
+        RemComp<SpawnOnDespawnComponent>(animation);
+        QueueDel(animation);
+    }
+
+    private void ClearMonument(Entity<CosmicCultRuleComponent> rule, bool deleteMonument = true)
+    {
+        CancelFinaleSummon(rule);
+        if (rule.Comp.MonumentInGame is not { } monument)
+            return;
+
+        rule.Comp.MonumentInGame = null;
+        if (deleteMonument)
+            QueueDel(monument);
+
+        if (!TerminatingOrDeleted(monument.Owner))
+            _sound.StopStationEventMusic(monument, StationEventMusicType.CosmicCult);
+        else if (TryComp(monument.Owner, out TransformComponent? xform) &&
+                 xform.GridUid is { } grid && !TerminatingOrDeleted(grid))
+            _sound.StopStationEventMusic(grid, StationEventMusicType.CosmicCult);
+    }
+
+    [SubscribeLocalEvent]
+    private void OnMonumentShutdown(Entity<MonumentComponent> monument, ref ComponentShutdown args)
+    {
+        // The association component may already be gone during entity deletion.
+        // Match the exact current monument instead of relying on shutdown order.
+        var query = EntityQueryEnumerator<CosmicCultRuleComponent>();
+        while (query.MoveNext(out var uid, out var rule))
         {
+            if (rule.MonumentInGame is { } current && current.Owner == monument.Owner)
+                ClearMonument((uid, rule), deleteMonument: false);
+        }
+    }
 
-            if (TryComp<CuffableComponent>(ent, out var cuffComp) && _cuffable.IsCuffed((ent, cuffComp)))
-                continue; // dont count restrained cultists as counting towards objectives.
+    [SubscribeLocalEvent]
+    private void OnFinaleAnimationShutdown(Entity<CosmicCultAssociatedRuleComponent> animation, ref ComponentShutdown args)
+    {
+        if (!animation.Comp.FinaleAnimation ||
+            !TryComp<CosmicCultRuleComponent>(animation.Comp.CultGamerule, out var cult) ||
+            cult.FinaleAnimation != animation.Owner)
+            return;
 
-            if (!mob.Running
-                || mob.CurrentState != MobState.Alive)
+        var rule = (animation.Comp.CultGamerule, cult);
+        CheckCultDefeat(rule);
+        ClearMonument(rule);
+    }
+
+    protected override void Ended(Entity<CosmicCultRuleComponent> rule, ref GameRuleEndedEvent args)
+    {
+        base.Ended(rule, ref args);
+        ClearMonument(rule);
+    }
+
+    private bool CultistsAlive(Entity<CosmicCultRuleComponent> rule)
+    {
+        foreach (var cultist in rule.Comp.Cultists)
+        {
+            if (TerminatingOrDeleted(cultist) || EntityManager.IsQueuedForDeletion(cultist) ||
+                !_cultistQuery.HasComp(cultist) || !TryComp<MobStateComponent>(cultist, out var mob))
                 continue;
 
-            return true;
+            if (TryComp<CuffableComponent>(cultist, out var cuffComp) && _cuffable.IsCuffed((cultist, cuffComp)))
+                continue; // Restrained cultists cannot contribute to the victory condition.
+
+            if (mob.Running && mob.CurrentState == MobState.Alive)
+                return true;
         }
 
         return false;
@@ -317,41 +541,46 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
     [SubscribeLocalEvent]
     private void OnMobStateChanged(Entity<CosmicCultComponent> ent, ref MobStateChangedEvent args)
     {
-        UpdateCultData(ent); // Dead cultists don't count for levelup, recalculate the requirements
-
-        if (CultistsAlive())
+        if (ActiveAssociatedRule(ent.Owner) is not { } rule)
             return;
 
-        var query = QueryActiveRules(); // Everyone is dead or captured, call evac
-        while (query.MoveNext(out _, out var rule, out _, out _))
-        {
-            _sound.StopStationEventMusic(ent, StationEventMusicType.CosmicCult);
+        UpdateCultData(rule);
+        CheckCultDefeat(rule);
+    }
 
-            QueueDel(rule.MonumentInGame);
+    private void CheckCultDefeat(Entity<CosmicCultRuleComponent> rule)
+    {
+        if (!IsLiveActiveRule(rule) || rule.Comp.WinType == CosmicWinType.CultWin ||
+            rule.Comp.RiftStop || CultistsAlive(rule))
+            return;
 
-            _roundEnd.DoRoundEndBehavior(rule.RoundEndBehavior,
-                rule.EvacShuttleTime,
-                rule.RoundEndTextSender,
-                rule.RoundEndTextShuttleCall,
-                rule.RoundEndTextAnnouncement);
+        var behavior = rule.Comp.RoundEndBehavior;
+        rule.Comp.RoundEndBehavior = RoundEndBehavior.Nothing;
+        rule.Comp.RiftStop = true;
+        ClearMonument(rule);
 
-            rule.RoundEndBehavior = RoundEndBehavior.Nothing; // prevent this being called multiple times.
-            rule.RiftStop = true; // rifts can stop spawning now.
-        }
+        _roundEnd.DoRoundEndBehavior(behavior,
+            rule.Comp.EvacShuttleTime,
+            rule.Comp.RoundEndTextSender,
+            rule.Comp.RoundEndTextShuttleCall,
+            rule.Comp.RoundEndTextAnnouncement);
     }
 
     [SubscribeLocalEvent]
     private void OnEvacAttempt(ref CommunicationConsoleCallShuttleAttemptEvent args)
     {
         var query = EntityQueryEnumerator<MonumentComponent>();
-        while (query.MoveNext(out _, out var comp))
+        while (query.MoveNext(out var uid, out var comp))
         {
-            if (comp.Active)
+            if (comp.Active && ActiveAssociatedRule(uid) is { } rule && !rule.Comp.RiftStop &&
+                rule.Comp.MonumentInGame is { } current && current.Owner == uid)
             {
                 args.Cancelled = true;
+                return;
             }
         }
     }
+    // Arcane-Edit-End
 
     protected override void AppendRoundEndText(Entity<CosmicCultRuleComponent> ent, ref RoundEndTextAppendEvent args)
     {
@@ -408,6 +637,7 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
         }
 
         associatedComp.CultGamerule = rule;
+        EnsureComp<CosmicCultAssociatedRuleComponent>(mindId).CultGamerule = rule; // Arcane
 
         if (!_role.MindHasRole<CosmicCultRoleComponent>(mindId, out _))
             _role.MindAddRole(mindId, "MindRoleCosmicCult", mind, true); // It applies twice for some reason?
@@ -493,6 +723,7 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
         _rejuvenate.PerformRejuvenate(uid);
 
         _role.MindAddRole(mindId, "MindRoleCosmicCult", mind, true);
+        EnsureComp<CosmicCultAssociatedRuleComponent>(mindId).CultGamerule = cult; // Arcane
 
         if (!_player.TryGetSessionById(mind.UserId, out var session))
             return;
@@ -538,7 +769,14 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
         if (AssociatedGamerule(ent) is not { } rule)
             return;
 
-        rule.Comp.InitialCult--; // This should only really happen if the cultist is deleted somehow, so we don't count them anymore.
+        // Arcane-Edit-Start: Remove membership before any shutdown path returns.
+        if (rule.Comp.Cultists.Remove(ent.Owner))
+        {
+            rule.Comp.InitialCult--;
+            rule.Comp.UpdateAllCultists = true;
+            rule.Comp.RecheckDefeat = true;
+        }
+        // Arcane-Edit-End
 
         if (TerminatingOrDeleted(ent))
             return;
@@ -574,13 +812,16 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
 
         _mind.ClearObjectives((mindId, mindComp));
         _role.MindRemoveRole<CosmicCultRoleComponent>(mindId);
+        RemComp<CosmicCultAssociatedRuleComponent>(mindId); // Arcane
 
         if (_player.TryGetSessionById(mindComp.UserId, out var session))
             _euiMan.OpenEui(new CosmicDeconvertedEui(), session);
 
         _eye.SetVisibilityMask(ent, 1);
+        /* // Arcane-Edit-Start: Membership and total are updated by the owning rule above.
         rule.Comp.TotalCult--;
         rule.Comp.Cultists.Remove(ent);
+        */ // Arcane-Edit-End
 
         _movementSpeed.RefreshMovementSpeedModifiers(ent.Owner);
     }
@@ -621,6 +862,7 @@ public sealed partial class CosmicCultRuleSystem : GameRuleSystem<CosmicCultRule
 
         _mind.ClearObjectives((mindId, mindComp));
         _role.MindRemoveRole<CosmicCultRoleComponent>(mindId);
+        RemComp<CosmicCultAssociatedRuleComponent>(mindId); // Arcane
 
         if (_player.TryGetSessionById(mindComp.UserId, out var session))
             _euiMan.OpenEui(new CosmicDeconvertedEui(), session);

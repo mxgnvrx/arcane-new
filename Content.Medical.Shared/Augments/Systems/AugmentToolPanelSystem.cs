@@ -19,7 +19,9 @@ public sealed partial class AugmentToolPanelSystem : EntitySystem
     [Dependency] private AugmentSystem _augment = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private ItemToggleSystem _toggle = default!;
+    /* // Arcane-Edit-Start: Use the storage system to resolve the containing storage.
     [Dependency] private SharedContainerSystem _container = default!;
+    */ // Arcane-Edit-End
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private SharedStorageSystem _storage = default!;
@@ -56,17 +58,35 @@ public sealed partial class AugmentToolPanelSystem : EntitySystem
 
     private void OnSwitchTool(Entity<AugmentToolPanelComponent> augment, ref AugmentToolPanelSwitchMessage args)
     {
-        if (_augment.GetBody(augment) is not {} body ||
-            !_augmentPowerCell.TryUseChargeBody(body, augment.Comp.SwitchCharge))
+        // Arcane-Edit-Start: Verify the actor and selected tool before consuming power.
+        if (_augment.GetBody(augment) is not {} body || args.Actor != body)
             return;
 
-        SwitchTool(augment, GetEntity(args.DesiredTool), body);
+        EntityUid? tool = null;
+        if (args.DesiredTool != null &&
+            (!TryGetEntity(args.DesiredTool, out tool) || tool is not {} selected || !IsStoredTool(augment, selected)))
+            return;
+
+        if (!_augmentPowerCell.TryUseChargeBody(body, augment.Comp.SwitchCharge))
+            return;
+
+        SwitchTool(augment, tool, body);
+        // Arcane-Edit-End
     }
+
+    // Arcane-Start
+    private bool IsStoredTool(EntityUid augment, EntityUid tool)
+    {
+        return !TerminatingOrDeleted(tool) &&
+            _storage.TryGetContainingStorage(tool, out var storage) &&
+            storage.Value.Owner == augment;
+    }
+    // Arcane-End
 
     /// <summary>
     /// Switches to a tool using a hand derived from the augment's arm.
     /// </summary>
-    public void SwitchTool(Entity<AugmentToolPanelComponent> augment, EntityUid? tool, EntityUid body)
+    private void SwitchTool(Entity<AugmentToolPanelComponent> augment, EntityUid? tool, EntityUid body) // Arcane-Edit: public > private
     {
         if (!_handsQuery.TryComp(body, out var handsComp))
             return;
@@ -100,7 +120,7 @@ public sealed partial class AugmentToolPanelSystem : EntitySystem
     /// <summary>
     /// Switches to a tool using the specified hand.
     /// </summary>
-    public void SwitchTool(Entity<AugmentToolPanelComponent> augment, EntityUid? desiredTool, EntityUid body, string hand)
+    private void SwitchTool(Entity<AugmentToolPanelComponent> augment, EntityUid? desiredTool, EntityUid body, string hand) // Arcane-Edit: public > private
     {
         if (_hands.GetHeldItem(body, hand) is {} item)
         {
@@ -131,12 +151,10 @@ public sealed partial class AugmentToolPanelSystem : EntitySystem
         if (desiredTool is not {} tool)
             return;
 
-        // evil malf client trying to pick up arbitrary entities!
-        if (!_container.TryGetContainingContainer(tool, out var container) || container.Owner != augment.Owner)
-        {
-            Log.Warning($"{ToPrettyString(body)} tried to pick up {ToPrettyString(tool)} which was not inside {ToPrettyString(augment)}!");
+        // Arcane-Edit-Start: Recheck storage membership after retracting the previous tool.
+        if (!IsStoredTool(augment, tool))
             return;
-        }
+        // Arcane-Edit-End
 
         if (!_hands.TryPickup(body, tool, hand))
         {
