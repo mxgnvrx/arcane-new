@@ -72,6 +72,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         InitializeSabotage();
         InitializeDiagnostics();
         InitializeBorgRecovery();
+        InitializeMajorBorgHack();
+        InitializeMajorDefense();
         InitializeInvestigation();
         InitializeCure();
         InitializeSnapshot();
@@ -125,6 +127,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
         // A completed incident belongs to the station even when the AI is no longer installed.
         TickIncident(rule);
+        TickMajorDefense(rule);
         if (rule.Cured || rule.Outcome == MalfAiOutcome.Won && rule.Mind == null)
             return;
 
@@ -412,6 +415,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void Suspend(MalfAiRuleComponent rule, bool cleanup = false)
     {
+        EndMajorBorgHack(rule);
         EndBorg(rule, notify: !cleanup);
         AbortFinale(rule, cleanup);
         StopCollection(rule);

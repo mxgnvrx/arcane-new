@@ -171,7 +171,7 @@ malf-ai-finale-update =
     }
 malf-ai-finale-area = Affected area: { $area }.
 malf-ai-finale-abort = Grid takeover interrupted. Watch for another attempt.
-malf-ai-finale-success = Power grid override complete. For up to three minutes, lights will flicker and go dark every 20 seconds. Camera connections and vending orders may fail during each wave. Cycle the local APC’s main breaker to stop the outages in your area.
+malf-ai-finale-success = Power grid override. You have 90 seconds to contain every compromised circuit. Local production is offline and lights will fail. Switch off each affected APC or clear its remote link with a multitool. Any circuit left will trip and may trigger an emergency evacuation.
 malf-ai-fragment-collected = Data fragments collected: { $count }/3.
 malf-ai-fragment-interrupted = Collection interrupted. Check the APC, its area beacon, camera coverage and your access.
 malf-ai-transmission-start =
@@ -339,7 +339,7 @@ malf-ai-siege-used = Network lockdown spent
 malf-ai-siege-hint = Bolt airlocks and flicker lights on all key APCs for { $seconds } s. Once per round. No charge if no device responds.
 malf-ai-siege-source = Grid monitoring
 malf-ai-reserve-hint = Key links the crew must break to stop you: { $count }.
-malf-ai-signal-bonus = Keep two spare keys until transmission ends for one extra drone signal (maximum three).
+malf-ai-signal-bonus = Keep both reserve keys until transmission finishes to open an additional landing channel (up to three).
 malf-ai-siege-warning = Lights and airlocks disrupted on key circuits for up to { $seconds } s. Disconnect a key APC to release its sector.
 malf-ai-ui-reason-cpu = Unavailable: need { $missing } more CPU ({ $cpu } / { $cost }).
 malf-ai-ui-reason-links = Unavailable: requires { $required } active APC links ({ $count } / { $required }).

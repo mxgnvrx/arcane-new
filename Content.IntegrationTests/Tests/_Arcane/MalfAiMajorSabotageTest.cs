@@ -1,0 +1,272 @@
+#nullable enable
+using System.Linq;
+using Content.Arcane.Server.Silicons.MalfAi;
+using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Lathe;
+using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Research.Systems;
+using Content.Server.SurveillanceCamera;
+using Content.Shared.Lathe;
+using Content.Shared.Materials;
+using Content.Shared.Power.EntitySystems;
+using Content.Shared.Research.Prototypes;
+using Content.Shared.Radio;
+using Content.Shared.Radio.Components;
+using Content.Shared.StationAi;
+using Content.Shared.SurveillanceCamera.Components;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed partial class MalfAiTest
+{
+    private void UseMajorDevice(EntityUid target) =>
+        _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation, SEntMan.GetNetEntity(target)));
+
+    [Test]
+    public async Task MajorIsolationAffectsTheChosenMachineAndHonorsItsLocalSwitchAfterRecovery()
+    {
+        await StartSabotage();
+        EntityUid lathe = default, chem = default;
+        var power = SEntMan.System<SharedPowerReceiverSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            lathe = SpawnInSector("Autolathe", 1);
+            chem = SpawnInSector("ChemMaster", 2);
+            power.SetNeedsPower(lathe, false);
+            power.SetNeedsPower(chem, false);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var service = SEntMan.System<MalfAiRuleSystem>();
+            Assert.That(service.MajorDeviceTargets(_rule, _apc).Select(entry => entry.Id),
+                Is.EquivalentTo(new[] { SEntMan.GetNetEntity(lathe), SEntMan.GetNetEntity(chem) }));
+            UseMajorDevice(chem);
+            Assert.That(_role.Cpu, Is.EqualTo(80), "A target must be selected from a scan of its linked sector.");
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(_netApc));
+            UseMajorDevice(_core);
+            UseMajorDevice(_camera);
+            Assert.That(_role.Cpu, Is.EqualTo(80), "Cannot isolate the AI's core or its own cameras.");
+            UseMajorDevice(chem);
+            UseMajorDevice(lathe);
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.DeviceIsolationCost));
+            Assert.That(SComp<ApcPowerReceiverComponent>(chem).ExternalCircuitIsolated, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(lathe).ExternalCircuitIsolated, Is.False);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(chem).Powered, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(lathe).Powered, Is.True);
+            power.SetPowerDisabled(chem, true);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.MajorIsolations, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiMachineIsolationComponent>(chem), Is.False);
+            var device = SComp<ApcPowerReceiverComponent>(chem);
+            Assert.That(device.ExternalCircuitIsolated, Is.False);
+            Assert.That(device.PowerDisabled, Is.True, "Ending a hostile command must not undo a physical switch.");
+            Assert.That(device.Powered, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task MajorDevicePreviewFallsStaleWhenACrewMemberMovesTheMachine()
+    {
+        var other = await StartDeception(medical: false);
+        var transform = SEntMan.System<SharedTransformSystem>();
+        EntityUid machine = default;
+        await Server.WaitAssertion(() =>
+        {
+            Capture(other);
+            machine = SpawnAtCenter("ChemMaster");
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(machine, false);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).Provider?.Owner, Is.EqualTo(_apc));
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(_netApc));
+            Assert.That(DeceptionState().Devices.Any(entry => entry.Id == SEntMan.GetNetEntity(machine)), Is.True);
+            var position = SComp<TransformComponent>(machine);
+            transform.Unanchor(machine, position);
+            transform.SetCoordinates(machine, _center.Offset(new Vector2(2, 0)));
+            Assert.That(transform.AnchorEntity(machine, position), Is.True);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).Provider?.Owner, Is.EqualTo(other));
+            UseMajorDevice(machine);
+            Assert.That(_rule.MajorIsolations, Is.Empty, "A machine moved after inspection is not the selected circuit's target.");
+            Assert.That(_role.Cpu, Is.EqualTo(80));
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(SEntMan.GetNetEntity(other)));
+            UseMajorDevice(machine);
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.DeviceIsolationCost));
+        });
+    }
+
+    [Test]
+    public async Task SectorIsolationRequiresTwoLinksAndInterruptsEveryWorkstationNotCameras()
+    {
+        var other = await StartDeception(medical: false);
+        var power = SEntMan.System<SharedPowerReceiverSystem>();
+        EntityUid lathe = default, chem = default;
+        await Server.WaitAssertion(() =>
+        {
+            lathe = SpawnAtCenter("Autolathe");
+            chem = SpawnInSector("ChemMaster", 2);
+            power.SetNeedsPower(lathe, false);
+            power.SetNeedsPower(chem, false);
+            UseDeception(MalfAiModule.SectorIsolation);
+            Assert.That(_role.Cpu, Is.EqualTo(80));
+            Capture(other);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Has.Count.EqualTo(2));
+            // Exercise the real print queue, not merely the UI or a synthetic PowerChangedEvent.
+            var stock = SEntMan.System<SharedMaterialStorageSystem>();
+            Assert.That(stock.TryChangeMaterialAmount(lathe, "Steel", 5000), Is.True);
+            Assert.That(stock.TryChangeMaterialAmount(lathe, "Plastic", 2500), Is.True);
+            // The test map has no research server. In Arcane, even basic tool packs require
+            // synchronizing the starting Construction technology before normal lathe operations.
+            SEntMan.System<ResearchSystem>().AddTechnology(lathe, "Construction");
+            var fab = SEntMan.System<LatheSystem>();
+            Assert.That(fab.GetAvailableRecipes(lathe, SComp<LatheComponent>(lathe)).Any(recipe => recipe.Id == "Screwdriver"), Is.True);
+            Assert.That(fab.TryAddToQueue(lathe, SProtoMan.Index<LatheRecipePrototype>("Screwdriver"), 8), Is.True);
+            Assert.That(fab.TryStartProducing(lathe), Is.True);
+            Assert.That(SComp<LatheComponent>(lathe).CurrentRecipe, Is.Not.Null);
+            UseDeception(MalfAiModule.SectorIsolation);
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.SectorIsolationCost));
+            Assert.That(_rule.MajorIsolations.Keys, Is.EquivalentTo(new[] { lathe, chem }));
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(lathe).Powered, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(chem).Powered, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(_camera).Powered, Is.True);
+            Assert.That(SComp<LatheComponent>(lathe).CurrentRecipe, Is.Null);
+            Assert.That(SEntMan.System<LatheSystem>().TryStartProducing(lathe), Is.False);
+            Assert.That(SComp<LatheComponent>(lathe).Queue, Is.Not.Empty);
+        });
+        await RunSeconds(MalfAiRuleComponent.SectorIsolationSeconds + 1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(lathe).Powered, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(chem).Powered, Is.True);
+            Assert.That(SComp<LatheComponent>(lathe).CurrentRecipe, Is.Not.Null, "The paid queue restarts on restoration.");
+            var before = _role.Cpu;
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(SEntMan.GetNetEntity(SComp<ApcPowerReceiverComponent>(chem).Provider!.Owner)));
+            UseMajorDevice(chem);
+            UseDeception(MalfAiModule.SectorIsolation);
+            Assert.That(_role.Cpu, Is.EqualTo(before), "There is a real recovery window shared by both isolation commands.");
+            Assert.That(_rule.MajorIsolations, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task SectorSilenceBlocksBothRadioDirectionsAndCrewCamerasButNotAiVision()
+    {
+        await StartSabotage();
+        var remote = await Pair.CreateTestMap();
+        EntityUid outside = default, inside = default, intercom = default, crewBorg = default, floatingRadio = default, foreignGridRadio = default;
+        await Server.WaitAssertion(() =>
+        {
+            outside = SEntMan.SpawnEntity("RadioHandheld", remote.GridCoords);
+            inside = SEntMan.SpawnEntity("RadioHandheld", _center);
+            intercom = SpawnInSector("IntercomCommon");
+            // The fixture borg spawns inside the same tile as the core and APC; it may already
+            // have been pushed into space. Place a separate ordinary crew borg on a free tile.
+            crewBorg = SpawnInSector("BorgChassisGeneric", 2);
+            var origin = SComp<TransformComponent>(_apc);
+            var xform = SEntMan.System<SharedTransformSystem>();
+            var map = SEntMan.System<SharedMapSystem>();
+            floatingRadio = SEntMan.SpawnEntity("RadioHandheld", new EntityCoordinates(origin.MapUid!.Value, xform.GetWorldPosition(_apc) + new Vector2(0, 3)));
+            Entity<MapGridComponent> foreignGrid = map.CreateGridEntity(origin.MapID);
+            xform.SetWorldPosition(foreignGrid.Owner, xform.GetWorldPosition(_apc) + new Vector2(0, -3));
+            map.SetTile(foreignGrid, foreignGrid, Vector2i.Zero, new Tile(1));
+            foreignGridRadio = SEntMan.SpawnEntity("RadioHandheld", new EntityCoordinates(foreignGrid.Owner, 0.5f, 0.5f));
+            Assert.That(SComp<TransformComponent>(crewBorg).GridUid, Is.EqualTo(origin.GridUid));
+            Assert.That(SComp<TransformComponent>(floatingRadio).GridUid, Is.Null);
+            Assert.That(SComp<TransformComponent>(foreignGridRadio).GridUid, Is.EqualTo(foreignGrid.Owner));
+            foreach (var endpoint in new[] { crewBorg, floatingRadio, foreignGridRadio })
+                Assert.That(xform.InRange(origin.Coordinates, SComp<TransformComponent>(endpoint).Coordinates, MalfAiRuleComponent.SectorSilenceRadius), Is.True);
+            Assert.That(SEntMan.HasComponent<IntrinsicRadioTransmitterComponent>(_brain), Is.True);
+            Assert.That(SComp<ActiveRadioComponent>(_brain).Channels.Contains("Binary"), Is.True);
+            CheckField(false);
+            UseDeception(MalfAiModule.SectorSilence);
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.SectorSilenceCost));
+            CheckField(true);
+            Assert.That(SComp<SurveillanceCameraComponent>(_camera).Active, Is.True);
+            Assert.That(SComp<StationAiVisionComponent>(_camera).Enabled, Is.True);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            CheckField(false);
+            Assert.That(_rule.MajorSilencer, Is.Null);
+        });
+
+        void CheckField(bool active)
+        {
+            var channel = SProtoMan.Index<RadioChannelPrototype>("Common");
+            var fromSector = new RadioSendAttemptEvent(channel, inside);
+            var binary = SProtoMan.Index<RadioChannelPrototype>("Binary");
+            var aiSends = new RadioSendAttemptEvent(binary, _brain);
+            var aiReceives = new RadioReceiveAttemptEvent(binary, outside, _brain);
+            var blockedBorg = new RadioReceiveAttemptEvent(binary, _brain, crewBorg);
+            var floating = new RadioSendAttemptEvent(channel, floatingRadio);
+            var foreign = new RadioSendAttemptEvent(channel, foreignGridRadio);
+            var intoSector = new RadioReceiveAttemptEvent(channel, outside, intercom);
+            var fromOutside = new RadioSendAttemptEvent(channel, outside);
+            var toOutside = new RadioReceiveAttemptEvent(channel, outside, outside);
+            var feed = new SurveillanceCameraConnectAttemptEvent();
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref fromSector);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref intoSector);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref aiSends);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref aiReceives);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref blockedBorg);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref floating);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref foreign);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref fromOutside);
+            SEntMan.EventBus.RaiseEvent(EventSource.Local, ref toOutside);
+            SEntMan.EventBus.RaiseLocalEvent(_camera, ref feed);
+            Assert.That(fromSector.Cancelled, Is.EqualTo(active));
+            Assert.That(intoSector.Cancelled, Is.EqualTo(active));
+            Assert.That(fromOutside.Cancelled || toOutside.Cancelled, Is.False);
+            Assert.That(feed.Cancelled, Is.EqualTo(active));
+            Assert.That(aiSends.Cancelled || aiReceives.Cancelled, Is.False);
+            Assert.That(blockedBorg.Cancelled, Is.EqualTo(active), "Binary must not exempt a crew borg in the zone.");
+            Assert.That(floating.Cancelled, Is.EqualTo(active), "Floating next to the station is still inside the local radius.");
+            Assert.That(foreign.Cancelled, Is.False, "A passing grid must never inherit the station circuit's sabotage.");
+        }
+    }
+
+    [Test]
+    public async Task ExternalPowerInterlockReleasesOnlyItsOwnLease()
+    {
+        await StartSabotage();
+        await Server.WaitAssertion(() =>
+        {
+            var receiver = SComp<ApcPowerReceiverComponent>(_camera);
+            var first = new object();
+            var second = new object();
+            receiver.AddCircuitInhibitor(first);
+            receiver.AddCircuitInhibitor(second);
+            receiver.RemoveCircuitInhibitor(first);
+            Assert.That(receiver.ExternalCircuitIsolated, Is.True);
+            receiver.RemoveCircuitInhibitor(second);
+            Assert.That(receiver.ExternalCircuitIsolated, Is.False);
+        });
+    }
+}

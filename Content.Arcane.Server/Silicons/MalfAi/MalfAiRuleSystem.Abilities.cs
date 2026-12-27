@@ -114,10 +114,23 @@ public sealed partial class MalfAiRuleSystem
             role.Specialization == MalfAiSpecialization.None)
             return;
 
+        if (module is MalfAiModule.DeviceIsolation or MalfAiModule.SectorIsolation or MalfAiModule.SectorSilence)
+        {
+            TryMajorSabotage(rule, brain, module, apc);
+            return;
+        }
+
         if (!TryGetEntity(apc, out var resolved) || resolved is not { } target ||
             !rule.Links.ContainsKey(target) || !HasComp<MalfAiLinkedComponent>(target) || !Online(rule, target))
         {
             _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
+            return;
+        }
+
+        if (module == MalfAiModule.BorgHack)
+        {
+            if (!TryStartMajorBorgHack(rule, brain, target))
+                _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
             return;
         }
 
@@ -128,6 +141,9 @@ public sealed partial class MalfAiRuleSystem
         string? feedback = null;
         switch (module)
         {
+            case MalfAiModule.Bastion when TryStartBastion(rule, role, target):
+                cost = rule.BastionCost;
+                break;
             case MalfAiModule.Siege when !role.Completed && rule.Finalizing && rule.FinaleStage >= 1 &&
                                          !rule.SiegeUsed && role.Cpu >= MalfAiState.SiegeCost && TrySiege(rule):
                 rule.SiegeUsed = true;
@@ -377,9 +393,10 @@ public sealed partial class MalfAiRuleSystem
 
     private void TickAbilities(MalfAiRuleComponent rule, MalfAiRoleComponent role)
     {
+        TickMajorSabotage(rule);
         if (rule.Window != null)
         {
-            var cooldown = SecondsLeft(rule.BorgReady) +
+            var cooldown = MajorUiCountdown(rule, role) + SecondsLeft(rule.BorgReady) +
                            SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
                            SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
                            DecoySecondsLeft(rule, role) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
@@ -484,6 +501,8 @@ public sealed partial class MalfAiRuleSystem
 
     private void ClearEffects(MalfAiRuleComponent rule, EntityUid? apc = null)
     {
+        ClearMajorSabotage(rule, apc);
+        ClearMajorDefense(rule, apc);
         if (apc == null || rule.Decoy?.Source == apc)
             EndDecoy(rule);
         if (apc == null || rule.Mask?.Apc == apc)

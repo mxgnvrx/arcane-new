@@ -78,19 +78,27 @@ public sealed partial class MalfAiRuleSystem
         rule.FinaleStage = 0;
         rule.BorgReady = TimeSpan.Zero;
         EndBorg(rule, notify: false);
+        EndMajorBorgHack(rule);
+        ClearMajorDefense(rule);
         rule.Window?.MarkDirty();
 
         var transmitted = rule.Route == MalfAiRoute.Extraction;
         if (transmitted)
             _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-transmission-success"));
+        // Transfer disabled machinery to the winning circuit before removing its ability lease.
+        // Otherwise it briefly has neither owner nor power, and misses the post-win isolation.
         StartIncident(rule);
+        ClearMajorSabotage(rule, null);
         if (!transmitted)
         {
             var announcement = Loc.GetString("malf-ai-finale-success");
             var areas = new List<string>();
             foreach (var key in rule.FinaleLinks)
             {
-                if (HasComp<MalfAiBlackoutComponent>(key) && StockArea(key) is { } area && !areas.Contains(area))
+                if (!HasComp<MalfAiBlackoutComponent>(key))
+                    continue;
+                var area = StockArea(key) ?? new MalfAiSector(GetNetEntity(key), string.Empty).DisplayName();
+                if (!areas.Contains(area))
                     areas.Add(area);
             }
             if (areas.Count > 0)
@@ -116,6 +124,7 @@ public sealed partial class MalfAiRuleSystem
         }
 
         var limit = IncidentLimit(crew);
+        rule.Crisis = MalfAiCrisisOutcome.Pending;
         rule.NextIncidentTick = Timing.CurTime + TimeSpan.FromSeconds(1);
         if (rule.Route == MalfAiRoute.Takeover)
         {
@@ -148,6 +157,8 @@ public sealed partial class MalfAiRuleSystem
 
     private void TickIncident(MalfAiRuleComponent rule)
     {
+        if (rule.FuseExpiry is { } expiry && (Timing.CurTime >= expiry || IsRemoving(rule.Station)))
+            ClearCrisisFuses(rule);
         if (rule.NextIncidentTick is not { } next || Timing.CurTime < next)
             return;
         if (IsRemoving(rule.Station))
@@ -168,6 +179,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void ClearIncident(MalfAiRuleComponent rule)
     {
+        ClearCrisisFuses(rule);
         if (rule.NextIncidentTick == null)
             return;
 
@@ -270,6 +282,10 @@ public sealed partial class MalfAiRuleSystem
             _ => Loc.GetString("malf-ai-round-undecided"),
         };
         args.AddLine(Loc.GetString("malf-ai-round-result", ("result", result), ("route", route)));
+        if (rule.Comp.Crisis == MalfAiCrisisOutcome.Contained)
+            args.AddLine(Loc.GetString("malf-ai-round-crisis-contained"));
+        else if (rule.Comp.Crisis == MalfAiCrisisOutcome.Breached)
+            args.AddLine(Loc.GetString("malf-ai-round-crisis-breached", ("count", rule.Comp.FailedCircuits)));
         if (rule.Comp.Cured)
             args.AddLine(Loc.GetString("malf-ai-round-cured"));
         if (rule.Comp.BorgAssisted)

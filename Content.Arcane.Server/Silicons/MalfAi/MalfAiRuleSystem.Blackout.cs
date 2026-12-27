@@ -21,10 +21,11 @@ public sealed partial class MalfAiRuleSystem
     private static readonly TimeSpan BlackoutWarning = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan BlackoutDarkness = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan BlackoutPeriod = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan BlackoutDuration = TimeSpan.FromMinutes(3);
+    private static TimeSpan BlackoutDuration => CrisisContainmentWindow;
 
     private void InitializeBlackout()
     {
+        InitializeCrisisFuses();
         SubscribeLocalEvent<MalfAiBlackoutComponent, ExaminedEvent>(OnBlackoutExamine);
         SubscribeLocalEvent<MalfAiBlackoutComponent, ComponentShutdown>(OnBlackoutShutdown);
         SubscribeLocalEvent<SurveillanceCameraComponent, BeforePacketSentEvent>(OnBlackoutCameraPacket);
@@ -34,10 +35,43 @@ public sealed partial class MalfAiRuleSystem
 
     private void StartBlackout(MalfAiRuleComponent rule, List<EntityUid> keys, int limit)
     {
-        // Prefer sectors where the first pulse can actually reach equipment.
-        for (var i = 0; i < keys.Count && limit > 0; i++)
+        // Consider only the locked network. Rank once, not every frame: prioritize actual
+        // production/medical equipment and spread the loss across distinct departments.
+        var candidates = new List<(EntityUid Node, string? Area, int Score)>();
+        foreach (var key in keys)
         {
-            var uid = keys[i];
+            if (IsRemoving(key) || !TryComp<ApcPowerProviderComponent>(key, out var provider))
+                continue;
+            var score = 0;
+            foreach (var receiver in provider.LinkedReceivers)
+            {
+                if (!MajorReceiverInSector(receiver.Owner, key, receiver))
+                    continue;
+                if (MajorMachinePriority(receiver.Owner) >= 0)
+                    score += 12;
+                else if (HasComp<PoweredLightComponent>(receiver.Owner) || HasComp<VendingMachineEjectComponent>(receiver.Owner))
+                    score++;
+            }
+            candidates.Add((key, StockArea(key), Math.Min(score, 25)));
+        }
+
+        rule.CrisisDeadline = Timing.CurTime + CrisisContainmentWindow;
+        var areas = new HashSet<string>();
+        while (candidates.Count > 0 && limit > 0)
+        {
+            var best = 0;
+            var bestScore = -1;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var candidate = candidates[i];
+                var score = candidate.Score + (candidate.Area is { } area && !areas.Contains(area) ? 30 : 0);
+                if (score <= bestScore)
+                    continue;
+                best = i;
+                bestScore = score;
+            }
+            var (uid, selected, _) = candidates[best];
+            candidates.RemoveAt(best);
             if (IsRemoving(uid) || HasComp<MalfAiBlackoutComponent>(uid) ||
                 !TryComp<ApcPowerProviderComponent>(uid, out var provider))
                 continue;
@@ -47,12 +81,10 @@ public sealed partial class MalfAiRuleSystem
             effect.Until = Timing.CurTime + BlackoutDuration;
             effect.NextPulse = Timing.CurTime;
             PulseBlackout(uid, effect, provider);
-            if (effect.Lights.Count == 0 && effect.Vendors.Count == 0 && keys.Count - i > limit)
-            {
-                RemComp<MalfAiBlackoutComponent>(uid);
-                continue;
-            }
+            if (selected != null)
+                areas.Add(selected);
 
+            StartFinaleCircuitIsolation(uid, effect);
             limit--;
         }
     }
@@ -60,6 +92,7 @@ public sealed partial class MalfAiRuleSystem
     private void TickBlackout(MalfAiRuleComponent rule)
     {
         var active = false;
+        List<EntityUid>? failed = null;
         var query = AllEntityQuery<MalfAiBlackoutComponent>();
         while (query.MoveNext(out var uid, out var effect))
         {
@@ -67,7 +100,7 @@ public sealed partial class MalfAiRuleSystem
                 continue;
 
             // Only a completed repair sets protection. Losing the controller also unlinks the APC.
-            if (Timing.CurTime >= effect.Until || rule.ProtectedUntil.ContainsKey(uid) ||
+            if (rule.ProtectedUntil.ContainsKey(uid) ||
                 !TryComp<ApcComponent>(uid, out var apc) || !apc.MainBreakerEnabled ||
                 !TryComp<ApcPowerProviderComponent>(uid, out var provider) || !Transform(uid).Anchored ||
                 _stations.GetOwningStation(uid) != rule.Station)
@@ -84,13 +117,30 @@ public sealed partial class MalfAiRuleSystem
                 rule.NextIncidentTick = victory + TimeSpan.FromSeconds(elapsed + 1);
                 active = true;
             }
+            if (Timing.CurTime >= rule.CrisisDeadline)
+            {
+                (failed ??= []).Add(uid);
+                continue;
+            }
+
+            TickFinaleCircuitIsolation(uid, effect);
             UpdateBlackoutTargets(effect, Timing.CurTime < effect.PulseEnd ? provider : null);
             if (!Paused(uid) && Timing.CurTime >= effect.NextPulse)
                 PulseBlackout(uid, effect, provider);
         }
 
-        if (!active)
+        if (failed != null)
+        {
+            foreach (var uid in failed)
+                RemComp<MalfAiBlackoutComponent>(uid);
+            BreachStation(rule, failed);
             rule.NextIncidentTick = null;
+        }
+        else if (!active)
+        {
+            ContainStation(rule);
+            rule.NextIncidentTick = null;
+        }
     }
 
     private void ClearBlackout(MalfAiRuleComponent rule)
@@ -212,8 +262,11 @@ public sealed partial class MalfAiRuleSystem
         return false;
     }
 
-    private void OnBlackoutShutdown(Entity<MalfAiBlackoutComponent> ent, ref ComponentShutdown args) =>
+    private void OnBlackoutShutdown(Entity<MalfAiBlackoutComponent> ent, ref ComponentShutdown args)
+    {
+        EndFinaleCircuitIsolation(ent.Comp);
         UpdateBlackoutTargets(ent.Comp);
+    }
 
     // Drop only surveillance router requests. Never force cameras back on after a wire cut or EMP.
     private void OnBlackoutCameraPacket(Entity<SurveillanceCameraComponent> ent, ref BeforePacketSentEvent args)

@@ -107,7 +107,7 @@ public sealed partial class MalfAiTest
         {
             AssertVictory(MalfAiRoute.Extraction);
             lockedSources = GetSignalSources();
-            Assert.That(lockedSources, Has.Count.EqualTo(1), "Small crews face one incoming drone.");
+            Assert.That(lockedSources, Has.Count.EqualTo(1), "Small crews must intercept one landing site.");
             Assert.That(lockedSources, Is.SubsetOf(apcs));
 
             var lockedApc = lockedSources[0];
@@ -171,7 +171,11 @@ public sealed partial class MalfAiTest
         {
             Assert.That(GetSignalSources(), Is.Empty);
             spawned = GetSignalDrones();
-            Assert.That(spawned, Has.Count.EqualTo(lockedSources.Count));
+            Assert.That(spawned, Has.Count.EqualTo(2), "Open floor receives both the leader and its escort.");
+            Assert.That(spawned.Select(uid => SComp<MetaDataComponent>(uid).EntityPrototype?.ID),
+                Is.EquivalentTo(new[] { MalfAiRuleSystem.SignalDroneProto.Id, MalfAiRuleSystem.SignalEscortProto.Id }));
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
+            Assert.That(_rule.FailedCircuits, Is.EqualTo(lockedSources.Count));
 
             var stations = SEntMan.System<ServerStationSystem>();
             var maps = SEntMan.System<SharedMapSystem>();
@@ -181,8 +185,6 @@ public sealed partial class MalfAiTest
 
             foreach (var drone in spawned)
             {
-                Assert.That(SComp<MetaDataComponent>(drone).EntityPrototype?.ID,
-                    Is.EqualTo(MalfAiRuleSystem.SignalDroneProto.Id));
                 Assert.That(stations.GetOwningStation(drone), Is.EqualTo(_rule.Station));
                 Assert.That(SComp<HTNComponent>(drone).Blackboard.TryGetValue<bool>(
                     NPCBlackboard.NavSmash, out var smash, SEntMan), Is.True);
@@ -258,12 +260,17 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             var drones = GetSignalDrones();
-            Assert.That(drones, Has.Count.EqualTo(2));
-            Assert.That(drones.Select(uid => SComp<MalfAiSignalDroneComponent>(uid).Source),
+            Assert.That(drones.Count, Is.InRange(2, 4));
+            Assert.That(drones.Select(uid => SComp<MalfAiSignalDroneComponent>(uid).Source).Distinct(),
                 Is.EquivalentTo(new[] { apcs[0], apcs[2] }));
 
             sys.ClearSignal(_rule);
-            apcSys.ApcToggleBreaker(apcs[1]);
+            // Begin the independent interception case on restored circuits.
+            foreach (var apc in apcs)
+            {
+                if (!SComp<ApcComponent>(apc).MainBreakerEnabled)
+                    apcSys.ApcToggleBreaker(apc);
+            }
         });
         await RunTicksSync(5);
 
@@ -387,9 +394,12 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             var drones = GetSignalDrones();
-            Assert.That(drones, Has.Count.EqualTo(2));
-            Assert.That(drones.Select(uid => SComp<MalfAiSignalDroneComponent>(uid).Source),
+            Assert.That(drones.Count, Is.InRange(2, 6));
+            Assert.That(drones.Select(uid => SComp<MalfAiSignalDroneComponent>(uid).Source).Distinct(),
                 Is.EquivalentTo(new[] { apcs[0], apcs[1] }));
+            Assert.That(SComp<ApcComponent>(walledApc).MainBreakerEnabled, Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(walledApc), Is.True,
+                "No floor / no ghost cannot immunize a sector against the return signal.");
 
             playerDrone = drones[0];
             npcDrone = drones[1];
@@ -408,6 +418,42 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.Deleted(crew), Is.False);
             Assert.That(GetSignalSources(), Is.Empty);
             Assert.That(GetSignalDrones(), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task NoSafeLandingTilesStillCostTheStationItsCircuit()
+    {
+        var apcs = await WinExtractionAsync();
+        var sys = SEntMan.System<MalfAiRuleSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            sys.ClearSignal(_rule);
+            var coords = SComp<TransformComponent>(apcs[1]).Coordinates;
+            var grid = _center.EntityId;
+            var maps = SEntMan.System<SharedMapSystem>();
+            var mapGrid = SComp<MapGridComponent>(grid);
+            var origin = maps.LocalToTile(grid, mapGrid, coords);
+            var turf = SEntMan.System<TurfSystem>();
+            for (var x = -3; x <= 3; x++)
+            for (var y = -3; y <= 3; y++)
+            {
+                if (maps.TryGetTileRef(grid, mapGrid, origin + new Vector2i(x, y), out var tile) && !tile.Tile.IsEmpty)
+                    SEntMan.SpawnAttachedTo("WallSolid", turf.GetTileCenter(tile));
+            }
+            sys.SignalDelay = TimeSpan.FromSeconds(2);
+            sys.StartSignal(_rule, [apcs[1]], 1);
+            Assert.That(GetSignalSources(), Is.EquivalentTo(new[] { apcs[1] }));
+        });
+        await RunSeconds(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Extraction);
+            Assert.That(GetSignalDrones(), Is.Empty);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
+            Assert.That(_rule.FailedCircuits, Is.EqualTo(1));
+            Assert.That(SComp<ApcComponent>(apcs[1]).MainBreakerEnabled, Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(apcs[1]), Is.True);
         });
     }
 

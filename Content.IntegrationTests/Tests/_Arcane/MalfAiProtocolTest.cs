@@ -74,7 +74,7 @@ public sealed partial class MalfAiTest
     [Test]
     public async Task ExpansionProtocolTradesCaptureTimeForSlowerIncomeAndSurvivesTransfer()
     {
-        var second = await StartDeception(MalfAiSpecialization.Expansion);
+        var second = await StartDeception(MalfAiSpecialization.Expansion, startAtCapacity: true);
         EntityUid third = default, fourth = default;
         await Server.WaitAssertion(() =>
         {
@@ -117,9 +117,11 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.Remaining, Is.EqualTo(4.5f));
         });
         await RunSeconds(3.875f);
-        await Server.WaitAssertion(() => Assert.That(_role.Cpu, Is.EqualTo(70)));
+        await Server.WaitAssertion(() => Assert.That(_role.Cpu,
+            Is.EqualTo(_rule.CpuCapacity - _rule.ProtocolCost), "A full CPU bank cannot accrue partial income before purchase."));
         await RunSeconds(0.375f);
-        await Server.WaitAssertion(() => Assert.That(_role.Cpu, Is.EqualTo(72)));
+        await Server.WaitAssertion(() => Assert.That(_role.Cpu,
+            Is.EqualTo(_rule.CpuCapacity - _rule.ProtocolCost + 2), "Both links earned one CPU at the new four-second interval."));
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {

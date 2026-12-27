@@ -1,10 +1,14 @@
 #nullable enable
 using System.Linq;
+using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Pinpointer;
 using Content.Server.Power.EntitySystems;
+using Content.Server.RoundEnd;
+using Content.Server.Shuttles.Components;
 using Content.Server.Silicons.StationAi;
 using Content.Server.Wires;
+using Content.Shared.CCVar;
 using Content.Shared.Chat;
 using Content.Shared.Emp;
 using Content.Shared.GameTicking;
@@ -23,7 +27,8 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
-    private (EntityUid User, EntityUid Tool) StartRepairAt(EntityUid target, Vector2 offset = default)
+    private (EntityUid User, EntityUid Tool) StartRepairAt(EntityUid target, Vector2 offset = default,
+        string verbKey = "malf-ai-repair")
     {
         var coords = SComp<TransformComponent>(target).Coordinates.Offset(offset);
         var user = SEntMan.SpawnAttachedTo("MobHuman", coords);
@@ -35,10 +40,56 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.System<SharedWiresSystem>().TogglePanel(target, panel, true), Is.True);
 
         var verbs = SEntMan.System<SharedVerbSystem>();
-        var label = Loc.GetString("malf-ai-repair");
+        var label = Loc.GetString(verbKey);
         var verb = verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb)).Single(v => v.Text == label);
         verbs.ExecuteVerb(verb, user, target);
         return (user, tool);
+    }
+
+    [Test]
+    public async Task CrisisEvacuationUsesOnlyOperationalStationAndPreservesAnExistingCall()
+    {
+        var wasEnabled = Config.GetCVar(CCVars.EmergencyShuttleEnabled);
+        await Server.WaitPost(() => Config.SetCVar(CCVars.EmergencyShuttleEnabled, true));
+        try
+        {
+            await StartNetwork();
+            await Server.WaitAssertion(() =>
+            {
+                var sys = SEntMan.System<MalfAiRuleSystem>();
+                var end = SEntMan.System<RoundEndSystem>();
+                Assert.That(sys.RequestCrisisEvacuation(_rule.Station), Is.False,
+                    "The secondary test grid must not call the primary station's shuttle.");
+                Assert.That(end.IsRoundEndRequested(), Is.False);
+                var stations = SEntMan.EntityQueryEnumerator<StationEmergencyShuttleComponent>();
+                var eligible = EntityUid.Invalid;
+                while (stations.MoveNext(out var uid, out var dock))
+                {
+                    if (dock.EmergencyShuttle != null)
+                        eligible = uid;
+                }
+                Assert.That(eligible, Is.Not.EqualTo(EntityUid.Invalid), "The primary station needs its real shuttle.");
+                Assert.That(sys.RequestCrisisEvacuation(eligible), Is.True);
+                Assert.That(end.CantRecall, Is.True);
+                Assert.That(end.ExpectedShuttleLength, Is.EqualTo(MalfAiRuleSystem.CrisisEvacArrival));
+                end.CancelRoundEndCountdown(forceRecall: true);
+                end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
+                var eta = end.ExpectedCountdownEnd;
+                Assert.That(sys.RequestCrisisEvacuation(eligible), Is.False);
+                Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
+                Assert.That(end.CantRecall, Is.False, "An existing ordinary shuttle remains ordinary.");
+            });
+        }
+        finally
+        {
+            await Server.WaitPost(() =>
+            {
+                var end = SEntMan.System<RoundEndSystem>();
+                if (end.IsRoundEndRequested())
+                    end.CancelRoundEndCountdown(forceRecall: true);
+                Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
+            });
+        }
     }
 
     private HashSet<EntityUid> SnapshotAnnouncementAudio()

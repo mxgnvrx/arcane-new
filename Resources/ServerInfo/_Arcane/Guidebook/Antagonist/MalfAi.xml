@@ -34,9 +34,15 @@
 
   Finish transmission with both reserves to add one targeting signal, up to three in total.
 
+  ## Major operations
+
+  Select a linked APC in [bold]Private diagnostics[/bold], then choose a major operation in Actions. To isolate one machine, scan the sector and pick a machine by name. Scanning costs nothing. Machine and sector isolation share a cooldown. Sector isolation can spread to other linked APCs in the same named area; it does not shut down the whole grid. Local communications interference affects crew comms and surveillance, not the AI's own vision.
+
+  [bold]Bastion[/bold] ties core protection to the selected APC; resetting the anchor removes the protection. [bold]Rewrite borg directive[/bold] targets a nearby free borg, not the volunteer invitation. The borg keeps control of its body and gets a warning while the directive is written. Moving away interrupts the write. Once written, the crew can remove it with a multitool or by retaking the source APC.
+
   ## Protecting your network
 
-  Up to five APCs earn 1 CPU each per interval, up to 80 CPU. Masking a link or collecting a fragment pauses income from that APC.
+  Up to eight productive APCs earn 1 CPU each per interval, up to 120 CPU. Masking a link or collecting a fragment pauses income from that APC.
 
   Save 25 CPU for [bold]Network lockdown[/bold] in Finale. After the first third of the operation, you can bolt accessible airlocks and flicker lights across key sectors for up to 15 seconds, once per round. Clearing a link frees its sector.
 
@@ -66,9 +72,9 @@
 
   ## If the AI has already won
 
-  After [bold]takeover[/bold], disruptions last up to 180 seconds in affected areas. Lights flicker for 2 seconds, go dark for 6 seconds and return to normal for 12 seconds. During the first 8 seconds of each cycle, you cannot make new connections to fixed cameras or place orders at standard vending machines.
+  After a [bold]takeover[/bold], the crew has 90 seconds to switch off or reset every marked APC. While an APC remains compromised, its connected production equipment is offline and its lights cycle. Clearing one APC saves its area, not the others. The AI has won; the crew can still contain the consequences.
 
-  To stop disruptions in your area, switch the affected APC's main breaker off and back on. The AI still wins.
+  After a [bold]transmission[/bold], targeting beacons guide hostile landing teams. You have 60 seconds to switch off their APCs or clear the remote links with a multitool. Any surviving beacon trips its circuit even if there is no clear floor tile for a landing.
 
-  After [bold]transmission[/bold], you have 60 seconds before hostile drones arrive. Switch off the main breakers on APCs with active targeting signals or clear their links with a multitool. Each signal you cut prevents one drone landing.
+  If a compromised circuit remains when time runs out, its breaker trips. Open the panel and use a multitool for 5 seconds to reset the interlock, or wait 2 minutes for automatic release. Then turn the breaker back on by hand. On a normal station this crisis calls a five-minute, non-recallable evacuation. An evacuation already in progress keeps its schedule.
 </Document>

@@ -20,7 +20,8 @@ public sealed partial class MalfAiRuleSystem
 {
     [Dependency] private TurfSystem _turf = default!;
 
-    internal static readonly EntProtoId SignalDroneProto = "MobHivebot";
+    internal static readonly EntProtoId SignalDroneProto = "MobHivebotStrong";
+    internal static readonly EntProtoId SignalEscortProto = "MobHivebot";
     internal static readonly TimeSpan DefaultSignalDelay = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan DefaultSignalDuration = TimeSpan.FromSeconds(180);
 
@@ -51,6 +52,7 @@ public sealed partial class MalfAiRuleSystem
         public TimeSpan MidWarningTime;
         public TimeSpan ExpiryTime;
         public bool MidWarningSent;
+        public int WaveDepth;
     }
 
     private void InitializeSignal()
@@ -83,6 +85,7 @@ public sealed partial class MalfAiRuleSystem
 
         if (candidates.Count == 0)
         {
+            ContainStation(rule);
             rule.NextIncidentTick = null;
             return;
         }
@@ -103,6 +106,7 @@ public sealed partial class MalfAiRuleSystem
         var state = new MalfAiSignalState(rule.Station)
         {
             Phase = MalfAiSignalPhase.Countdown,
+            WaveDepth = candidates.Count >= 3 ? 3 : 2,
             ArrivalTime = now + delay,
             MidWarningTime = now + TimeSpan.FromTicks(delay.Ticks / 2),
         };
@@ -119,6 +123,8 @@ public sealed partial class MalfAiRuleSystem
             _sparks.DoSparks(source.Apc, maxSparks: 2);
         }
 
+        if (rule.Crisis == MalfAiCrisisOutcome.None)
+            rule.Crisis = MalfAiCrisisOutcome.Pending;
         _signals[rule] = state;
         rule.NextIncidentTick = now + TimeSpan.FromSeconds(1);
 
@@ -196,6 +202,7 @@ public sealed partial class MalfAiRuleSystem
             if (state.Sources.Count == 0)
             {
                 state.Phase = MalfAiSignalPhase.Completed;
+                ContainStation(rule);
                 _chat.DispatchCompactStationAnnouncement(
                     state.Station,
                     Loc.GetString("malf-ai-signal-cancelled", ("sectors", lost)),
@@ -239,32 +246,44 @@ public sealed partial class MalfAiRuleSystem
         var usedTiles = new HashSet<(EntityUid Grid, Vector2i Tile)>();
         var spawnedSectors = new List<string>(state.Sources.Count);
         var failedSectors = new List<string>(state.Sources.Count);
-
+        var landingNodes = new List<EntityUid>(state.Sources.Count);
         foreach (var source in state.Sources)
         {
+            landingNodes.Add(source.Apc);
             RemoveSignalMarker(rule, source.Apc);
-            if (!TryFindSafeSpawnTile(state.Station, source.Apc, source.Grid, usedTiles, out var coords, out var tile))
-            {
-                failedSectors.Add(source.Sector);
-                continue;
-            }
-
-            usedTiles.Add((source.Grid, tile));
-            var drone = Spawn(SignalDroneProto, coords);
-            // Disable structural smashing so signal drones stay non-destructive.
-            if (TryComp<HTNComponent>(drone, out var htn))
-                htn.Blackboard.SetValue(NPCBlackboard.NavSmash, false);
-
-            var marker = EnsureComp<MalfAiSignalDroneComponent>(drone);
-            marker.Rule = rule;
-            marker.Source = source.Apc;
-            marker.ExpiresAt = expiresAt;
-            marker.Sector = source.Sector;
-            state.Drones.Add(drone);
-            spawnedSectors.Add(source.Sector);
-            _sparks.DoSparks(drone, maxSparks: 2);
         }
 
+        // Give every sector a landing chance before using any spare clear tiles for escorts.
+        // Tight corridors get a smaller squad; blocked rooms still suffer the electrical breach.
+        for (var wave = 0; wave < state.WaveDepth; wave++)
+        {
+            foreach (var source in state.Sources)
+            {
+                if (!TryFindSafeSpawnTile(state.Station, source.Apc, source.Grid, usedTiles, out var coords, out var tile))
+                {
+                    if (wave == 0)
+                        failedSectors.Add(source.Sector);
+                    continue;
+                }
+
+                usedTiles.Add((source.Grid, tile));
+                var drone = Spawn(wave == 0 ? SignalDroneProto : SignalEscortProto, coords);
+                if (TryComp<HTNComponent>(drone, out var htn))
+                    htn.Blackboard.SetValue(NPCBlackboard.NavSmash, false);
+
+                var marker = EnsureComp<MalfAiSignalDroneComponent>(drone);
+                marker.Rule = rule;
+                marker.Source = source.Apc;
+                marker.ExpiresAt = expiresAt;
+                marker.Sector = source.Sector;
+                state.Drones.Add(drone);
+                if (wave == 0)
+                    spawnedSectors.Add(source.Sector);
+                _sparks.DoSparks(drone, maxSparks: 2);
+            }
+        }
+
+        BreachStation(rule, landingNodes);
         state.Sources.Clear();
 
         if (state.Drones.Count == 0)

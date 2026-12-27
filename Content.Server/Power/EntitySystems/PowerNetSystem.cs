@@ -322,7 +322,7 @@ namespace Content.Server.Power.EntitySystems
         private bool IsPoweredCalculate(ApcPowerReceiverComponent comp)
         {
             // Power is disabled, so unpowered
-            if (comp.PowerDisabled)
+            if (comp.PowerDisabled || comp.ExternalCircuitIsolated) // Arcane-Edit: local switch > local switch or external circuit interlock
                 return false;
 
             // Doesn't need power, so always powered
@@ -357,7 +357,7 @@ namespace Content.Server.Power.EntitySystems
                     apcReceiver.Load = apcBattery.IdleLoad;
 
                     // Try to draw power from the battery if there isn't sufficient external power
-                    var requireBattery = !powered && !apcReceiver.PowerDisabled;
+                    var requireBattery = !powered && !apcReceiver.PowerDisabled && !apcReceiver.ExternalCircuitIsolated; // Arcane-Edit: local switch > local switch or external circuit interlock
 
                     if (requireBattery)
                     {

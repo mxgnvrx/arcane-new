@@ -117,6 +117,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         SectorSelection.PrefixMargin = false;
         ConfigureSectorSelectionLabel();
         SectorSelection.OnItemSelected += OnSectorSelected;
+        InitializeMajorControls();
     }
 
     public void SetPreferredApc(NetEntity? apc)
@@ -508,6 +509,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     private void RefreshStaticText()
     {
+        ResetMajorChoices();
         Title = Loc.GetString("malf-ai-title");
         SetRichText(Directive, Loc.GetString("malf-ai-directive"));
         SetRichText(Priority, Loc.GetString("malf-ai-priority"));
@@ -1017,6 +1019,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         var hasSelection = _selectedApc != null && SectorSelection.SelectedId >= 0 &&
                            SectorSelection.SelectedId < _sectors.Count;
         var sector = hasSelection ? _sectors[SectorSelection.SelectedId] : default;
+        RefreshMajorControls(state, specialized && hasSelection);
         var selected = hasSelection && sector.Selected;
         ToggleLink.Text = Loc.GetString(selected ? "malf-ai-finale-remove" : "malf-ai-finale-toggle");
         ToggleLink.Disabled = !specialized || !hasSelection || state.FinaleCount >= state.FinaleLimit && !selected;

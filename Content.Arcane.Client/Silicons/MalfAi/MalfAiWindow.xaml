@@ -59,6 +59,17 @@
                     <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6" HorizontalExpand="True">
                         <Label Name="AbilitiesHeader" StyleClasses="LabelSubText"/>
                         <RichTextLabel Name="ActionsUnavailable" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                        <PanelContainer Name="MajorPanel" StyleClasses="PanelBackgroundBaseDark" Visible="False">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
+                                <Label Name="MajorHeader" StyleClasses="LabelSubText"/>
+                                <OptionButton Name="MajorOperation" RectClipContent="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="MajorHint" HorizontalExpand="True"/>
+                                <Button Name="MajorScan" Visible="False" Disabled="True" HorizontalExpand="True"/>
+                                <OptionButton Name="MajorDevice" Visible="False" RectClipContent="True" HorizontalExpand="True"/>
+                                <Button Name="MajorExecute" Disabled="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="MajorStatus" Modulate="#ffbc82" HorizontalExpand="True" Visible="False"/>
+                            </BoxContainer>
+                        </PanelContainer>
                         <PanelContainer StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <Button Name="Lights" Disabled="True" HorizontalExpand="True"/>

@@ -12,6 +12,9 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
     // Used only to avoid resending an unchanged preview. Commands always revalidate on the server.
     internal Dictionary<EntityUid, (string Id, string Name)>? LastSources;
     internal TimeSpan? NextBeaconCheck;
+    internal TimeSpan NextDeviceScan;
+    internal NetEntity? DeviceSector;
+    internal List<MalfAiDeviceOption> Devices = new();
     internal bool PendingStateUpdate { get; private set; }
 
     internal void MarkDirty()
@@ -74,6 +77,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             AcceleratedDuration = MalfAiRuleSystem.EffectiveAcceleratedDuration(rule, role),
         };
         system.FillNetworkState(rule, role, state);
+        system.FillMajorState(rule, role, state, this);
         return state;
     }
 
@@ -84,7 +88,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 
         if (msg is not (MalfAiSpecializeMessage or MalfAiPurchaseMessage or MalfAiStartMessage or
             MalfAiCollectMessage or MalfAiTransmitMessage or
-            MalfAiAbilityMessage or MalfAiSelectMessage or MalfAiBorgInviteMessage or MalfAiBorgCancelMessage))
+            MalfAiDeviceListMessage or MalfAiAbilityMessage or MalfAiSelectMessage or MalfAiBorgInviteMessage or MalfAiBorgCancelMessage))
         {
             base.HandleMessage(msg);
             return;
@@ -124,6 +128,15 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 return;
             case MalfAiTransmitMessage transmit:
                 system.TryStartFinale(rule, brain, MalfAiRoute.Extraction, transmit.Targets);
+                return;
+            case MalfAiDeviceListMessage scan:
+                system.ScanMajorDevices(rule, this, scan.Apc);
+                return;
+            case MalfAiAbilityMessage { Module: MalfAiModule.DeviceIsolation } device:
+                if (system.MatchesMajorDevicePreview(rule, this, device.Apc))
+                    system.TryUseAbility(rule, brain, device.Module, device.Apc);
+                else
+                    system.RejectMajorPreview(brain);
                 return;
             case MalfAiAbilityMessage ability:
                 system.TryUseAbility(rule, brain, ability.Module, ability.Apc);

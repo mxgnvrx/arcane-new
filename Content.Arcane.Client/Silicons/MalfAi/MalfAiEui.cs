@@ -47,6 +47,7 @@ public sealed partial class MalfAiEui : BaseEui
         _window.SelectLink += SelectLink;
         _window.CollectFragment += CollectFragment;
         _window.UseAbility += UseAbility;
+        _window.ScanDevices += ScanDevices;
         _window.InviteBorg += InviteBorg;
         _window.CancelBorg += CancelBorg;
         _window.SelectedApcChanged += OnSelectedApcChanged;
@@ -68,6 +69,8 @@ public sealed partial class MalfAiEui : BaseEui
     private void SelectLink(NetEntity apc, bool selected) => SendMessage(new MalfAiSelectMessage(apc, selected));
 
     private void CollectFragment(NetEntity apc) => SendMessage(new MalfAiCollectMessage(apc));
+
+    private void ScanDevices(NetEntity apc) => SendMessage(new MalfAiDeviceListMessage(apc));
 
     private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
 
@@ -107,6 +110,7 @@ public sealed partial class MalfAiEui : BaseEui
         _window.SelectLink -= SelectLink;
         _window.CollectFragment -= CollectFragment;
         _window.UseAbility -= UseAbility;
+        _window.ScanDevices -= ScanDevices;
         _window.InviteBorg -= InviteBorg;
         _window.CancelBorg -= CancelBorg;
         _window.SelectedApcChanged -= OnSelectedApcChanged;

@@ -25,6 +25,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void InitializeSabotage()
     {
+        InitializeMajorSabotage();
         SubscribeLocalEvent<MalfAiInterferenceComponent, ActivatableUIOpenAttemptEvent>(OnOverloadOpen);
         SubscribeLocalEvent<MalfAiInterferenceComponent, BoundUserInterfaceMessageAttempt>(OnOverloadOrder);
         SubscribeLocalEvent<SurveillanceCameraComponent, SurveillanceCameraConnectAttemptEvent>(OnCameraConnectAttempt);
@@ -37,7 +38,7 @@ public sealed partial class MalfAiRuleSystem
     }
 
     private bool CameraJammed(Entity<SurveillanceCameraComponent> ent) =>
-        !ent.Comp.Mobile && TryComp<ApcPowerReceiverComponent>(ent.Owner, out var receiver) &&
+        MajorCameraJammed(ent) || !ent.Comp.Mobile && TryComp<ApcPowerReceiverComponent>(ent.Owner, out var receiver) &&
         receiver.Provider is { } provider && TryComp<MalfAiBlackoutComponent>(provider.Owner, out var effect) &&
         Timing.CurTime < effect.PulseEnd && Timing.CurTime < effect.Until &&
         Transform(ent).Anchored && Transform(ent).GridUid == Transform(provider.Owner).GridUid;

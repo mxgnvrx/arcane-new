@@ -60,7 +60,7 @@ public sealed partial class MalfAiRuleSystem
 
     internal void InviteBorg(MalfAiRuleComponent rule, EntityUid brain, ICommonSession owner, NetEntity apc)
     {
-        if (rule.Borg != null || Timing.CurTime < rule.BorgReady ||
+        if (rule.Borg != null || _majorBorgHacks.ContainsKey(rule) || Timing.CurTime < rule.BorgReady ||
             !CanUseShop(rule, brain, owner, out var role) || role.Completed ||
             role.Specialization == MalfAiSpecialization.None)
             return;
@@ -70,7 +70,8 @@ public sealed partial class MalfAiRuleSystem
             var players = EntityQueryEnumerator<BorgChassisComponent, ActorComponent>();
             while (players.MoveNext(out var uid, out _, out _))
             {
-                if (IsRemoving(uid) || HasComp<MalfAiBorgLinkComponent>(uid) || !InBorgRange(source, uid) ||
+                if (IsRemoving(uid) || HasComp<MalfAiBorgLinkComponent>(uid) || HasComp<MalfAiBorgHackComponent>(uid) ||
+                    !InBorgRange(source, uid) ||
                     !TryBorgIdentity(rule, uid, out var borg) || rule.BorgRefusals.Contains(borg.Player.UserId))
                     continue;
 
@@ -231,6 +232,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void TickBorg(MalfAiRuleComponent rule, MalfAiRoleComponent role)
     {
+        TickMajorBorgHack(rule, role);
         if (rule.Borg is not { } link)
             return;
 
@@ -256,6 +258,9 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnBorgLinkLost(MalfAiRuleComponent rule, EntityUid apc, MalfAiSector sector)
     {
+        if (_majorBorgHacks.TryGetValue(rule, out var hack) && hack.Apc == apc)
+            EndMajorBorgHack(rule);
+
         if (rule.Borg is not { } link)
             return;
 
@@ -306,6 +311,9 @@ public sealed partial class MalfAiRuleSystem
 
     private void DisconnectBorg(EntityUid borg)
     {
+        if (TryComp<MalfAiBorgHackComponent>(borg, out var hack) && hack.Rule is { } compromised)
+            EndMajorBorgHack(compromised);
+
         if (FindBorgRule(borg) is { } rule)
             EndBorg(rule);
     }

@@ -202,7 +202,7 @@ public sealed partial class MalfAiTest : GameTest
         });
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_role.Cpu, Is.EqualTo(5));
+            Assert.That(_role.Cpu, Is.EqualTo(6), "Every captured APC now earns CPU within the eight-link limit.");
             SEntMan.System<ApcSystem>().ApcToggleBreaker(targets[5]);
         });
         await RunSeconds(163);
@@ -216,7 +216,7 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(_role.Completed, Is.True);
-            Assert.That(_role.Cpu, Is.EqualTo(60));
+            Assert.That(_role.Cpu, Is.EqualTo(61), "Five surviving APCs earned twelve CPU each; the lost sixth earned one.");
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
         });
@@ -368,11 +368,11 @@ public sealed partial class MalfAiTest : GameTest
             _rule.Window.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(_rule.HoldDuration, Is.EqualTo(180));
-            Assert.That(_rule.CpuCapacity, Is.EqualTo(80));
+            Assert.That(_rule.CpuCapacity, Is.EqualTo(120));
             Assert.That(_rule.IncomeInterval, Is.EqualTo(15));
             Assert.That(_rule.CaptureDuration, Is.EqualTo(15));
             Assert.That(_rule.AcceleratedDuration, Is.EqualTo(9));
-            Assert.That(_rule.IncomeLimit, Is.EqualTo(5));
+            Assert.That(_rule.IncomeLimit, Is.EqualTo(8));
             var state = (MalfAiState) _rule.Window.GetNewState();
             Assert.That(state.IncomeInterval, Is.EqualTo(15f));
             Assert.That(state.CaptureDuration, Is.EqualTo(18f));

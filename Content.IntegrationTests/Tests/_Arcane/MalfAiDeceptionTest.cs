@@ -27,7 +27,7 @@ public sealed partial class MalfAiTest
         _rule.Window!.HandleMessage(new MalfAiAbilityMessage(module, _netApc));
 
     private async Task<EntityUid> StartDeception(MalfAiSpecialization specialization = MalfAiSpecialization.Control,
-        bool medical = true)
+        bool medical = true, bool startAtCapacity = false)
     {
         await StartNetwork();
         EntityUid other = default;
@@ -38,7 +38,7 @@ public sealed partial class MalfAiTest
                 SEntMan.SpawnAttachedTo("DefaultStationBeaconMedical", _center.Offset(new Vector2(3, 0)));
             other = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
             _rule.IncomeInterval = 200;
-            _role.Cpu = 80;
+            _role.Cpu = startAtCapacity ? _rule.CpuCapacity : 80;
             OpenShop();
             _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(specialization));
             Capture();

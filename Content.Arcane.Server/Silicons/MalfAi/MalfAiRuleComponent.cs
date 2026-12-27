@@ -18,8 +18,8 @@ public sealed partial class MalfAiRuleComponent : Component
 
     [DataField] public EntProtoId ShopAction = "ActionMalfAiShop";
     [DataField] public EntProtoId CaptureAction = "ActionMalfAiCapture";
-    [DataField] public int CpuCapacity = 80;
-    [DataField] public int IncomeLimit = 5;
+    [DataField] public int CpuCapacity = 120;
+    [DataField] public int IncomeLimit = 8;
     [DataField] public int MonitorCost = 10;
     [DataField] public int AcceleratorCost = 18;
 
