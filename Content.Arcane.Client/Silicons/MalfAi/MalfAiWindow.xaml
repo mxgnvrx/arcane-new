@@ -42,13 +42,17 @@
                 <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="3" HorizontalExpand="True">
                     <Label Name="Network" StyleClasses="LabelKeyText"/>
                     <RichTextLabel Name="Balance" HorizontalExpand="True" Modulate="#9befff"/>
-                    <RichTextLabel Name="Capture" HorizontalExpand="True"/>
+                    <ScrollContainer MaxHeight="64" HScrollEnabled="False" ReturnMeasure="True">
+                        <RichTextLabel Name="Capture" HorizontalExpand="True"/>
+                    </ScrollContainer>
                 </BoxContainer>
             </PanelContainer>
             <BoxContainer Orientation="Vertical" SeparationOverride="2" HorizontalExpand="True">
                 <Label Name="SectorLabel" StyleClasses="LabelSubText"/>
                 <OptionButton Name="SectorSelection" HorizontalExpand="True" RectClipContent="True" Disabled="True"/>
-                <RichTextLabel Name="SectorDetails" HorizontalExpand="True" Modulate="#c8d2dc" Visible="False"/>
+                <ScrollContainer MaxHeight="64" HScrollEnabled="False" ReturnMeasure="True">
+                    <RichTextLabel Name="SectorDetails" HorizontalExpand="True" Modulate="#c8d2dc" Visible="False"/>
+                </ScrollContainer>
             </BoxContainer>
             <TabContainer Name="SectionTabs" HorizontalExpand="True" VerticalExpand="True">
                 <ScrollContainer Name="ActionsTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
@@ -139,7 +143,10 @@
                         </PanelContainer>
                         <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
                         <PanelContainer Name="BackupPanel" StyleClasses="PanelBackgroundBaseDark">
-                            <RichTextLabel Name="BackupStatus" Margin="8 6" HorizontalExpand="True" Modulate="#9befff"/>
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4">
+                                <RichTextLabel Name="BackupStatus" HorizontalExpand="True" Modulate="#9befff"/>
+                                <RichTextLabel Name="BackupReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                            </BoxContainer>
                         </PanelContainer>
                         <PanelContainer StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
@@ -168,7 +175,14 @@
                 </ScrollContainer>
                 <ScrollContainer Name="FinaleTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6" HorizontalExpand="True">
-                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                        <PanelContainer Name="LaunchConfirmation" StyleClasses="PanelBackgroundBaseDark" Visible="False">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="6">
+                                <RichTextLabel Name="LaunchWarning" HorizontalExpand="True" Modulate="#ffbc82"/>
+                                <Button Name="CancelLaunch" HorizontalExpand="True"/>
+                                <Button Name="ConfirmLaunch" HorizontalExpand="True"/>
+                            </BoxContainer>
+                        </PanelContainer>
+                        <PanelContainer Name="FinaleControls" StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <RichTextLabel Name="RouteStatus" HorizontalExpand="True" Modulate="#9befff"/>
                                 <RichTextLabel Name="SelectionHint" HorizontalExpand="True"/>
@@ -176,12 +190,13 @@
                                 <Button Name="ToggleLink" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="ToggleLinkReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                                 <Button Name="Siege" Disabled="True" Visible="False" HorizontalExpand="True"/>
+                                <RichTextLabel Name="SiegeReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                                 <RichTextLabel Name="SiegeHint" HorizontalExpand="True" Visible="False"/>
                                 <Button Name="CollectFragmentButton" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="CollectHint" HorizontalExpand="True"/>
                             </BoxContainer>
                         </PanelContainer>
-                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
+                        <PanelContainer Name="LaunchControls" StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <Button Name="StartFinaleButton" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="TakeoverReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>

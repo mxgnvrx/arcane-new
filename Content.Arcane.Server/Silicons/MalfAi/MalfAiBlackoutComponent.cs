@@ -11,5 +11,5 @@ public sealed partial class MalfAiBlackoutComponent : Component
     public TimeSpan PulseEnd;
     public TimeSpan NextPulse;
     public readonly Dictionary<EntityUid, BlinkingPoweredLightComponent> Lights = new();
-    public readonly Dictionary<EntityUid, VendingMachineEjectComponent> Vendors = new();
+    public readonly Dictionary<EntityUid, (VendingMachineEjectComponent Eject, bool OwnsSuppression)> Vendors = new();
 }

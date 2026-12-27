@@ -2,6 +2,8 @@
 using System.Linq;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Silicons.StationAi;
+using Content.Server.Station.Systems;
 using Content.Shared.GameTicking;
 using Content.Shared.Mind;
 using Content.Shared.Objectives.Systems;
@@ -66,6 +68,65 @@ public sealed partial class MalfAiTest
         Assert.That(text.Contains(Loc.GetString("malf-ai-round-borg-assisted")), Is.EqualTo(assisted));
         Assert.That(text.IndexOf(result, StringComparison.Ordinal),
             Is.EqualTo(text.LastIndexOf(result, StringComparison.Ordinal)));
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task AssignmentLossImmediatelyBeforeEndRoundClearsRoleAndPreservesVictory(bool retire, bool won)
+    {
+        await StartSabotage();
+        if (won)
+        {
+            await Server.WaitAssertion(() =>
+            {
+                _rule.HoldDuration = 0.001f;
+                StartFinale();
+            });
+            await RunTicksSync(3);
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            if (won)
+                AssertVictory(MalfAiRoute.Takeover);
+            else
+                AssertObjectiveProgress(0);
+
+            var jobs = SEntMan.System<ServerStationJobsSystem>();
+            if (retire)
+                SEntMan.System<StationAiSystem>().RetireStationAi(ServerSession!, _brain, _core, _rule.Station, _mind);
+            else
+                Assert.That(jobs.TryReleasePlayerJob(_rule.Station, _rule.User, "StationAi"), Is.True);
+
+            Assert.That(jobs.TryGetPlayerJobs(_rule.Station, _rule.User, out var assigned) &&
+                assigned.Contains("StationAi"), Is.False);
+            EndRoundWithReport();
+            Assert.That(_rule.Mind, Is.Null);
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => AssertReportedOutcome(
+            won ? MalfAiOutcome.Won : MalfAiOutcome.Cancelled,
+            won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+    }
+
+    [Test]
+    public async Task CardedAiStillCountsAsAssignedAtRoundEnd()
+    {
+        await StartSabotage();
+        await Server.WaitAssertion(() =>
+        {
+            Remove(_brain);
+            Insert(SpawnAtCenter("Intellicard"));
+            EndRoundWithReport();
+            AssertObjectiveProgress(0);
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.True);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => AssertReportedOutcome(MalfAiOutcome.Defended, MalfAiRoute.Undecided));
     }
 
     [TestCase(MalfAiRoute.Undecided)]

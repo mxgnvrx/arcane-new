@@ -2,7 +2,10 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Chat.Systems;
 using Content.Server.Pinpointer;
 using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
 using Content.Shared.Access.Systems;
+using Content.Shared.APC;
+using Content.Shared.Emp;
 using Content.Shared.GameTicking;
 using Content.Shared.Popups;
 using Content.Shared.Silicons.StationAi;
@@ -23,6 +26,42 @@ public sealed partial class MalfAiRuleSystem
     [Dependency] private ChatSystem _chat = default!;
     [Dependency] private NavMapSystem _nav = default!;
     [Dependency] private CommonSparksSystem _sparks = default!;
+
+    private void InitializeNetworkBreakers()
+    {
+        SubscribeLocalEvent<PowerNetworkBatteryComponent, ApcToggleMainBreakerMessage>(OnNetworkBreaker,
+            after: [typeof(ApcSystem)]);
+        SubscribeLocalEvent<PowerNetworkBatteryComponent, ApcToggleMainBreakerAttemptEvent>(OnNetworkBreakerAttempt);
+        SubscribeLocalEvent<PowerNetworkBatteryComponent, EmpPulseEvent>(OnNetworkEmp, after: [typeof(ApcSystem)]);
+    }
+
+    private void OnNetworkBreaker(EntityUid uid, PowerNetworkBatteryComponent component, ApcToggleMainBreakerMessage args) =>
+        CheckNetworkBreaker(uid);
+
+    private void OnNetworkBreakerAttempt(Entity<PowerNetworkBatteryComponent> ent, ref ApcToggleMainBreakerAttemptEvent args) =>
+        CheckNetworkBreaker(ent.Owner);
+
+    private void OnNetworkEmp(Entity<PowerNetworkBatteryComponent> ent, ref EmpPulseEvent args) =>
+        CheckNetworkBreaker(ent.Owner);
+
+    // Observe both a successful trip and a reset of an already tripped breaker between network ticks.
+    private void CheckNetworkBreaker(EntityUid uid)
+    {
+        if (!TryComp<ApcComponent>(uid, out var apc) || apc.MainBreakerEnabled)
+            return;
+
+        RemComp<MalfAiSignalComponent>(uid);
+        RemComp<MalfAiBlackoutComponent>(uid);
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out _, out var rule, out _, out _))
+        {
+            if (rule.Target == uid && rule.Brain is { } brain)
+                CancelCapture(rule, brain);
+            if (rule.Decoy?.Target == uid)
+                EndDecoy(rule);
+            Unlink(rule, uid);
+        }
+    }
 
     private int CountTargets(EntityUid core, EntityUid station)
     {
@@ -214,10 +253,21 @@ public sealed partial class MalfAiRuleSystem
         return true;
     }
 
-    internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain, MalfAiRoute route)
+    internal void TryStartFinale(MalfAiRuleComponent rule, EntityUid brain, MalfAiRoute route, NetEntity[] targets)
     {
         if (!TryActive(brain, out var current, out var role) || current != rule ||
-            role.Specialization == MalfAiSpecialization.None || role.Completed || !CanStartFinale(rule, route))
+            role.Specialization == MalfAiSpecialization.None || role.Completed || rule.Finalizing)
+            return;
+
+        if (targets == null || targets.Length != rule.FinaleLinks.Count ||
+            !MatchesFinaleTargets(rule, targets))
+        {
+            rule.Window?.MarkDirty();
+            _popup.PopupCursor(Loc.GetString("malf-ai-launch-keys-changed"), brain);
+            return;
+        }
+
+        if (!CanStartFinale(rule, route))
             return;
 
         var areas = new List<string>(MalfAiRuleComponent.RequiredFragments);
@@ -251,9 +301,21 @@ public sealed partial class MalfAiRuleSystem
         var announcement = Loc.GetString(transmit ? "malf-ai-transmission-start" : "malf-ai-finale-start",
             ("seconds", rule.FinaleDuration),
             ("needed", rule.FinaleLinks.Count - rule.Required + 1));
-        if (areas.Count > 0)
-            announcement += " " + Loc.GetString("malf-ai-finale-areas", ("areas", string.Join(", ", areas)));
+        announcement += " " + (areas.Count > 0
+            ? Loc.GetString("malf-ai-finale-areas", ("areas", string.Join(", ", areas)))
+            : Loc.GetString("malf-ai-finale-locate"));
         _chat.DispatchStationAnnouncement(rule.Station, announcement);
+    }
+
+    private bool MatchesFinaleTargets(MalfAiRuleComponent rule, NetEntity[] targets)
+    {
+        foreach (var uid in rule.FinaleLinks)
+        {
+            if (!IsLiveLink(rule, uid) || Array.IndexOf(targets, GetNetEntity(uid)) < 0)
+                return false;
+        }
+
+        return true;
     }
 
     private void AbortFinale(MalfAiRuleComponent rule, bool cleanup = false)
@@ -345,16 +407,18 @@ public sealed partial class MalfAiRuleSystem
 
         rule.Target = null;
         rule.Remaining = 0;
+        // Keep the public warning in place when a decoy becomes a real link.
+        rule.Links.Add(target, 0);
         if (rule.Decoy?.Target == target)
             EndDecoy(rule);
         if (rule.Spoof?.Target == target)
             EndSpoof(rule);
-        rule.Links.Add(target, 0);
         rule.Captures++;
         if (!rule.Finalizing && !role.Completed && rule.FinaleLinks.Count < rule.FinaleLimit)
             rule.FinaleLinks.Add(target);
         rule.Sectors[target] = new MalfAiSector(GetNetEntity(target), StockArea(target) ?? string.Empty);
         EnsureComp<MalfAiLinkedComponent>(target);
+        EnsureComp<MalfAiDisplayComponent>(target);
         rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-linked", ("count", rule.Links.Count)), brain);
     }
@@ -373,11 +437,17 @@ public sealed partial class MalfAiRuleSystem
         OnBorgLinkLost(rule, uid, sector);
         ClearEffects(rule, uid);
         if (!TerminatingOrDeleted(uid))
-            RemComp<MalfAiLinkedComponent>(uid);
+            RemoveLinkDisplay(uid);
         if (rule.FinaleLinks.Remove(uid) && rule.FinaleLinks.Count < rule.Required)
             AbortFinale(rule);
         if (rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
             _popup.PopupCursor(Loc.GetString("malf-ai-lost", ("count", rule.Links.Count), ("sector", sector.DisplayName())), brain);
         rule.Window?.MarkDirty();
+    }
+
+    private void RemoveLinkDisplay(EntityUid uid)
+    {
+        RemComp<MalfAiLinkedComponent>(uid);
+        RemComp<MalfAiDisplayComponent>(uid);
     }
 }

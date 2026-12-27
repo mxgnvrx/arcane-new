@@ -1,13 +1,20 @@
 #nullable enable
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Light.Components;
+using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Shared.DeviceNetwork.Events;
+using Content.Shared.Emp;
+using Content.Shared.Light;
 using Content.Shared.Light.Components;
 using Content.Shared.Light.EntitySystems;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Silicons.StationAi;
+using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.VendingMachines;
 using Content.Shared.VendingMachines.Components;
+using Robust.Server.GameObjects;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -55,6 +62,103 @@ public sealed partial class MalfAiTest
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.True);
         });
         return vendor;
+    }
+
+    [TestCase(22)]
+    [TestCase(2)]
+    public async Task BlackoutAndOverloadBlockOrdersUntilBothRelease(int leadSeconds)
+    {
+        await StartSabotage();
+        const VendingMachineUiKey key = VendingMachineUiKey.Key;
+        const string product = "DrinkColaCan";
+        EntityUid vendor = default;
+        NetEntity netVendor = default;
+        await Server.WaitAssertion(() =>
+        {
+            vendor = SpawnInSector("VendingMachineCola", 2);
+            netVendor = SEntMan.GetNetEntity(vendor);
+            var machine = SComp<VendingMachineComponent>(vendor);
+            machine.Inventory[product].Amount = 3;
+            SEntMan.Dirty(vendor, machine);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.System<SharedUserInterfaceSystem>().TryOpenUi(vendor, key, _brain), Is.True);
+            UseDeception(MalfAiModule.Overload);
+            AssertInterference(vendor, MalfAiModule.Overload);
+            _rule.HoldDuration = leadSeconds;
+            StartFinale();
+        });
+        await RunSeconds(leadSeconds + 4);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            if (leadSeconds == 22)
+                AssertClear(vendor);
+            else
+                AssertInterference(vendor, MalfAiModule.Overload);
+        });
+        await CheckOrder(true, 3);
+        await RunSeconds(4);
+        // Ten seconds after victory, only the longer remaining Overload can block.
+        await CheckOrder(leadSeconds == 2, leadSeconds == 2 ? 3u : 2u);
+        await RunSeconds(12);
+        await Server.WaitAssertion(() => AssertClear(vendor));
+        await CheckOrder(true, leadSeconds == 2 ? 3u : 2u);
+        await RunSeconds(4);
+        await CheckOrder(false, leadSeconds == 2 ? 2u : 1u);
+
+        async Task CheckOrder(bool blocked, uint expectedStock)
+        {
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.EqualTo(blocked));
+                Assert.That(SEntMan.System<SharedUserInterfaceSystem>().IsUiOpen(vendor, key, _brain), Is.True);
+            });
+            await Client.WaitAssertion(() => CComp<UserInterfaceComponent>(CEntMan.GetEntity(netVendor))
+                .ClientOpenInterfaces[key].SendPredictedMessage(new VendingMachineEjectMessage(InventoryType.Regular, product)));
+            await RunSeconds(2);
+            await Server.WaitAssertion(() =>
+                Assert.That(SComp<VendingMachineComponent>(vendor).Inventory[product].Amount, Is.EqualTo(expectedStock)));
+        }
+    }
+
+    [Test]
+    public async Task BlackoutRepairReleasesOverlapAndPreservesManualSuppression()
+    {
+        await StartSabotage();
+        EntityUid vendor = default, manual = default;
+        await Server.WaitAssertion(() =>
+        {
+            vendor = SpawnInSector("VendingMachineCola", 2);
+            manual = SpawnInSector("VendingMachineCola", 3);
+            SEntMan.System<SharedVendingMachineSystem>().SetOrderPredictionSuppressed(manual, true);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            UseDeception(MalfAiModule.Overload);
+            AssertInterference(vendor, MalfAiModule.Overload);
+            _rule.HoldDuration = 0.001f;
+            StartFinale();
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(OpenVendor(manual, SpawnInSector("MobHuman", 4)), Is.False);
+            StartRepairAt(_apc);
+        });
+        await RunSeconds(6);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            AssertClear(vendor);
+            Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+            Assert.That(SComp<VendingMachineEjectComponent>(manual).SuppressOrderPrediction, Is.True);
+        });
     }
 
     [TestCase(true)]
@@ -109,6 +213,181 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task BlackoutInterruptsOnlyRouterRequestsToStationaryCamerasDuringPulse()
+    {
+        await WinWithBlackout();
+        EntityUid router = default;
+        bool Blocked(EntityUid sender)
+        {
+            var packet = new BeforePacketSentEvent(0, null, 0, "test", sender, SComp<TransformComponent>(sender), default);
+            SEntMan.EventBus.RaiseLocalEvent(_camera, ref packet);
+            return packet.Cancelled;
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            router = SpawnAtCenter("SurveillanceCameraRouterEngineering");
+            Assert.That(Blocked(router), Is.True);
+            Assert.That(Blocked(_apc), Is.False);
+            Assert.That(SComp<SurveillanceCameraComponent>(_camera).Active, Is.True);
+        });
+        await RunSeconds(10);
+        await Server.WaitAssertion(() => Assert.That(Blocked(router), Is.False));
+        await RunSeconds(13);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Blocked(router), Is.True);
+            EndRoundWithReport();
+            Assert.That(Blocked(router), Is.False);
+        });
+    }
+
+    private void AssertBlackoutLight(EntityUid light, bool enabled)
+    {
+        Assert.That(SComp<PointLightComponent>(light).Enabled, Is.EqualTo(enabled));
+        Assert.That(SEntMan.System<SharedAppearanceSystem>()
+            .TryGetData<PoweredLightState>(light, PoweredLightVisuals.BulbState, out var state), Is.True);
+        Assert.That(state, Is.EqualTo(enabled ? PoweredLightState.On : PoweredLightState.Off));
+        Assert.That(SComp<PoweredLightComponent>(light).On, Is.True);
+    }
+
+    private async Task<EntityUid> WinWithBlackoutLight()
+    {
+        await StartSabotage();
+        EntityUid light = default;
+        await Server.WaitAssertion(() =>
+        {
+            light = SpawnAtCenter("Poweredlight");
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(light, false);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 0.001f;
+            StartFinale();
+        });
+        return light;
+    }
+
+    [Test]
+    public async Task BlackoutKeepsVictoryDeadlinesAfterLateAndSkippedTicks()
+    {
+        var light = await WinWithBlackoutLight();
+        await RunSeconds(9);
+        TimeSpan victory = default;
+        await Server.WaitAssertion(() =>
+        {
+            victory = SComp<MalfAiBlackoutComponent>(_apc).Until - TimeSpan.FromSeconds(180);
+            // Force a fractional delay even on tick rates that divide a second exactly.
+            _rule.NextIncidentTick = victory + TimeSpan.FromSeconds(20.125);
+        });
+        await RunSeconds(11.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<BlinkingPoweredLightComponent>(light).StopBlinkingTime,
+                Is.EqualTo(victory + TimeSpan.FromSeconds(28)));
+            AssertBlackoutLight(light, true);
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
+        await RunSeconds(6);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, true);
+            _rule.NextIncidentTick = victory + TimeSpan.FromSeconds(44.125);
+        });
+        await RunSeconds(16);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, false);
+            Assert.That(SComp<BlinkingPoweredLightComponent>(light).StopBlinkingTime,
+                Is.EqualTo(victory + TimeSpan.FromSeconds(48)));
+        });
+        await RunSeconds(4);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, true);
+            _rule.NextIncidentTick = victory + TimeSpan.FromSeconds(89.125);
+        });
+        await RunSeconds(41);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, true);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+        });
+        // At 101.5 seconds the 100-second pulse is still in its two-second warning.
+        await RunSeconds(13);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
+    }
+
+    [Test]
+    public async Task BlackoutDarknessEndsBetweenPulsesAndOnLocalReset()
+    {
+        var light = await WinWithBlackoutLight();
+        await RunSeconds(1);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, true));
+        await RunSeconds(2);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
+        await RunSeconds(4);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
+        await RunSeconds(2);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, true));
+        await RunSeconds(15);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, false);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+            AssertBlackoutLight(light, true);
+            AssertVictory(MalfAiRoute.Takeover);
+        });
+    }
+
+    [Test]
+    public async Task BlackoutReleasesLightsThatBecomeEmergencyFixturesMidPulse()
+    {
+        var light = await WinWithBlackoutLight();
+        await RunSeconds(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            AssertBlackoutLight(light, false);
+            SEntMan.AddComponent<EmergencyLightComponent>(light);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            AssertBlackoutLight(light, true);
+        });
+    }
+
+    [Test]
+    public async Task BlackoutEndsOnEmpEvenIfPowerImmediatelyReturns()
+    {
+        var vendor = await WinWithBlackout();
+        await Server.WaitAssertion(() =>
+        {
+            var pulse = new EmpPulseEvent(0, false, false, TimeSpan.Zero, SpawnAtCenter("MobHuman"));
+            SEntMan.EventBus.RaiseLocalEvent(_apc, ref pulse);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+            Assert.That(_rule.Links, Is.Empty);
+            AssertVictory(MalfAiRoute.Takeover);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() => Assert.That(_rule.NextIncidentTick, Is.Null));
+    }
+
+    [Test]
     public async Task BlackoutPulsesPreserveSwitchesAndMedicalVendingAndStopAtRoundEnd()
     {
         var vendor = await WinWithBlackout();
@@ -128,17 +407,19 @@ public sealed partial class MalfAiTest
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(other), Is.True);
         });
-        await RunSeconds(8);
+        await RunSeconds(10);
         await Server.WaitAssertion(() =>
         {
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.True);
             Assert.That(SComp<VendingMachineEjectComponent>(medical).SuppressOrderPrediction, Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            AssertBlackoutLight(light, false);
             SEntMan.System<SharedPoweredLightSystem>().SetState(light, false);
             EndRoundWithReport();
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
             Assert.That(SComp<PoweredLightComponent>(light).On, Is.False);
+            Assert.That(SComp<PointLightComponent>(light).Enabled, Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(other), Is.True);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
         });

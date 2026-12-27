@@ -4,6 +4,7 @@ using Content.Arcane.Server.PdaMessenger;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Medical.CrewMonitoring;
 using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
 using Content.Server.Silicons.StationAi;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Destructible;
@@ -38,7 +39,7 @@ public sealed partial class MalfAiRuleSystem
         SubscribeLocalEvent<PdaMessengerServerComponent, GetVerbsEvent<AlternativeVerb>>(OnSnapshotPrepareVerb);
 
         SubscribeLocalEvent<MalfAiSnapshotComponent, ExaminedEvent>(OnSnapshotExamine);
-        SubscribeLocalEvent<MalfAiSnapshotComponent, EmpPulseEvent>(OnSnapshotEmp);
+        SubscribeLocalEvent<MalfAiSnapshotComponent, EmpPulseEvent>(OnSnapshotEmp, after: [typeof(ApcSystem)]);
         SubscribeLocalEvent<MalfAiSnapshotComponent, GetVerbsEvent<AlternativeVerb>>(OnSnapshotPurgeVerb);
         SubscribeLocalEvent<MalfAiSnapshotComponent, MalfAiDiagnosticEvent>(OnSnapshotPurge);
         SubscribeLocalEvent<MalfAiSnapshotComponent, ComponentShutdown>(OnSnapshotShutdown);
@@ -224,14 +225,13 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnSnapshotExamine(Entity<MalfAiSnapshotComponent> ent, ref ExaminedEvent args)
     {
-        if (!TryGetSnapshotRule(ent, out _))
+        if (!args.IsInDetailsRange || !TryGetSnapshotRule(ent, out _))
             return;
 
         using (args.PushGroup(nameof(MalfAiSnapshotComponent)))
         {
             args.PushMarkup(Loc.GetString("malf-ai-snapshot-examine"));
-            if (args.IsInDetailsRange)
-                args.PushText(Loc.GetString("malf-ai-snapshot-examine-details"));
+            args.PushText(Loc.GetString("malf-ai-snapshot-examine-details"));
         }
     }
 
@@ -345,6 +345,8 @@ public sealed partial class MalfAiRuleSystem
             return;
         }
 
+        // Removing the AI can synchronously close the link. Save the verified recipient until insertion succeeds.
+        var borg = GetBorgSnapshotRecipient(rule);
         if (!_snapshotContainers.Remove(brain, coreSlot, force: true))
         {
             QueueDel(card);
@@ -357,6 +359,9 @@ public sealed partial class MalfAiRuleSystem
             QueueDel(card);
             return;
         }
+
+        if (borg is { } recipient)
+            NotifyBorgSnapshotEvacuation(rule, recipient, server);
 
         Release(rule);
         rule.SnapshotUsed = true;

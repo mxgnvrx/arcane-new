@@ -61,9 +61,9 @@ public sealed partial class MalfAiEui : BaseEui
 
     private void Purchase(MalfAiModule module) => SendMessage(new MalfAiPurchaseMessage(module));
 
-    private void StartFinale() => SendMessage(new MalfAiStartMessage());
+    private void StartFinale(NetEntity[] targets) => SendMessage(new MalfAiStartMessage(targets));
 
-    private void StartTransmission() => SendMessage(new MalfAiTransmitMessage());
+    private void StartTransmission(NetEntity[] targets) => SendMessage(new MalfAiTransmitMessage(targets));
 
     private void SelectLink(NetEntity apc, bool selected) => SendMessage(new MalfAiSelectMessage(apc, selected));
 
@@ -90,6 +90,7 @@ public sealed partial class MalfAiEui : BaseEui
         {
             if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
                 selection.Clear();
+            _window.Close();
             return;
         }
 

@@ -28,6 +28,7 @@ using Content.Shared.Verbs;
 using Content.Shared.Wires;
 using Robust.Shared.Containers;
 using Robust.Shared.Localization;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Utility;
 
 namespace Content.IntegrationTests.Tests._Arcane;
@@ -287,10 +288,47 @@ public sealed partial class MalfAiTest
             var body = SpawnAtCenter("MobHuman");
             SEntMan.System<SharedMindSystem>().TransferTo(_mind, body);
             Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(body));
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
             Assert.That(_rule.SnapshotServer, Is.Null);
             Assert.That(_rule.SnapshotRecorded, Is.True);
             Assert.That(_rule.SnapshotUsed, Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task RestoringAiJobDoesNotRestoreRemovedMalfRoleOrSnapshot()
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        await Server.WaitAssertion(() => server = SpawnSnapshotServer());
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            Roles.MindAddJobRole(_mind, jobPrototype: "Passenger");
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+            Roles.MindAddJobRole(_mind, jobPrototype: "StationAi");
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(_brain));
+            AssertNoRole();
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(FindSnapshotPrepareVerb(server), Is.Null);
         });
     }
 
@@ -517,6 +555,29 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task QueuedRuleDeletionBlocksSameTickSnapshotRescue()
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        await Server.WaitAssertion(() => server = SpawnSnapshotServer());
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            SEntMan.QueueDeleteEntity(Ticker.GetActiveGameRules(Rule).Single());
+            Assert.That(SEntMan.System<DestructibleSystem>().DestroyEntity(_core), Is.True);
+            Assert.That(SnapshotCountIntellicards(), Is.Zero);
+            Assert.That(_rule.SnapshotUsed, Is.False);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(_brain), Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+        });
+    }
+
+    [Test]
     public async Task SnapshotDoesNotInterceptNormalCardPurgeOrAdminDelete()
     {
         await StartSabotage();
@@ -679,8 +740,9 @@ public sealed partial class MalfAiTest
         });
     }
 
-    [Test]
-    public async Task SnapshotDoesNotInterceptVoluntaryRetirement()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SnapshotDoesNotInterceptVoluntaryRetirement(bool won)
     {
         await StartSabotage();
         EntityUid server = default;
@@ -696,7 +758,18 @@ public sealed partial class MalfAiTest
         {
             PrepareSnapshotViaVerb(server);
             Assert.That(_rule.SnapshotServer, Is.EqualTo(server));
+            if (won)
+            {
+                _rule.HoldDuration = 0.001f;
+                StartFinale();
+            }
+        });
+        await RunTicksSync(3);
 
+        await Server.WaitAssertion(() =>
+        {
+            if (won)
+                AssertVictory(MalfAiRoute.Takeover);
             SEntMan.System<StationAiSystem>().RetireStationAi(ServerSession!, _brain, _core, _rule.Station, _mind);
         });
         await RunTicksSync(5);
@@ -706,6 +779,71 @@ public sealed partial class MalfAiTest
             Assert.That(SnapshotCountIntellicards(), Is.Zero);
             Assert.That(_rule.SnapshotUsed, Is.False);
             Assert.That(SEntMan.Deleted(_brain), Is.True);
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.EqualTo(won));
+            if (won)
+            {
+                Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+                Assert.That(_rule.NextIncidentTick, Is.Not.Null);
+            }
+        });
+    }
+
+    [Test]
+    public async Task SnapshotExamineHidesBackupAtEightTilesWhileKeepingCloseClueDefusalAndFinaleWarning()
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        RecoveryAction purge = null!;
+
+        await Server.WaitAssertion(() =>
+        {
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (_center.EntityId, SComp<MapGridComponent>(_center.EntityId));
+            var tile = maps.GetTileRef(grid, _center).Tile;
+            for (var x = 4; x <= 9; x++)
+                maps.SetTile(grid, new Vector2i(x, 0), tile);
+
+            server = SpawnSnapshotServer("ResearchAndDevelopmentServer", offset: 1);
+            _role.Cpu = 40;
+        });
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            StartFinale();
+
+            var nearby = SpawnInSector("MobHuman", offset: 2);
+            var distant = SpawnInSector("MobHuman", offset: 9);
+            var examine = SEntMan.System<ExamineSystemShared>();
+            var clue = FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-snapshot-examine"));
+            var details = Loc.GetString("malf-ai-snapshot-examine-details");
+            var finaleKey = FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-examine-finale"));
+
+            Assert.That(examine.CanExamine(distant, server), Is.True);
+            Assert.That(examine.IsInDetailsRange(distant, server), Is.False);
+            Assert.That(examine.GetExamineText(server, distant).ToString(),
+                Does.Not.Contain(clue).And.Not.Contain(details));
+
+            Assert.That(examine.CanExamine(distant, _apc), Is.True);
+            Assert.That(examine.GetExamineText(_apc, distant).ToString(), Does.Contain(finaleKey));
+
+            Assert.That(examine.IsInDetailsRange(nearby, server), Is.True);
+            Assert.That(examine.GetExamineText(server, nearby).ToString(),
+                Does.Contain(clue).And.Contain(details));
+
+            Assert.That(SEntMan.System<SharedWiresSystem>().TogglePanel(server, SComp<WiresPanelComponent>(server), true), Is.True);
+            purge = StartSnapshotPurge(server, offset: 2);
+        });
+        await RunSeconds((float) purge.Args.Delay.TotalSeconds + 0.5f);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(purge.Completed, Is.True);
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
         });
     }
 }

@@ -11,13 +11,11 @@ public sealed partial class MalfAiDisplaySystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
-        SubscribeLocalEvent<MalfAiLinkedComponent, ComponentStartup>(OnStartup);
-        SubscribeLocalEvent<MalfAiLinkedComponent, ComponentShutdown>(OnShutdown);
-        SubscribeLocalEvent<MalfAiMaskedComponent, ComponentStartup>(OnMaskStartup);
-        SubscribeLocalEvent<MalfAiMaskedComponent, ComponentShutdown>(OnMaskShutdown);
+        SubscribeLocalEvent<MalfAiDisplayComponent, ComponentStartup>(OnStartup);
+        SubscribeLocalEvent<MalfAiDisplayComponent, ComponentShutdown>(OnShutdown);
     }
 
-    private void OnStartup(Entity<MalfAiLinkedComponent> ent, ref ComponentStartup args)
+    private void OnStartup(Entity<MalfAiDisplayComponent> ent, ref ComponentStartup args)
     {
         if (!TryComp<SpriteComponent>(ent, out var sprite))
             return;
@@ -31,23 +29,10 @@ public sealed partial class MalfAiDisplaySystem : EntitySystem
             sprite.LayerSetShader(index, SpriteSystem.UnshadedId.Id);
         }
 
-        _sprites.LayerSetVisible((ent.Owner, sprite), index, !HasComp<MalfAiMaskedComponent>(ent.Owner));
+        _sprites.LayerSetVisible((ent.Owner, sprite), index, true);
     }
 
-    private void OnMaskStartup(Entity<MalfAiMaskedComponent> ent, ref ComponentStartup args) =>
-        SetLinkVisible(ent.Owner, false);
-
-    private void OnMaskShutdown(Entity<MalfAiMaskedComponent> ent, ref ComponentShutdown args) =>
-        SetLinkVisible(ent.Owner, true);
-
-    private void SetLinkVisible(EntityUid uid, bool visible)
-    {
-        if (TryComp<SpriteComponent>(uid, out var sprite) &&
-            _sprites.LayerMapTryGet((uid, sprite), Layer, out var index, false))
-            _sprites.LayerSetVisible((uid, sprite), index, visible);
-    }
-
-    private void OnShutdown(Entity<MalfAiLinkedComponent> ent, ref ComponentShutdown args)
+    private void OnShutdown(Entity<MalfAiDisplayComponent> ent, ref ComponentShutdown args)
     {
         if (TryComp<SpriteComponent>(ent, out var sprite))
             _sprites.RemoveLayer((ent.Owner, sprite), Layer, false);

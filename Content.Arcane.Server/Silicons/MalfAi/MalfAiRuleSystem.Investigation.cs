@@ -18,8 +18,12 @@ public sealed partial class MalfAiRuleSystem
         SubscribeLocalEvent<ResearchConsoleComponent, PowerChangedEvent>(OnRecoveryPowerChanged);
         SubscribeLocalEvent<PowerMonitoringConsoleComponent, GetVerbsEvent<AlternativeVerb>>(OnInvestigationVerb);
         SubscribeLocalEvent<PowerMonitoringConsoleComponent, MalfAiInvestigationEvent>(OnInvestigationComplete);
+        SubscribeLocalEvent<PowerMonitoringConsoleComponent, ComponentRemove>(OnPowerMonitorRemoved);
         SubscribeLocalEvent<PowerMonitoringConsoleComponent, PowerChangedEvent>(OnRecoveryPowerChanged);
     }
+
+    private void OnPowerMonitorRemoved(Entity<PowerMonitoringConsoleComponent> ent, ref ComponentRemove args) =>
+        CancelToolAttempts(ent.Comp);
 
     private static int SamplesNeeded(MalfAiRuleComponent rule) => rule.Required == 1 ? 1 : 2;
 

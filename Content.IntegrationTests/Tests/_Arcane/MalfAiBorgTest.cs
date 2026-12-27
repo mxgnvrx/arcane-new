@@ -3,20 +3,31 @@ using System.Linq;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Destructible;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Silicons.Laws;
 using Content.Server.Station.Systems;
+using Content.Shared.Access.Systems;
+using Content.Shared.CCVar;
+using Content.Shared.Containers.ItemSlots;
 using Content.Shared.DoAfter;
+using Content.Shared.Emp;
 using Content.Shared.Eui;
+using Content.Shared.FixedPoint;
+using Content.Shared.GameTicking;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Mind;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.NPC;
+using Content.Shared.Pinpointer;
+using Content.Shared.Power.EntitySystems;
 using Content.Shared.Silicons.Borgs.Components;
+using Content.Shared.Silicons.StationAi;
 using Content.Shared.Verbs;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Containers;
 using Robust.Shared.Enums;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
@@ -645,5 +656,357 @@ public sealed partial class MalfAiTest
             var verb = verbs.GetLocalVerbs(_borg, user, typeof(AlternativeVerb)).Single(v => v.Text == label);
             verbs.ExecuteVerb(verb, user, _borg);
         }
+    }
+
+    private async Task<(ICommonSession AiPlayer, ICommonSession BorgPlayer, EntityUid ClientMind)> StartClientBorgNetwork(
+        bool clientIsBorg = true)
+    {
+        await Server.WaitPost(() =>
+        {
+            Config.SetCVar(CCVars.GameLobbyEnabled, true);
+            Config.SetCVar(CCVars.GameMap, "MalfAiTestMap");
+            Ticker.RestartRound();
+            Ticker.PauseStart();
+            Ticker.SetGamePreset("sandbox");
+            Ticker.StartRound(force: true);
+        });
+        var aiPlayer = await Server.AddDummySession();
+        var borgPlayer = clientIsBorg ? ServerSession! : await Server.AddDummySession();
+        await RunTicksSync(5);
+        await Pair.SetAntagPreference("MalfAi", true, aiPlayer.UserId);
+        await Pair.SetAntagPreference("MalfAi", false);
+        var map = await Pair.CreateTestMap();
+        _center = map.GridCoords.Offset(new Vector2(0.5f, 0.5f));
+
+        EntityUid clientMind = default;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
+            Assert.That(aiPlayer.Status, Is.EqualTo(SessionStatus.InGame));
+            Assert.That(borgPlayer.Status, Is.EqualTo(SessionStatus.InGame));
+
+            var station = SpawnAtCenter("TestStation");
+            SEntMan.System<ServerStationSystem>().AddGridToStation(station, map.Grid);
+            for (var x = 1; x <= 3; x++)
+                SEntMan.System<SharedMapSystem>().SetTile(map.Grid, new Vector2i(x, 0), map.Tile.Tile);
+
+            var jobs = SEntMan.System<ServerStationJobsSystem>();
+            Assert.That(jobs.TrySetJobSlot(station, "StationAi", 1, createSlot: true), Is.True);
+            Assert.That(jobs.TryAssignJob(station, "StationAi", aiPlayer.UserId), Is.True);
+            Assert.That(jobs.TrySetJobSlot(station, "Borg", clientIsBorg ? 1 : 2, createSlot: true), Is.True);
+            Assert.That(jobs.TryAssignJob(station, "Borg", borgPlayer.UserId), Is.True);
+            if (!clientIsBorg)
+                Assert.That(jobs.TryAssignJob(station, "Borg", ServerSession!.UserId), Is.True);
+
+            _core = SpawnAtCenter("PlayerStationAiEmpty");
+            _brain = SpawnAtCenter("StationAiBrain");
+            _apc = SpawnAtCenter("APCBasic");
+            _netApc = SEntMan.GetNetEntity(_apc);
+            _camera = SEntMan.SpawnAttachedTo("SurveillanceCameraEngineering", _center.Offset(new Vector2(3, 0)));
+            _borg = SpawnInSector("PlayerBorgBattery", 2);
+            var power = SEntMan.System<SharedPowerReceiverSystem>();
+            power.SetNeedsPower(_core, false);
+            power.SetNeedsPower(_camera, false);
+            Insert(_core);
+
+            var minds = SEntMan.System<SharedMindSystem>();
+            if (minds.TryGetMind(aiPlayer, out var existingAi, out _))
+                minds.WipeMind(existingAi);
+            _mind = minds.CreateMind(aiPlayer.UserId, "Network AI").Owner;
+            minds.TransferTo(_mind, _brain);
+            Roles.MindAddJobRole(_mind, jobPrototype: "StationAi");
+
+            if (minds.TryGetMind(borgPlayer, out var existingBorg, out _))
+                minds.WipeMind(existingBorg);
+            var borgMind = minds.CreateMind(borgPlayer.UserId, "Allied Borg").Owner;
+            minds.TransferTo(borgMind, _borg);
+            Roles.MindAddJobRole(borgMind, jobPrototype: "Borg");
+
+            if (clientIsBorg)
+            {
+                clientMind = borgMind;
+            }
+            else
+            {
+                if (minds.TryGetMind(ServerSession!, out var existingClient, out _))
+                    minds.WipeMind(existingClient);
+                clientMind = minds.CreateMind(ServerSession!.UserId, "Station Bystander").Owner;
+                minds.TransferTo(clientMind, SpawnAtCenter("MobHuman"));
+                Roles.MindAddJobRole(clientMind, jobPrototype: "Borg");
+            }
+
+            Assert.That(aiPlayer.AttachedEntity, Is.EqualTo(_brain));
+            Assert.That(borgPlayer.AttachedEntity, Is.EqualTo(_borg));
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
+            _rule.CaptureDuration = 0.3f * 15f / 18f;
+            _rule.IncomeInterval = 200;
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            _role = role!.Value.Comp2;
+            _role.Cpu = 0;
+            OpenShop();
+            _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Assert.That(_rule.Links.ContainsKey(_apc), Is.True));
+        return (aiPlayer, borgPlayer, clientMind);
+    }
+
+    [TestCase("stock")]
+    [TestCase("renamed")]
+    [TestCase("none")]
+    public async Task SnapshotEvacuationSendsOneTimePrivateSectorHintToAlliedBorg(string beaconMode)
+    {
+        var (_, borgPlayer, _) = await StartClientBorgNetwork(clientIsBorg: true);
+        EntityUid server = default;
+        MalfAiBorgEui window = null!;
+        var expected = string.Empty;
+        (FixedPoint2 Order, string LawString, string? LawIdentifierOverride, bool Corrupted)[] lawsBefore = null!;
+        string[] accessBefore = null!;
+
+        await Server.WaitAssertion(() =>
+        {
+            server = SpawnSnapshotServer("ResearchAndDevelopmentServer", offset: 1);
+            if (beaconMode is "stock" or "renamed")
+            {
+                var beacon = SpawnInSector("DefaultStationBeaconMedical", offset: 1);
+                if (beaconMode == "renamed")
+                {
+                    var rename = new NavMapBeaconConfigureBuiMessage("Custom rescue trap", true, Color.White) { Actor = _brain };
+                    SEntMan.EventBus.RaiseLocalEvent(beacon, rename);
+                    Assert.That(SComp<NavMapBeaconComponent>(beacon).Text, Is.EqualTo("Custom rescue trap"));
+                }
+            }
+        });
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            var laws = SEntMan.System<SiliconLawSystem>();
+            lawsBefore = laws.GetLaws(_borg).Laws
+                .Select(law => (law.Order, law.LawString, law.LawIdentifierOverride, law.Corrupted)).ToArray();
+            accessBefore = SEntMan.System<AccessReaderSystem>().FindAccessTags(_borg)
+                .Select(tag => tag.Id).OrderBy(id => id).ToArray();
+
+            window = InvitePlayerBorg(borgPlayer);
+            AcceptBorg(window);
+            _role.Cpu = 40;
+            PrepareSnapshotViaVerb(server);
+
+            expected = beaconMode == "stock"
+                ? Loc.GetString("malf-ai-snapshot-borg-rescue", ("sector", Loc.GetString("station-beacon-medical")))
+                : Loc.GetString("malf-ai-snapshot-borg-rescue-unknown");
+        });
+        await RunUntilSynced();
+        await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = new());
+        try
+        {
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(SEntMan.System<DestructibleSystem>().DestroyEntity(_core), Is.True);
+            });
+            await RunTicksSync(5);
+            await RunUntilSynced();
+
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(_rule.SnapshotUsed, Is.True);
+                Assert.That(SnapshotCountIntellicards(), Is.EqualTo(1));
+                Assert.That(_rule.Borg, Is.Null);
+                Assert.That(window.IsShutDown, Is.True);
+                Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.False);
+                Assert.That(BorgRules.TryBorgState(window, _borg, out _, out _), Is.False);
+                Assert.That(borgPlayer.AttachedEntity, Is.EqualTo(_borg));
+                Assert.That(ActionCount(_borg), Is.Zero);
+
+                var lawsAfter = SEntMan.System<SiliconLawSystem>().GetLaws(_borg).Laws
+                    .Select(law => (law.Order, law.LawString, law.LawIdentifierOverride, law.Corrupted)).ToArray();
+                var accessAfter = SEntMan.System<AccessReaderSystem>().FindAccessTags(_borg)
+                    .Select(tag => tag.Id).OrderBy(id => id).ToArray();
+                Assert.That(lawsAfter, Is.EqualTo(lawsBefore));
+                Assert.That(accessAfter, Is.EqualTo(accessBefore));
+            });
+
+            await Client.WaitAssertion(() =>
+            {
+                var popups = CEntMan.System<MalfAiLurePopupSystem>().Messages!;
+                Assert.That(popups.Count(m => m == expected), Is.EqualTo(1), $"Expected {expected}, received {string.Join(", ", popups)}");
+                if (beaconMode == "renamed")
+                    Assert.That(popups.Any(m => m.Contains("Custom rescue trap")), Is.False);
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = null);
+        }
+    }
+
+    [TestCase("stranger")]
+    [TestCase("swapped")]
+    [TestCase("swapped-out")]
+    [TestCase("exited")]
+    [TestCase("declined")]
+    [TestCase("pending")]
+    [TestCase("disconnected")]
+    [TestCase("failed-transfer")]
+    [TestCase("insert-cancelled")]
+    public async Task SnapshotEvacuationWithholdsRescueHintFromInvalidRecipientsAndFailedTransfers(string scenario)
+    {
+        var clientIsBorg = scenario is not ("stranger" or "swapped" or "disconnected");
+        var (_, borgPlayer, clientMind) = await StartClientBorgNetwork(clientIsBorg);
+        EntityUid server = default;
+        MalfAiBorgEui window = null!;
+        var rescueWithSector = string.Empty;
+        var rescueUnknown = string.Empty;
+
+        await Server.WaitAssertion(() =>
+        {
+            server = SpawnSnapshotServer("ResearchAndDevelopmentServer", offset: 1);
+            SpawnInSector("DefaultStationBeaconMedical", offset: 1);
+            rescueWithSector = Loc.GetString("malf-ai-snapshot-borg-rescue", ("sector", Loc.GetString("station-beacon-medical")));
+            rescueUnknown = Loc.GetString("malf-ai-snapshot-borg-rescue-unknown");
+        });
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            window = InvitePlayerBorg(borgPlayer);
+            if (scenario is not ("declined" or "pending"))
+                AcceptBorg(window);
+
+            _role.Cpu = 40;
+            PrepareSnapshotViaVerb(server);
+
+            var minds = SEntMan.System<SharedMindSystem>();
+            switch (scenario)
+            {
+                case "swapped":
+                {
+                    var previous = minds.GetMind(_borg)!.Value;
+                    minds.TransferTo(previous, SpawnInSector("MobHuman"));
+                    minds.TransferTo(clientMind, _borg);
+                    Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(_borg));
+                    break;
+                }
+                case "swapped-out":
+                {
+                    var replacement = SpawnInSector("PlayerBorgBattery");
+                    minds.TransferTo(minds.GetMind(_borg)!.Value, replacement);
+                    Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(replacement));
+                    break;
+                }
+                case "exited":
+                    window.Close();
+                    break;
+                case "declined":
+                    BorgRules.RespondBorg(window, _borg, false);
+                    break;
+                case "failed-transfer":
+                    Assert.That(SEntMan.System<SharedEmpSystem>().TryEmpEffects(server, 0, TimeSpan.FromSeconds(30)), Is.True);
+                    break;
+            }
+        });
+        if (scenario == "disconnected")
+        {
+            await Server.RemoveDummySession(borgPlayer);
+            await RunSeconds(0.5f);
+        }
+
+        await RunTicksSync(3);
+        await RunUntilSynced();
+        await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = new());
+        try
+        {
+            await Server.WaitAssertion(() =>
+            {
+                if (scenario == "disconnected")
+                {
+                    Assert.That(borgPlayer.Status, Is.EqualTo(SessionStatus.Disconnected));
+                    Assert.That(_rule.Borg, Is.Null);
+                    Assert.That(BorgRules.TryBorgState(window, _borg, out _, out _), Is.False);
+                }
+
+                var probe = SEntMan.System<MalfAiSnapshotInsertProbe>();
+                if (scenario == "insert-cancelled")
+                    probe.Brain = _brain;
+                try
+                {
+                    Assert.That(SEntMan.System<DestructibleSystem>().DestroyEntity(_core), Is.True);
+                    if (scenario == "insert-cancelled")
+                    {
+                        Assert.That(probe.Rejected, Is.True);
+                        Assert.That(probe.RestoredTo, Is.EqualTo(_core));
+                    }
+                }
+                finally
+                {
+                    probe.Brain = null;
+                }
+            });
+            await RunTicksSync(5);
+            await RunUntilSynced();
+
+            await Server.WaitAssertion(() =>
+            {
+                var shouldEvacuate = scenario is not ("failed-transfer" or "insert-cancelled");
+                Assert.That(_rule.SnapshotUsed, Is.EqualTo(shouldEvacuate));
+                Assert.That(SnapshotCountIntellicards(), Is.EqualTo(shouldEvacuate ? 1 : 0));
+                Assert.That(_rule.Borg, Is.Null);
+                // Disconnect calls Closed directly, without BaseEui.Shutdown.
+                if (scenario != "disconnected")
+                    Assert.That(window.IsShutDown, Is.True);
+                Assert.That(((MalfAiBorgState) window.GetNewState()).Valid, Is.False);
+                Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.False);
+            });
+
+            await Client.WaitAssertion(() =>
+            {
+                var popups = CEntMan.System<MalfAiLurePopupSystem>().Messages!;
+                Assert.That(popups, Does.Not.Contain(rescueWithSector).And.Not.Contain(rescueUnknown));
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = null);
+        }
+    }
+}
+
+public sealed partial class MalfAiSnapshotInsertProbe : EntitySystem
+{
+    public EntityUid? Brain;
+    public bool Rejected;
+    public EntityUid? RestoredTo;
+
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeLocalEvent<StationAiHolderComponent, ItemSlotInsertAttemptEvent>(OnInsertAttempt);
+        SubscribeLocalEvent<EntInsertedIntoContainerMessage>(OnRestored);
+    }
+
+    private void OnInsertAttempt(Entity<StationAiHolderComponent> ent, ref ItemSlotInsertAttemptEvent args)
+    {
+        if (args.Item != Brain || EntityManager.System<SharedContainerSystem>().TryGetContainingContainer(args.Item, out _))
+            return;
+
+        args.Cancelled = true;
+        Rejected = true;
+    }
+
+    private void OnRestored(EntInsertedIntoContainerMessage args)
+    {
+        if (Rejected && args.Entity == Brain && args.Container.ID == StationAiCoreComponent.Container)
+            RestoredTo = args.Container.Owner;
     }
 }

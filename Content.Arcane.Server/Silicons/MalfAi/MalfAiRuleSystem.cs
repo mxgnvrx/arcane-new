@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Common.CCVar;
+using Content.Arcane.Server.Silicons.Boris;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.DoAfter;
 using Content.Server.Power.Components;
@@ -12,6 +13,7 @@ using Content.Shared.Antag.Components;
 using Content.Shared.GameTicking;
 using Content.Shared.GameTicking.Components;
 using Content.Shared.GameTicking.Rules;
+using Content.Shared.Ghost.Components;
 using Content.Shared.Mind;
 using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
@@ -93,15 +95,17 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             DisconnectBorg(ent.Owner);
 
         // WipeMind clears OwnedEntity before UserId. Remove the role while it still has a body.
-        // Body deletion can still transfer the mind to a ghost.
-        if (args.TransferEntity != null || TerminatingOrDeleted(ent.Owner) || EntityManager.ShuttingDown)
+        // A ghost or a BORIS shell can return to the AI. A new crew body must never inherit the role.
+        if (TerminatingOrDeleted(ent.Owner) || EntityManager.ShuttingDown ||
+            args.TransferEntity is { } target && (HasComp<GhostComponent>(target) ||
+                HasComp<StationAiHeldComponent>(target) || HasComp<BorisControllerComponent>(target)))
             return;
 
         var rules = QueryActiveRules();
         while (rules.MoveNext(out var uid, out var rule, out _, out var gameRule))
         {
             if (rule.Mind == args.Mind.Owner)
-                GameTicker.EndGameRule((uid, gameRule));
+                EndAssignment((uid, gameRule), rule);
         }
     }
 
@@ -121,7 +125,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
         // A completed incident belongs to the station even when the AI is no longer installed.
         TickIncident(rule);
-        if (rule.Cured)
+        if (rule.Cured || rule.Outcome == MalfAiOutcome.Won && rule.Mind == null)
             return;
 
         // A manual start gets exactly one selection attempt, after job assignment.
@@ -141,9 +145,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
         if (!TryController(rule, out var brain, out var core, out var role, allowBackup: true))
         {
-            // A disconnect keeps the mind's owner. A wiped or reassigned mind cannot resume this rule.
-            if (!TryComp<MindComponent>(rule.Mind, out var mind) || mind.UserId != rule.User)
-                GameTicker.EndGameRule((uid, gameRule));
+            if (!HasAiAssignment(rule))
+                EndAssignment((uid, gameRule), rule);
             else
                 Release(rule);
             return;
@@ -348,7 +351,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     {
         brain = core = default;
         role = null;
-        if (rule.Mind is not { } mind || !TryComp<MindComponent>(mind, out var data) ||
+        if (rule.Mind is not { } mind || IsRemoving(mind) || IsRemoving(rule.Role) ||
+            !TryComp<MindComponent>(mind, out var data) ||
             data.UserId != rule.User || data.OwnedEntity is not { } body ||
             !TryComp<ActorComponent>(body, out var actor) ||
             !_minds.TryGetMind(actor.PlayerSession, out var active, out _) || active != mind ||
@@ -364,9 +368,9 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     private MalfAiRuleComponent? FindRule(EntityUid brain)
     {
         var rules = EntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent>();
-        while (rules.MoveNext(out _, out var rule, out _))
+        while (rules.MoveNext(out var uid, out var rule, out _))
         {
-            if (rule.Brain == brain)
+            if (rule.Brain == brain && !IsRemoving(uid))
                 return rule;
         }
 
@@ -440,7 +444,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         foreach (var target in rule.Links.Keys)
         {
             if (!TerminatingOrDeleted(target))
-                RemComp<MalfAiLinkedComponent>(target);
+                RemoveLinkDisplay(target);
         }
 
         rule.Links.Clear();
@@ -453,11 +457,31 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     protected override void Ended(Entity<MalfAiRuleComponent> ent, ref GameRuleEndedEvent args) => ClearRule(ent.Comp);
 
+    // Carding, visiting and disconnecting preserve the job. Retirement releases it after ghost transfer.
+    private bool HasAiAssignment(MalfAiRuleComponent rule) =>
+        rule.Mind is { } mind && !IsRemoving(mind) && !IsRemoving(rule.Role) &&
+        TryComp<MindComponent>(mind, out var data) && data.UserId == rule.User &&
+        _jobs.MindTryGetJobId(mind, out var job) && job == AiJob &&
+        _assignments.TryGetPlayerJobs(rule.Station, rule.User, out var jobs) && jobs.Contains(AiJob);
+
+    private void EndAssignment(Entity<GameRuleComponent?> gameRule, MalfAiRuleComponent rule)
+    {
+        if (rule.Outcome == MalfAiOutcome.Won)
+            ClearAssignment(rule);
+        else
+            GameTicker.EndGameRule(gameRule);
+    }
+
     private void ClearRule(MalfAiRuleComponent rule)
     {
         ClearIncident(rule);
+        ClearAssignment(rule);
+    }
+
+    private void ClearAssignment(MalfAiRuleComponent rule)
+    {
         ClearRecovery(rule);
-        TryResolveOutcome(rule, GameTicker.RunLevel == GameRunLevel.PostRound
+        TryResolveOutcome(rule, GameTicker.RunLevel == GameRunLevel.PostRound && HasAiAssignment(rule)
             ? MalfAiOutcome.Defended
             : MalfAiOutcome.Cancelled);
 

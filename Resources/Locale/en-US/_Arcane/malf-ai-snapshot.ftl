@@ -10,3 +10,5 @@ malf-ai-snapshot-examine = [color=orange]A hidden memory partition is active on 
 malf-ai-snapshot-examine-details = Open the maintenance panel and use a multitool to select “Erase hidden backup”.
 malf-ai-snapshot-purge = Erase hidden backup
 malf-ai-snapshot-purged = Hidden backup erased.
+malf-ai-snapshot-borg-rescue = Private relay: core lost. Emergency backup moved the AI to an intellicard at a station server in { $sector }. Link closed.
+malf-ai-snapshot-borg-rescue-unknown = Private relay: core lost. Emergency backup moved the AI to an intellicard at a station server. Link closed.

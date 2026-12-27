@@ -1,11 +1,13 @@
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Power.Components;
+using Content.Server.SurveillanceCamera;
 using Content.Shared.Emp;
 using Content.Shared.Humanoid;
 using Content.Shared.NPC;
 using Content.Shared.Physics;
 using Content.Shared.Stealth.Components;
+using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.UserInterface;
 using Content.Shared.VendingMachines;
 using Content.Shared.VendingMachines.Components;
@@ -25,7 +27,20 @@ public sealed partial class MalfAiRuleSystem
     {
         SubscribeLocalEvent<MalfAiInterferenceComponent, ActivatableUIOpenAttemptEvent>(OnOverloadOpen);
         SubscribeLocalEvent<MalfAiInterferenceComponent, BoundUserInterfaceMessageAttempt>(OnOverloadOrder);
+        SubscribeLocalEvent<SurveillanceCameraComponent, SurveillanceCameraConnectAttemptEvent>(OnCameraConnectAttempt);
     }
+
+    private void OnCameraConnectAttempt(Entity<SurveillanceCameraComponent> ent, ref SurveillanceCameraConnectAttemptEvent args)
+    {
+        if (CameraJammed(ent))
+            args.Cancelled = true;
+    }
+
+    private bool CameraJammed(Entity<SurveillanceCameraComponent> ent) =>
+        !ent.Comp.Mobile && TryComp<ApcPowerReceiverComponent>(ent.Owner, out var receiver) &&
+        receiver.Provider is { } provider && TryComp<MalfAiBlackoutComponent>(provider.Owner, out var effect) &&
+        Timing.CurTime < effect.PulseEnd && Timing.CurTime < effect.Until &&
+        Transform(ent).Anchored && Transform(ent).GridUid == Transform(provider.Owner).GridUid;
 
     private bool TryInterfere(MalfAiRuleComponent rule, EntityUid apc, MalfAiModule module, TimeSpan duration)
     {
@@ -156,7 +171,8 @@ public sealed partial class MalfAiRuleSystem
         if (rule.Interference.Remove(target, out var effect) && !TerminatingOrDeleted(target) &&
             TryComp<MalfAiInterferenceComponent>(target, out var current) && current == effect)
         {
-            if (effect.Module == MalfAiModule.Overload)
+            if (effect.Module == MalfAiModule.Overload && TryComp<VendingMachineEjectComponent>(target, out var eject) &&
+                !BlackoutBlocks((target, eject)))
                 _vending.SetOrderPredictionSuppressed(target, false);
 
             RemComp<MalfAiInterferenceComponent>(target);
@@ -170,7 +186,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnOverloadOpen(Entity<MalfAiInterferenceComponent> ent, ref ActivatableUIOpenAttemptEvent args)
     {
-        if (!Overloaded(ent))
+        if (args.Cancelled || !Overloaded(ent))
             return;
 
         args.Cancel();
@@ -181,7 +197,8 @@ public sealed partial class MalfAiRuleSystem
     private void OnOverloadOrder(Entity<MalfAiInterferenceComponent> ent, ref BoundUserInterfaceMessageAttempt args)
     {
         // Reject new orders from an already open UI, leaving previously accepted deliveries alone.
-        if (args.UiKey is not VendingMachineUiKey.Key || args.Message is not VendingMachineEjectMessage || !Overloaded(ent))
+        if (args.Cancelled || args.UiKey is not VendingMachineUiKey.Key ||
+            args.Message is not VendingMachineEjectMessage || !Overloaded(ent))
             return;
 
         args.Cancel();

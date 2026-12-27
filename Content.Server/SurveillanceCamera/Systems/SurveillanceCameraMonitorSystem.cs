@@ -41,6 +41,7 @@ public sealed partial class SurveillanceCameraMonitorSystem : EntitySystem
             subs.Event<SurveillanceCameraDisconnectMessage>(OnDisconnectMessage);
             //subs.Event<SurveillanceCameraMonitorSubnetRequestMessage>(OnSubnetRequest); // Trauma
             subs.Event<SurveillanceCameraMonitorSwitchMessage>(OnSwitchMessage);
+            subs.Event<BoundUIOpenedEvent>(OnBoundUiOpen); // Arcane
             subs.Event<BoundUIClosedEvent>(OnBoundUiClose);
         });
     }
@@ -119,7 +120,10 @@ public sealed partial class SurveillanceCameraMonitorSystem : EntitySystem
     private void OnCameraConnect(Entity<SurveillanceCameraMonitorComponent> ent, ref DeviceNetworkPacketEvent<SurveillanceCameraConnectPayload> args)
     {
         var payload = args.Data;
-        if (ent.Comp.NextCameraAddress == payload.SenderAddress)
+        // Arcane-Edit-Start
+        if (ent.Comp.NextCameraAddress == payload.SenderAddress
+            && CanConnectToCamera(payload.Sender))
+        // Arcane-Edit-End
         {
             if (payload.SenderAddress != null)
                 ent.Comp.ActiveCameraAddress = payload.SenderAddress;
@@ -401,6 +405,22 @@ public sealed partial class SurveillanceCameraMonitorSystem : EntitySystem
         _deviceNetworkSystem.SendPacket(uid, address, ref payload);
     }
 
+    // Arcane-Start
+    private void OnBoundUiOpen(EntityUid uid, SurveillanceCameraMonitorComponent monitor, BoundUIOpenedEvent args)
+    {
+        // The active feed is shared. Reject only the new viewer before the UI state is replicated.
+        if (monitor.ActiveCamera is { } camera && !CanConnectToCamera(camera))
+            _userInterface.CloseUi(uid, SurveillanceCameraMonitorUiKey.Key, args.Actor);
+    }
+
+    private bool CanConnectToCamera(EntityUid camera)
+    {
+        var attempt = new SurveillanceCameraConnectAttemptEvent();
+        RaiseLocalEvent(camera, ref attempt);
+        return !attempt.Cancelled;
+    }
+    // Arcane-End
+
     // Adds a viewer to the camera and the monitor.
     private void AddViewer(EntityUid uid, EntityUid player, SurveillanceCameraMonitorComponent? monitor = null)
     {
@@ -437,7 +457,10 @@ public sealed partial class SurveillanceCameraMonitorSystem : EntitySystem
             return;
         }
 
-        monitor.Viewers.Remove(player);
+        // Arcane-Edit-Start
+        if (!monitor.Viewers.Remove(player))
+            return;
+        // Arcane-Edit-End
 
         // Goobstation end
         if (TryComp<ActorComponent>(player, out var actor))
@@ -588,3 +611,8 @@ public sealed partial class SurveillanceCameraMonitorSystem : EntitySystem
         _userInterface.SetUiState(uid, SurveillanceCameraMonitorUiKey.Key, state);
     }
 }
+
+// Arcane-Start
+[ByRefEvent]
+public record struct SurveillanceCameraConnectAttemptEvent(bool Cancelled);
+// Arcane-End

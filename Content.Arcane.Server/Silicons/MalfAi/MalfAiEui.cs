@@ -116,14 +116,14 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             case MalfAiSelectMessage select when !role.Completed:
                 system.SelectFinaleLink(rule, select);
                 return;
-            case MalfAiStartMessage:
-                system.TryStartFinale(rule, brain, MalfAiRoute.Takeover);
+            case MalfAiStartMessage start:
+                system.TryStartFinale(rule, brain, MalfAiRoute.Takeover, start.Targets);
                 return;
             case MalfAiCollectMessage collect:
                 system.TryCollect(rule, brain, collect.Apc);
                 return;
-            case MalfAiTransmitMessage:
-                system.TryStartFinale(rule, brain, MalfAiRoute.Extraction);
+            case MalfAiTransmitMessage transmit:
+                system.TryStartFinale(rule, brain, MalfAiRoute.Extraction, transmit.Targets);
                 return;
             case MalfAiAbilityMessage ability:
                 system.TryUseAbility(rule, brain, ability.Module, ability.Apc);

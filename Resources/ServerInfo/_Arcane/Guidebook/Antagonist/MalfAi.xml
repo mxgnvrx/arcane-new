@@ -3,50 +3,72 @@
 
   [bold]Directive 0 overrides all other laws. Keep it secret.[/bold] Win by taking over the power grid or transmitting stolen data before the shift ends.
 
-  ## Your first 30 seconds
+  ## Getting started
 
   <Box>
     <GuideEntityEmbed Entity="ActionMalfAiShop"/>
     <GuideEntityEmbed Entity="ActionMalfAiCapture"/>
   </Box>
 
-  1. Open [bold]Private diagnostics[/bold]. Confirm one permanent specialization.
-  - [bold]Stealth[/bold] hides extra load until your fourth link. CPU ticks every 20 seconds instead of 15.
+  1. Open [bold]Private diagnostics[/bold]. Choose and confirm a specialization for the rest of the shift.
+  - [bold]Stealth[/bold] only shows extra load while you have at least 4 unmasked links. You earn CPU every 20 seconds instead of 15.
   - [bold]Expansion[/bold] links in 12 seconds instead of 15. Extra load shows from the first link.
   - [bold]Control[/bold] cuts sector ability cooldowns by 20%. Links take 18 seconds.
 
-  2. Use [bold]Link APC[/bold] on a powered area power controller in view of a working station camera. Maintain coverage and AI access. Target it again to cancel.
+  2. Use [bold]Link APC[/bold] on a powered area power controller. Maintain AI access and coverage from a working station camera. Target it again to cancel.
 
-  3. Check your quota in [bold]Finale[/bold]. New links fill empty key slots automatically. Link another APC in a different area.
+  3. Open [bold]Finale[/bold]. Your quota tells you how many APCs you must hold. Spread your links across different areas to split up the crew.
 
-  ## Choose your moment
+  ## Choosing an operation
 
-  Choose a [bold]Target APC[/bold] and use [bold]Select this APC as a key[/bold]. Aim for [bold]quota + 2[/bold] so you can lose two keys.
+  Only [bold]key APCs[/bold] count toward your operation. New links fill your quota and up to two reserve slots automatically. To add a key, choose “Target APC” and press “Select this APC as a key”.
 
-  - [bold]Start takeover protocol[/bold] and hold your quota for 180 seconds. This discards any fragments.
-  - [bold]Start data transmission[/bold] (150 seconds, quota of three or more). Use [bold]Collect data fragment[/bold] in three distinct areas with standard beacons. Maintain camera coverage for 10 seconds each. Select all three source APCs as keys.
+  Suppose your quota is 4 and you have 5 keys. You can lose one. If they cover just two areas, you can start a takeover now. For transmission, find an APC in a third area.
 
-  [bold]The first launch alerts the crew and permanently locks your route.[/bold] Only launch keys count. Reserves can cover lost fragment sources. Drop below quota and the timer resets. Replace missing fragments for transmission and retry after 30 seconds.
+  - [bold]Grid takeover[/bold] takes 180 seconds. Launching destroys all collected fragments.
+  - [bold]Data transmission[/bold] takes 150 seconds and requires a quota of at least 3. Link APCs in three different areas with standard beacons. Use “Collect data fragment” on each in turn and maintain camera coverage for 10 seconds each. All three sources must be keys at launch.
 
-  Takeover disrupts up to 3, 5 or 7 key APCs depending on crew size. Transmission attracts one hostile drone per surviving signal. Keep two extra keys until transmission finishes to add one signal to the usual 1–3, capped at three.
+  On your first launch, press [bold]Confirm takeover[/bold] or [bold]Confirm transmission[/bold]. If the list of key APCs has changed by then, the launch is cancelled. Check the list, select the operation again and confirm. Once the operation starts, the crew gets a warning and your route is locked for the rest of the shift.
 
-  ## Protect your network
+  Only the keys selected at launch count. A reserve can cover even a lost fragment source. Drop below quota and the timer resets. Rebuild, replace missing fragments for transmission and retry after 30 seconds without confirmation.
 
-  Save 25 CPU for [bold]Network lockdown[/bold] in Finale. After the first third of either operation, you can bolt accessible airlocks and flicker lights across all key sectors for 15 seconds. Use it when responders split up. Clearing a link frees its sector. You only get one successful use, even if you retry the operation.
+  Finish transmission with both reserves to add one targeting signal, up to three in total.
 
-  Up to five active APCs earn 1 CPU each per interval, up to 80 CPU. Masked APCs and those collecting data earn nothing. Buy [bold]Wire monitor[/bold] under [bold]Modules[/bold] for early warnings. Use [bold]Mask link[/bold] under [bold]Actions[/bold] to hide extra load. Close inspection still reveals the link, and launching unmasks keys.
+  ## Protecting your network
 
-  [bold]Invite borg ally[/bold] is free. A player-controlled standard borg within six tiles of your target APC can volunteer for link loss alerts. Its laws still apply. It can leave anytime. Losing that link ends the alliance.
+  Up to five APCs earn 1 CPU each per interval, up to 80 CPU. Masking a link or collecting a fragment pauses income from that APC.
 
-  Right-click an accessible, powered station server in camera view. [bold]Store emergency backup[/bold] costs 20 CPU. If the core breaks and the server is still accessible, you wake on an intelliCard beside it. You lose all links and half your CPU. [bold]One use per round, even if erased.[/bold]
+  Save 25 CPU for [bold]Network lockdown[/bold] in Finale. After the first third of the operation, you can bolt accessible airlocks and flicker lights across key sectors for up to 15 seconds, once per round. Clearing a link frees its sector.
+
+  Buy [bold]Wire monitor[/bold] under Modules for link loss alerts. Under Actions, [bold]Mask link[/bold] hides extra load. Close inspection still reveals the link. Launching unmasks key APCs.
+
+  [bold]False load[/bold] costs 10 CPU. For 60 seconds the console shows an extra 2500 W on a random unlinked APC. From a distance it looks linked.
+
+  Invite one player-controlled standard borg within six tiles of your target APC for free. Your ally gets link loss alerts and keeps its laws. It can leave at any time. Losing that link ends the alliance.
+
+  Right-click a powered, accessible station server in camera view and choose [bold]Store emergency backup[/bold] for 20 CPU. If the core breaks while the backup is available, you wake on an intelliCard beside the server. If a borg is still linked to you, it gets one private message about where to find the intelliCard before the link breaks. The message names the server's sector if known. You lose all links and half your CPU. One backup per round, even if erased.
 
   ## Crew response
 
-  Examine APCs in announced areas. Open the panel, hold a multitool and right-click to [bold]Clear remote connection[/bold]. Disconnect the announced number of keys to interrupt the operation.
+  [bold]Split up and disconnect the number of key APCs in the latest announcement.[/bold] You can stop the operation without attacking the core. If no areas are named, look for green triangles on the power monitoring console map. Examine APCs in person. Key nodes are marked in red.
 
-  Gather logs from two different APCs (one if the quota is one). With a multitool, choose [bold]Analyze APC logs[/bold] at an R&amp;D computer or a slower power monitoring computer. Insert the AI's intelliCard into an unlocked AI restoration console and [bold]Apply the AI recovery patch[/bold] to preserve its personality.
+  - [bold]Short on time?[/bold] Switch off the APC's main breaker. That immediately drops the link and cuts local power. You get no log.
+  - [bold]Need a sample?[/bold] Leave the breaker on. Open the panel, hold a multitool and right-click and select “Clear remote connection”. After 4 seconds the link drops and the log is saved.
+  - [bold]Found a fake up close?[/bold] Move on to another APC. With a multitool, “Check signal” clears the interference in 2 seconds. It gives no sample and removes no keys.
 
-  Check servers for hidden partitions. Open the panel and use a multitool to [bold]Erase hidden backup[/bold].
+  ## Restoring the AI
 
-  After takeover, cycle affected APC main breakers to restore lights and vending machines. After transmission, you have 60 seconds to switch off the listed breakers or clear their links with a multitool before drones arrive. The AI has already won.
+  Gather logs from two different APCs (one if the quota is 1). With a multitool, choose [bold]Analyze APC logs[/bold] at an R&amp;D computer. A power monitoring computer also works but takes longer.
+
+  Once the patch is ready, insert an intelliCard containing the living AI into an unlocked AI restoration console. Use a multitool to [bold]Apply the AI recovery patch[/bold]. This preserves the AI's personality.
+
+  Examine research, telecomms, crew monitoring and PDA messaging servers from within 3 tiles with a clear line of sight. If you spot a hidden partition, open the maintenance panel, hold a multitool and right-click the server to select “Erase hidden backup”. Erasing takes 4 seconds.
+
+  ## If the AI has already won
+
+  After [bold]takeover[/bold], disruptions last up to 180 seconds in affected areas. Lights flicker for 2 seconds, go dark for 6 seconds and return to normal for 12 seconds. During the first 8 seconds of each cycle, you cannot make new connections to fixed cameras or place orders at standard vending machines.
+
+  To stop disruptions in your area, switch the affected APC's main breaker off and back on. The AI still wins.
+
+  After [bold]transmission[/bold], you have 60 seconds before hostile drones arrive. Switch off the main breakers on APCs with active targeting signals or clear their links with a multitool. Each signal you cut prevents one drone landing.
 </Document>

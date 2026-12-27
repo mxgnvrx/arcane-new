@@ -2,8 +2,6 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.NPC;
 using Content.Server.NPC.HTN;
 using Content.Server.Power.Components;
-using Content.Server.Power.EntitySystems;
-using Content.Shared.APC;
 using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.GameTicking;
@@ -58,10 +56,6 @@ public sealed partial class MalfAiRuleSystem
     private void InitializeSignal()
     {
         SubscribeLocalEvent<MalfAiSignalComponent, ExaminedEvent>(OnSignalSourceExamine);
-        SubscribeLocalEvent<MalfAiSignalComponent, ApcToggleMainBreakerMessage>(OnSignalBreaker,
-            after: [typeof(ApcSystem)]);
-        SubscribeLocalEvent<MalfAiSignalComponent, ApcToggleMainBreakerAttemptEvent>(OnSignalBreakerAttempt);
-        SubscribeLocalEvent<MalfAiSignalComponent, EmpPulseEvent>(OnSignalEmp);
         SubscribeLocalEvent<MalfAiSignalDroneComponent, ExaminedEvent>(OnSignalDroneExamine);
         SubscribeLocalEvent<MalfAiSignalDroneComponent, ComponentShutdown>(OnSignalDroneShutdown);
     }
@@ -349,24 +343,6 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
-    // Observe the actual breaker state after access checks, even if power returns before the next incident tick.
-    private void OnSignalBreaker(EntityUid uid, MalfAiSignalComponent component, ApcToggleMainBreakerMessage args) =>
-        CheckSignalBreaker(uid);
-
-    // A tripped breaker may already be off when the crew tries to reset it.
-    private void OnSignalBreakerAttempt(Entity<MalfAiSignalComponent> ent, ref ApcToggleMainBreakerAttemptEvent args) =>
-        CheckSignalBreaker(ent.Owner);
-
-    // ApcSystem always trips the breaker on a delivered pulse, regardless of subscriber order.
-    private void OnSignalEmp(Entity<MalfAiSignalComponent> ent, ref EmpPulseEvent args) =>
-        RemComp<MalfAiSignalComponent>(ent.Owner);
-
-    private void CheckSignalBreaker(EntityUid uid)
-    {
-        if (TryComp<ApcComponent>(uid, out var apc) && !apc.MainBreakerEnabled)
-            RemComp<MalfAiSignalComponent>(uid);
-    }
-
     private void OnSignalSourceExamine(Entity<MalfAiSignalComponent> ent, ref ExaminedEvent args)
     {
         if (IsRemoving(ent.Owner) || Paused(ent.Owner) ||
@@ -381,7 +357,9 @@ public sealed partial class MalfAiRuleSystem
         {
             args.PushMarkup(Loc.GetString("malf-ai-signal-examine", ("seconds", seconds)));
             if (args.IsInDetailsRange)
-                args.PushText(Loc.GetString("malf-ai-signal-examine-details"));
+                args.PushText(Loc.GetString(IsLiveLink(rule, ent.Owner)
+                    ? "malf-ai-signal-examine-details"
+                    : "malf-ai-signal-examine-breaker"));
         }
     }
 

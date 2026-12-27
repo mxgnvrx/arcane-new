@@ -76,7 +76,7 @@ public sealed partial class MalfAiTest
     private void SelectKey(EntityUid apc, bool selected) =>
         _rule.Window!.HandleMessage(new MalfAiSelectMessage(SEntMan.GetNetEntity(apc), selected));
 
-    private void Transmit() => _rule.Window!.HandleMessage(new MalfAiTransmitMessage());
+    private void Transmit() => _rule.Window!.HandleMessage(new MalfAiTransmitMessage(DeceptionState().GetFinaleTargets()));
 
     private MalfAiWindow RouteWindow =>
         Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
@@ -201,6 +201,26 @@ public sealed partial class MalfAiTest
                 Is.EqualTo(loc.GetString("malf-ai-route-ui-ready-undecided", ("seconds", 150))));
         });
         await ClickButton(transmit);
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Undecided));
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(DeceptionState().Fragments, Is.EqualTo(3));
+        });
+        Button launch = null!, cancel = null!;
+        await Client.WaitAssertion(() =>
+        {
+            launch = RouteWindow.FindControl<Button>("ConfirmLaunch");
+            cancel = RouteWindow.FindControl<Button>("CancelLaunch");
+            CheckShopLayout(RouteWindow, launch);
+            Assert.That(transmit.VisibleInTree, Is.False);
+            Assert.That(launch.Text, Is.EqualTo(Client.ResolveDependency<ILocalizationManager>()
+                .GetString("malf-ai-ui-launch-transmission")));
+        });
+        await ClickButton(cancel);
+        await ClickButton(transmit);
+        await ClickButton(launch);
         await RunTicksSync(5);
         await Server.WaitAssertion(() =>
         {
@@ -423,6 +443,54 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task StaleFinaleTargetsDoNotCommitEitherRoute()
+    {
+        var (apcs, _) = await StartExtractionNetwork(count: 5);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.FragmentDuration = 1;
+            SelectKey(apcs[4], false);
+        });
+        await CollectFragments(_apc, apcs[1], apcs[2]);
+        NetEntity[] confirmed = [];
+        await Server.WaitAssertion(() =>
+        {
+            confirmed = DeceptionState().GetFinaleTargets();
+            Assert.That(confirmed, Has.Length.EqualTo(4));
+            SelectKey(apcs[3], false);
+            SelectKey(apcs[4], true);
+            Assert.That(DeceptionState().FinaleCount, Is.EqualTo(4));
+            RejectStaleLaunch();
+            SelectKey(apcs[4], false);
+            SelectKey(apcs[3], true);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(apcs[3]);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().FinaleCount, Is.EqualTo(3));
+            RejectStaleLaunch();
+            StartFinale();
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Takeover));
+            Assert.That(_rule.Fragments, Is.Empty);
+        });
+
+        void RejectStaleLaunch()
+        {
+            var before = DeceptionState();
+            Assert.That(before.CanTransmit, Is.True);
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(confirmed));
+            _rule.Window.HandleMessage(new MalfAiTransmitMessage(confirmed));
+            var after = DeceptionState();
+            Assert.That(after.Route, Is.EqualTo(MalfAiRoute.Undecided));
+            Assert.That(after.Finalizing, Is.False);
+            Assert.That(after.Fragments, Is.EqualTo(3));
+            Assert.That(after.Cpu, Is.EqualTo(before.Cpu));
+            Assert.That(after.GetFinaleTargets(), Is.EquivalentTo(before.GetFinaleTargets()));
+        }
+    }
+
+    [Test]
     public async Task OnlySuccessfulTakeoverDiscardsPreparationAndLocksRouteAcrossTransfer()
     {
         var (apcs, _) = await StartExtractionNetwork();
@@ -435,7 +503,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             SelectKey(_apc, false);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(DeceptionState().Fragments, Is.EqualTo(1));
             Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Undecided));
@@ -533,7 +601,7 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.Held, Is.GreaterThan(47f));
             var held = _rule.Held;
             Transmit();
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Held, Is.EqualTo(held));
             Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Extraction));
         });
@@ -630,7 +698,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(DeceptionState().CanTransmit, Is.True);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(DeceptionState().Fragments, Is.EqualTo(3));
             Transmit();

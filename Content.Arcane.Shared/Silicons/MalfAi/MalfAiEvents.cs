@@ -1,3 +1,4 @@
+using System.Linq;
 using Content.Shared.Actions;
 using Content.Shared.DoAfter;
 using Content.Shared.Eui;
@@ -11,11 +12,14 @@ public sealed partial class MalfAiCaptureEvent : EntityTargetActionEvent;
 [Serializable, NetSerializable]
 public sealed partial class MalfAiRepairEvent : SimpleDoAfterEvent;
 
-/// <summary>Only the presence of the abnormal display is public.</summary>
+/// <summary>The same public APC warning represents a visible link or a decoy.</summary>
 [RegisterComponent, NetworkedComponent]
+public sealed partial class MalfAiDisplayComponent : Component;
+
+[RegisterComponent]
 public sealed partial class MalfAiLinkedComponent : Component;
 
-[RegisterComponent, NetworkedComponent]
+[RegisterComponent]
 public sealed partial class MalfAiMaskedComponent : Component;
 
 [Serializable, NetSerializable]
@@ -60,7 +64,10 @@ public sealed class MalfAiSpecializeMessage(MalfAiSpecialization specialization)
 }
 
 [Serializable, NetSerializable]
-public sealed class MalfAiStartMessage : EuiMessageBase;
+public sealed class MalfAiStartMessage(NetEntity[] targets) : EuiMessageBase
+{
+    public readonly NetEntity[] Targets = targets;
+}
 
 [Serializable, NetSerializable]
 public sealed class MalfAiCollectMessage(NetEntity apc) : EuiMessageBase
@@ -69,7 +76,10 @@ public sealed class MalfAiCollectMessage(NetEntity apc) : EuiMessageBase
 }
 
 [Serializable, NetSerializable]
-public sealed class MalfAiTransmitMessage : EuiMessageBase;
+public sealed class MalfAiTransmitMessage(NetEntity[] targets) : EuiMessageBase
+{
+    public readonly NetEntity[] Targets = targets;
+}
 
 [Serializable, NetSerializable]
 public sealed class MalfAiSelectMessage(NetEntity apc, bool selected) : EuiMessageBase
@@ -225,4 +235,6 @@ public sealed class MalfAiState : EuiStateBase
     public bool BorgPending;
     public bool BorgLinked;
     public int BorgRemaining;
+
+    public NetEntity[] GetFinaleTargets() => Sectors.Where(s => s.Selected).Select(s => s.Apc).ToArray();
 }

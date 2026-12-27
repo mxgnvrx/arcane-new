@@ -267,6 +267,27 @@ public sealed partial class MalfAiRuleSystem
             EndBorg(rule);
     }
 
+    private MalfAiBorgIdentity? GetBorgSnapshotRecipient(MalfAiRuleComponent rule) =>
+        rule.Borg is { Linked: true } link &&
+        !rule.BorgRefusals.Contains(link.Identity.Player.UserId) &&
+        BorgControllerValid(rule, link) &&
+        BorgStillValid(rule, link)
+            ? link.Identity
+            : null;
+
+    private void NotifyBorgSnapshotEvacuation(MalfAiRuleComponent rule, MalfAiBorgIdentity recipient, EntityUid server)
+    {
+        if (EntityManager.ShuttingDown || rule.BorgRefusals.Contains(recipient.Player.UserId) ||
+            !TryBorgIdentity(rule, recipient.Body, out var current) || current != recipient ||
+            current.Player != recipient.Player)
+            return;
+
+        var message = StockArea(server) is { } sector
+            ? Loc.GetString("malf-ai-snapshot-borg-rescue", ("sector", sector))
+            : Loc.GetString("malf-ai-snapshot-borg-rescue-unknown");
+        _popup.PopupCursor(message, recipient.Player);
+    }
+
     private void EndBorg(MalfAiRuleComponent rule, bool closed = false, bool notify = true)
     {
         if (rule.Borg is not { } link)

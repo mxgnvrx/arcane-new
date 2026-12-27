@@ -35,7 +35,7 @@ public sealed class MalfAiBorgEui : BaseEui
 
     public override void HandleState(EuiStateBase state)
     {
-        if (!_closed && state is MalfAiBorgState { Valid: true } data)
+        if (!_closed && state is MalfAiBorgState data)
             _window.UpdateState(data);
     }
 

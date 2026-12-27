@@ -50,6 +50,8 @@ public sealed partial class MalfAiRuleSystem
     {
         if (args.IsInDetailsRange)
             args.PushText(Loc.GetString("malf-ai-decoy-examine"));
+        else
+            args.PushMarkup(Loc.GetString("malf-ai-examine"));
     }
 
     private void OnSpoofExamine(Entity<MalfAiSpoofComponent> ent, ref ExaminedEvent args)

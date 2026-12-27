@@ -1,11 +1,15 @@
 #nullable enable
 using System.Linq;
 using Content.Arcane.Client.Silicons.MalfAi;
+using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Client.UserInterface.Systems.Chat;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Station.Systems;
+using Content.Shared.Access.Components;
+using Content.Shared.Access.Systems;
+using Content.Shared.APC;
 using Content.Shared.Chat;
 using Content.Shared.Examine;
 using Content.Shared.Pinpointer;
@@ -131,6 +135,7 @@ public sealed partial class MalfAiTest
     public async Task LosingLureTargetClearsBothEffects(bool capture)
     {
         var other = await StartDeception();
+        NetEntity target = default;
         await Server.WaitAssertion(() =>
             SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0))));
         await RunSeconds(0.5f);
@@ -138,6 +143,7 @@ public sealed partial class MalfAiTest
         {
             UseDeception(MalfAiModule.Decoy);
             UseDeception(MalfAiModule.Spoof);
+            target = SEntMan.GetNetEntity(other);
             Assert.That(_role.Cpu, Is.EqualTo(45));
             Assert.That(ExtraLoad(other), Is.EqualTo(2500d));
             Assert.That(InspectApc(other, SpawnAtCenter("MobHuman")), Does.Contain(Loc.GetString("malf-ai-spoof-examine")));
@@ -157,12 +163,77 @@ public sealed partial class MalfAiTest
             Assert.That(InspectApc(other, SpawnAtCenter("MobHuman")),
                 Does.Not.Contain(Loc.GetString("malf-ai-decoy-examine")).And.Not.Contain(Loc.GetString("malf-ai-spoof-examine")));
         });
+        await RunUntilSynced();
+        await Client.WaitAssertion(() => AssertDisplay(capture, target));
+    }
+
+    [Test]
+    public async Task DecoyEndsOnBreakerTripEvenWhenResetBeforeNextTick()
+    {
+        var other = await StartDeception(MalfAiSpecialization.Control);
+        await Server.WaitAssertion(() =>
+        {
+            UseDeception(MalfAiModule.Decoy);
+            Assert.That(_rule.Decoy?.Target, Is.EqualTo(other));
+            Assert.That(SEntMan.HasComponent<MalfAiDisplayComponent>(other), Is.True);
+            var ready = _role.DecoyReady;
+            var cpu = _role.Cpu;
+            SEntMan.System<AccessReaderSystem>().TryClearAccesses((other, SComp<AccessReaderComponent>(other)));
+            void Toggle() => SEntMan.EventBus.RaiseLocalEvent(other, new ApcToggleMainBreakerMessage { Actor = _brain });
+            Toggle();
+            Assert.That(SComp<ApcComponent>(other).MainBreakerEnabled, Is.False);
+            Toggle();
+            Assert.That(SComp<ApcComponent>(other).MainBreakerEnabled, Is.True);
+            Assert.That(_rule.Decoy, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiDecoyComponent>(other), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiDisplayComponent>(other), Is.False);
+            Assert.That(_role.DecoyReady, Is.EqualTo(ready));
+            Assert.That(DeceptionState().DecoyRemaining, Is.EqualTo(48));
+            Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(_apc));
+        });
+    }
+
+    [Test]
+    public async Task DecoySharesLinkDisplayUntilRoundEnd()
+    {
+        var other = await StartDeception(MalfAiSpecialization.Stealth);
+        NetEntity target = default;
+        await Server.WaitAssertion(() =>
+        {
+            target = SEntMan.GetNetEntity(other);
+            UseDeception(MalfAiModule.Decoy);
+            Assert.That(_rule.Decoy?.Target, Is.EqualTo(other));
+            Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(_apc));
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(other), Is.False);
+        });
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            AssertDisplay(true);
+            AssertDisplay(true, target);
+        });
+        await Server.WaitAssertion(() => Ticker.EndRound());
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Decoy, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiDisplayComponent>(other), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiDisplayComponent>(_apc), Is.False);
+        });
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            AssertDisplay(false);
+            AssertDisplay(false, target);
+        });
     }
 
     [Test]
     public async Task DeceptionButtonsChargeOnceAndLeaveTimeLimitedEvidence()
     {
         var other = await StartDeception();
+        NetEntity netOther = default;
         var message = string.Empty;
         var sender = string.Empty;
         var decoyFeedback = string.Empty;
@@ -171,10 +242,11 @@ public sealed partial class MalfAiTest
         {
             var state = DeceptionState();
             Assert.That((state.DecoyCost, state.MaskCost, state.SpoofCost), Is.EqualTo((10, 20, 25)));
-            Assert.That((state.DecoyDuration, state.MaskDuration, state.SpoofDuration), Is.EqualTo((30d, 60d, 45d)));
+            Assert.That((state.DecoyDuration, state.MaskDuration, state.SpoofDuration), Is.EqualTo((60d, 60d, 45d)));
             Assert.That((state.DecoyCooldown, state.MaskCooldown, state.SpoofCooldown), Is.EqualTo((48d, 72d, 96d)));
             var area = Loc.GetString("station-beacon-medical");
-            var target = new MalfAiSector(SEntMan.GetNetEntity(other), area).DisplayName();
+            netOther = SEntMan.GetNetEntity(other);
+            var target = new MalfAiSector(netOther, area).DisplayName();
             var sourceArea = Loc.GetString("station-beacon-engineering");
             Assert.That(state.Sectors.Single().Beacon, Is.EqualTo(sourceArea));
             message = Loc.GetString("malf-ai-spoof-message", ("sector", area));
@@ -193,7 +265,7 @@ public sealed partial class MalfAiTest
             CEntMan.System<MalfAiLurePopupSystem>().Messages = new();
             var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
             SelectShopTab(window, ShopTab.Actions);
-            CheckButton("Decoy", "10", "30", "48");
+            CheckButton("Decoy", "10", "60", "48");
             CheckButton("Mask", "20", "60", "72");
             CheckButton("Spoof", "25", "45", "96");
 
@@ -217,7 +289,7 @@ public sealed partial class MalfAiTest
                 UseDeception(module);
             var state = DeceptionState();
             Assert.That(state.Cpu, Is.EqualTo(25));
-            Assert.That((state.DecoyRemaining, state.MaskRemaining, state.SpoofRemaining), Is.EqualTo((48, 72, 96)));
+            Assert.That((state.DecoyRemaining, state.MaskRemaining, state.SpoofRemaining), Is.EqualTo((60, 72, 96)));
             Assert.That(state.Links, Is.EqualTo(1));
             Assert.That(state.Sectors.Single().Masked, Is.True);
             var near = SpawnAtCenter("MobHuman");
@@ -229,12 +301,18 @@ public sealed partial class MalfAiTest
                 .And.Not.Contain(spoof).And.Not.Contain(decoy));
             Assert.That(InspectApc(_apc, far), Does.Not.Contain(clue).And.Not.Contain(spoof));
             Assert.That(InspectApc(other, near), Does.Contain(decoy).And.Contain(spoof).And.Not.Contain(clue));
-            Assert.That(InspectApc(other, far), Does.Not.Contain(decoy).And.Not.Contain(spoof));
+            Assert.That(InspectApc(other, far), Does.Contain(clue).And.Not.Contain(decoy).And.Not.Contain(spoof)
+                .And.Not.Contain(FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-examine-finale")))
+                .And.Not.Contain(Loc.GetString("malf-ai-examine-details")));
+            Assert.That(_rule.FinaleLinks, Does.Not.Contain(other));
+            Assert.That(_rule.Samples, Is.Empty);
+            Assert.That(_rule.Fragments, Is.Empty);
         });
         await RunUntilSynced();
         await Client.WaitAssertion(() =>
         {
             AssertDisplay(true, masked: true);
+            AssertDisplay(true, netOther);
             foreach (var button in buttons)
                 Assert.That(button.Disabled, Is.True);
             var report = Chat.History.Skip(firstMessage).Single(entry =>
@@ -245,26 +323,35 @@ public sealed partial class MalfAiTest
             popups.Messages = null;
         });
 
-        await RunSeconds(29);
-        await Server.WaitAssertion(() => Assert.That(ExtraLoad(other), Is.EqualTo(2500d)));
-        await RunSeconds(2);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(ExtraLoad(other), Is.Zero);
-            Assert.That(InspectApc(other, SpawnAtCenter("MobHuman")), Does.Not.Contain(Loc.GetString("malf-ai-decoy-examine")));
-        });
-        await RunSeconds(13);
+        await RunSeconds(44);
         await Server.WaitAssertion(() =>
             Assert.That(InspectApc(other, SpawnAtCenter("MobHuman")), Does.Contain(Loc.GetString("malf-ai-spoof-examine"))));
         await RunSeconds(2);
         await Server.WaitAssertion(() =>
             Assert.That(InspectApc(other, SpawnAtCenter("MobHuman")), Does.Not.Contain(Loc.GetString("malf-ai-spoof-examine"))));
         await RunSeconds(13);
-        await Server.WaitAssertion(() => Assert.That(DeceptionState().Sectors.Single().Masked, Is.True));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().Sectors.Single().Masked, Is.True);
+            Assert.That(DeceptionState().DecoyRemaining, Is.Positive);
+            Assert.That(ExtraLoad(other), Is.EqualTo(2500d));
+        });
         await RunSeconds(2);
-        await Server.WaitAssertion(() => Assert.That(DeceptionState().Sectors.Single().Masked, Is.False));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().Sectors.Single().Masked, Is.False);
+            Assert.That(DeceptionState().DecoyRemaining, Is.Zero);
+            Assert.That(ExtraLoad(other), Is.Zero);
+            Assert.That(InspectApc(other, SpawnAtCenter("MobHuman")), Does.Not.Contain(Loc.GetString("malf-ai-decoy-examine")));
+            var far = SEntMan.SpawnAtPosition("MobHuman", _center.Offset(new Vector2(-4, 0)));
+            Assert.That(InspectApc(other, far), Does.Not.Contain(FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-examine"))));
+        });
         await RunUntilSynced();
-        await Client.WaitAssertion(() => AssertDisplay(true));
+        await Client.WaitAssertion(() =>
+        {
+            AssertDisplay(true);
+            AssertDisplay(false, netOther);
+        });
         await RunSeconds(12);
         await Server.WaitAssertion(() =>
         {
@@ -273,6 +360,33 @@ public sealed partial class MalfAiTest
             UseDeception(MalfAiModule.Mask);
             Assert.That(DeceptionState().Sectors.Single().Masked, Is.False);
             Assert.That(_role.Cpu, Is.EqualTo(25));
+        });
+    }
+
+    [Test]
+    public async Task DecoyCannotEarnCpuOrReplaceMaskedSource()
+    {
+        var other = await StartDeception();
+        await Server.WaitAssertion(() =>
+        {
+            _rule.IncomeInterval = 1;
+            UseDeception(MalfAiModule.Mask);
+            UseDeception(MalfAiModule.Decoy);
+            Assert.That(ExtraLoad(other), Is.EqualTo(2500d));
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_role.Cpu, Is.EqualTo(50));
+            Assert.That(_rule.FinaleLinks, Is.EquivalentTo(new[] { _apc }));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(other);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ExtraLoad(other), Is.Zero);
+            Assert.That(DeceptionState().DecoyRemaining, Is.InRange(45, 46));
+            Assert.That(_rule.Samples, Is.Empty);
         });
     }
 
@@ -325,8 +439,10 @@ public sealed partial class MalfAiTest
     public async Task LosingSourceClearsDeception(string cause)
     {
         var other = await StartDeception();
+        NetEntity target = default;
         await Server.WaitAssertion(() =>
         {
+            target = SEntMan.GetNetEntity(other);
             UseDeception(MalfAiModule.Decoy);
             Assert.That(_role.Cpu, Is.EqualTo(70));
             UseDeception(MalfAiModule.Mask);
@@ -362,7 +478,11 @@ public sealed partial class MalfAiTest
             Assert.That(InspectApc(_apc, user), Does.Not.Contain(Loc.GetString("malf-ai-spoof-examine")));
         });
         await RunUntilSynced();
-        await Client.WaitAssertion(() => AssertDisplay(false));
+        await Client.WaitAssertion(() =>
+        {
+            AssertDisplay(false);
+            AssertDisplay(false, target);
+        });
         if (cause != "breaker")
             return;
 

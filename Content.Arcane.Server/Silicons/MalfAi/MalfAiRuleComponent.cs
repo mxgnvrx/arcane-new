@@ -96,7 +96,7 @@ public sealed partial class MalfAiRuleComponent : Component
     /// <summary>
     /// How long the power monitor displays the false load.
     /// </summary>
-    [DataField] public TimeSpan DecoyDuration = TimeSpan.FromSeconds(30);
+    [DataField] public TimeSpan DecoyDuration = TimeSpan.FromSeconds(60);
 
     /// <summary>
     /// How long a concealed link forfeits CPU income.

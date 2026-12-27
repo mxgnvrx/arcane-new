@@ -577,7 +577,9 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.FinaleStage, Is.EqualTo(2));
             Assert.That(run1Second.Messages, Has.Count.EqualTo(1));
             var message = run1Second.Messages[0];
-            Assert.That(MatchesFinaleUpdate(message, needed: 1, exact: true, 4, 3), Is.True, message);
+            var hint = " " + Loc.GetString("malf-ai-finale-locate");
+            Assert.That(message, Does.EndWith(hint));
+            Assert.That(MatchesFinaleUpdate(message[..^hint.Length], needed: 1, exact: true, 4, 3), Is.True, message);
             Assert.That(message, Does.Not.Contain(customLabel).And.Not.Contain(Loc.GetString("station-beacon-medical")));
             SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
         });
@@ -857,7 +859,8 @@ public sealed partial class MalfAiTest
         {
             Assert.That(renamed.Messages, Has.Count.EqualTo(1));
             Assert.That(renamed.Messages[0],
-                Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 1))));
+                Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 1)) +
+                    " " + Loc.GetString("malf-ai-finale-locate")));
             Assert.That(renamed.Messages[0], Does.Not.Contain(eng).And.Not.Contain(customLabel));
         });
         await RunSeconds(1.25f);
@@ -867,9 +870,10 @@ public sealed partial class MalfAiTest
     [TestCase("general")]
     [TestCase("foreign-grid")]
     [TestCase("none")]
-    public async Task FinaleStartAnnouncementOmitsAreasForNonStockBeacons(string mode)
+    public async Task FinaleStartUsesPowerMapHintWithoutStockBeacons(string mode)
     {
         await StartNetwork();
+        EntityUid named = default;
         await Server.WaitAssertion(() =>
         {
             _rule.HoldDuration = 30f;
@@ -878,6 +882,8 @@ public sealed partial class MalfAiTest
             {
                 case "general":
                     SpawnAtCenter("DefaultStationBeacon");
+                    named = SpawnInSector("APCBasic", 2);
+                    SpawnInSector("DefaultStationBeaconEngineering", 2);
                     break;
                 case "foreign-grid":
                 {
@@ -907,6 +913,18 @@ public sealed partial class MalfAiTest
             Capture();
         });
         await RunSeconds(0.5f);
+        if (mode == "general")
+        {
+            await Server.WaitAssertion(() => Capture(named));
+            await RunSeconds(0.5f);
+            await Server.WaitAssertion(() =>
+            {
+                OpenShop();
+                Assert.That(FragmentSector(named).Beacon, Is.EqualTo(Loc.GetString("station-beacon-engineering")));
+                SelectKey(named, false);
+                Assert.That(_rule.FinaleLinks, Is.EquivalentTo(new[] { _apc }));
+            });
+        }
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
@@ -933,7 +951,8 @@ public sealed partial class MalfAiTest
         {
             Assert.That(start.Messages, Has.Count.EqualTo(1));
             var message = start.Messages[0];
-            Assert.That(message, Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 30f), ("needed", 1))));
+            Assert.That(message, Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 30f), ("needed", 1)) +
+                " " + Loc.GetString("malf-ai-finale-locate")));
             Assert.That(message, Does.Not.Contain(Loc.GetString("station-beacon-general"))
                 .And.Not.Contain(Loc.GetString("station-beacon-engineering")));
         });

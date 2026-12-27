@@ -20,6 +20,12 @@ public sealed partial class MalfAiRuleSystem
         var rules = QueryActiveRules();
         while (rules.MoveNext(out _, out var rule, out _, out _))
         {
+            if (!rule.Cured && rule.Mind != null && !HasAiAssignment(rule))
+            {
+                ClearRule(rule);
+                continue;
+            }
+
             TryResolveOutcome(rule, MalfAiOutcome.Defended);
             ClearIncident(rule);
             ClearRecovery(rule);
@@ -172,6 +178,17 @@ public sealed partial class MalfAiRuleSystem
             ClearSignal(rule);
     }
 
+    private int LiveFinaleLinks(MalfAiRuleComponent rule)
+    {
+        var count = 0;
+        foreach (var uid in rule.FinaleLinks)
+        {
+            if (IsLiveLink(rule, uid))
+                count++;
+        }
+        return count;
+    }
+
     private void TickFinaleHints(MalfAiRuleComponent rule)
     {
         var stage = rule.Held >= rule.FinaleDuration * 2f / 3f
@@ -187,14 +204,7 @@ public sealed partial class MalfAiRuleSystem
         if (GameTicker.RunLevel != GameRunLevel.InRound || EntityManager.ShuttingDown || IsRemoving(rule.Station))
             return;
 
-        var activeKeys = 0;
-        foreach (var uid in rule.FinaleLinks)
-        {
-            if (IsLiveLink(rule, uid))
-                activeKeys++;
-        }
-
-        var needed = activeKeys - rule.Required + 1;
+        var needed = LiveFinaleLinks(rule) - rule.Required + 1;
         if (needed <= 0)
             return;
 
@@ -202,8 +212,10 @@ public sealed partial class MalfAiRuleSystem
         var message = Loc.GetString(rule.Route == MalfAiRoute.Extraction
             ? "malf-ai-transmission-update"
             : "malf-ai-finale-update", ("needed", needed), ("seconds", seconds));
-        if (stage >= 2 && TryPickFinaleArea(rule, out var area))
-            message += " " + Loc.GetString("malf-ai-finale-area", ("area", area));
+        if (stage >= 2)
+            message += " " + (TryPickFinaleArea(rule, out var area)
+                ? Loc.GetString("malf-ai-finale-area", ("area", area))
+                : Loc.GetString("malf-ai-finale-locate"));
 
         _chat.DispatchCompactStationAnnouncement(rule.Station, message, playDefaultSound: false);
     }

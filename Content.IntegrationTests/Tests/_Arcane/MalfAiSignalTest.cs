@@ -151,6 +151,12 @@ public sealed partial class MalfAiTest
         {
             Assert.That(SEntMan.Deleted(_core), Is.True);
             Assert.That(GetSignalSources(), Has.Count.EqualTo(lockedSources.Count));
+            var apc = lockedSources.Single();
+            var nearby = SEntMan.SpawnAtPosition("MobHuman", SComp<TransformComponent>(apc).Coordinates);
+            var text = SEntMan.System<ExamineSystemShared>().GetExamineText(apc, nearby).ToString();
+            Assert.That(text, Does.Contain(Loc.GetString("malf-ai-signal-examine-breaker"))
+                .And.Not.Contain(Loc.GetString("malf-ai-signal-examine-details")));
+            SEntMan.DeleteEntity(nearby);
             Assert.That(GetSignalDrones(), Is.Empty);
             Assert.That(mid.Messages, Has.Count.GreaterThanOrEqualTo(1));
             foreach (var message in mid.Messages)

@@ -57,7 +57,11 @@ public sealed class MalfAiMonitoringSystem : EntitySystem
             TryComp<MalfAiRoleComponent>(rule.Role, out var role))
             specialization = role.Specialization;
 
-        return rule.Links.Count >= ThresholdFor(specialization) && rule.Links.ContainsKey(device);
+        var count = rule.Links.Count;
+        if (specialization == MalfAiSpecialization.Stealth && rule.Mask is { } mask && rule.Links.ContainsKey(mask.Apc))
+            count--;
+
+        return count >= ThresholdFor(specialization) && rule.Links.ContainsKey(device);
     }
 
     private static int ThresholdFor(MalfAiSpecialization specialization) => specialization switch

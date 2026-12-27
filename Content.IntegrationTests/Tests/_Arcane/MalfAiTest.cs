@@ -8,6 +8,7 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.IntegrationTests.Fixtures;
 using Content.Server.Doors;
 using Content.Server.GameTicking;
+using Content.Server.Light.Components;
 using Content.Server.Objectives;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
@@ -19,6 +20,7 @@ using Content.Shared.Access.Components;
 using Content.Shared.Access.Systems;
 using Content.Shared.Actions;
 using Content.Shared.Actions.Components;
+using Content.Shared.APC;
 using Content.Shared.CCVar;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Doors.Components;
@@ -260,7 +262,7 @@ public sealed partial class MalfAiTest : GameTest
             foreach (var target in targets.Take(3))
                 Select(target, false);
             Select(_camera, true);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Select(targets[3], true);
             Select(targets[3], true);
@@ -278,7 +280,7 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(State().Finalizing, Is.False, "Unselected APCs cannot replace a lost key link.");
             Assert.That(State().RetryRemaining, Is.EqualTo(30));
             Select(_apc, true);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
         });
         await RunSeconds(30);
@@ -363,7 +365,7 @@ public sealed partial class MalfAiTest : GameTest
             OpenShop();
             _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
             Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
-            _rule.Window.HandleMessage(new MalfAiStartMessage());
+            _rule.Window.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(_rule.HoldDuration, Is.EqualTo(180));
             Assert.That(_rule.CpuCapacity, Is.EqualTo(80));
@@ -663,6 +665,122 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Doors, Is.Empty);
             Assert.That(doors.IsBolted(door), Is.False);
             Assert.That(doors.IsBolted(pinned), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task OrdinaryAiCanCycleTheBreakerWithoutMalfEffects()
+    {
+        await StartStation();
+        await Server.WaitAssertion(() =>
+        {
+            SEntMan.System<AccessReaderSystem>().TryClearAccesses((_apc, SComp<AccessReaderComponent>(_apc)));
+            void Toggle() => SEntMan.EventBus.RaiseLocalEvent(_apc, new ApcToggleMainBreakerMessage { Actor = _brain });
+            Toggle();
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
+            Toggle();
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiSignalComponent>(_apc), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            AssertNoRole();
+        });
+    }
+
+    [Test]
+    public async Task RapidBreakerResetInterruptsCaptureAndFinaleOnlyAfterAccessIsGranted()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            Capture();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            var user = SpawnAtCenter("MobHuman");
+            void Toggle() => SEntMan.EventBus.RaiseLocalEvent(_apc, new ApcToggleMainBreakerMessage { Actor = user });
+            Toggle();
+            Assert.That(_rule.Target, Is.EqualTo(_apc));
+            SEntMan.System<AccessReaderSystem>().TryClearAccesses((_apc, SComp<AccessReaderComponent>(_apc)));
+            Toggle();
+            Toggle();
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(_rule.Target, Is.Null);
+        });
+        await RunSeconds(0.6f);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            StartFinale();
+            var user = SpawnAtCenter("MobHuman");
+            for (var i = 0; i < 2; i++)
+                SEntMan.EventBus.RaiseLocalEvent(_apc, new ApcToggleMainBreakerMessage { Actor = user });
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.Aborts, Is.EqualTo(1));
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.FinaleLinks, Is.Empty);
+            Assert.That(_role.Completed, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task SiegeCannotSpendCpuWhenAnotherKeyIsAlreadyOffline()
+    {
+        var (apcs, _) = await StartExtractionNetwork();
+        EntityUid light = default;
+        await Server.WaitAssertion(() =>
+        {
+            light = SpawnAtCenter("Poweredlight");
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(light, false);
+            _rule.HoldDuration = 9;
+            _role.Cpu = MalfAiState.SiegeCost;
+            StartFinale();
+        });
+        await RunSeconds(3.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var provider = SComp<ApcPowerReceiverComponent>(light).Provider!.Owner;
+            var other = apcs.First(uid => uid != provider);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(other);
+            var siege = new MalfAiAbilityMessage(MalfAiModule.Siege, SEntMan.GetNetEntity(provider));
+            _rule.Window!.HandleMessage(siege);
+            Assert.That(_role.Cpu, Is.EqualTo(MalfAiState.SiegeCost));
+            Assert.That(_rule.SiegeUsed, Is.False);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(other);
+            _rule.Window.HandleMessage(siege);
+            Assert.That(_role.Cpu, Is.Zero);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task SectorLightsSkipEmergencyFixturesAndReleaseConvertedLights()
+    {
+        await StartSabotage();
+        EntityUid emergency = default, light = default;
+        await Server.WaitAssertion(() =>
+        {
+            emergency = SpawnAtCenter("Poweredlight");
+            light = SpawnInSector("Poweredlight");
+            foreach (var uid in new[] { emergency, light })
+                SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(uid, false);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            SEntMan.AddComponent<EmergencyLightComponent>(emergency);
+            UseDeception(MalfAiModule.Lights);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(emergency), Is.False);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            SEntMan.AddComponent<EmergencyLightComponent>(light);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(_rule.Lights, Is.Empty);
         });
     }
 
@@ -1472,7 +1590,7 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(SComp<AccessReaderComponent>(_apc).AccessLog.Count, Is.LessThanOrEqualTo(accessCount + 2));
             Assert.That(_role.Cpu, Is.EqualTo(4));
             Assert.That(_role.Completed, Is.True);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage());
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             var mind = SComp<MindComponent>(_mind);
             Assert.That(SEntMan.System<SharedObjectivesSystem>().GetProgress(mind.Objectives.Single(), (_mind, mind)), Is.EqualTo(1));
@@ -1702,7 +1820,7 @@ public sealed partial class MalfAiTest : GameTest
     private void StartFinale()
     {
         OpenShop();
-        _rule.Window!.HandleMessage(new MalfAiStartMessage());
+        _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
         Assert.That(_rule.Finalizing, Is.True);
     }
 
@@ -1716,16 +1834,18 @@ public sealed partial class MalfAiTest : GameTest
     private void AssertDisplay(bool linked, NetEntity? target = null, bool masked = false)
     {
         var apc = CEntMan.GetEntity(target ?? _netApc);
-        Assert.That(CEntMan.HasComponent<MalfAiLinkedComponent>(apc), Is.EqualTo(linked));
-        Assert.That(CEntMan.HasComponent<MalfAiMaskedComponent>(apc), Is.EqualTo(masked));
+        var visible = linked && !masked;
+        Assert.That(CEntMan.HasComponent<MalfAiLinkedComponent>(apc), Is.False);
+        Assert.That(CEntMan.HasComponent<MalfAiMaskedComponent>(apc), Is.False);
+        Assert.That(CEntMan.HasComponent<MalfAiDisplayComponent>(apc), Is.EqualTo(visible));
         var sprites = CEntMan.System<SpriteSystem>();
         Assert.That(sprites.TryGetLayer((apc, CComp<SpriteComponent>(apc)),
-            "malf-ai-link", out var layer, false), Is.EqualTo(linked));
-        if (linked)
+            "malf-ai-link", out var layer, false), Is.EqualTo(visible));
+        if (visible)
         {
             Assert.That(layer!.Offset.Y, Is.Positive);
             Assert.That(layer.ShaderPrototype, Is.EqualTo(SpriteSystem.UnshadedId));
-            Assert.That(layer.Visible, Is.EqualTo(!masked));
+            Assert.That(layer.Visible, Is.True);
         }
     }
 

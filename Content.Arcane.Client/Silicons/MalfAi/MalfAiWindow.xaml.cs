@@ -16,8 +16,8 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     public event Action<MalfAiSpecialization>? Specialize;
     public event Action<MalfAiModule>? Purchase;
-    public event Action? StartFinale;
-    public event Action? StartTransmission;
+    public event Action<NetEntity[]>? StartFinale;
+    public event Action<NetEntity[]>? StartTransmission;
     public event Action<NetEntity, bool>? SelectLink;
     public event Action<NetEntity>? CollectFragment;
     public event Action<MalfAiModule, NetEntity>? UseAbility;
@@ -36,6 +36,8 @@ public sealed partial class MalfAiWindow : FancyWindow
     private bool _showingEmptyPlaceholder;
     private MalfAiSpecialization _pendingSpecialization;
     private bool _confirmSubmitted;
+    private MalfAiRoute _pendingRoute;
+    private NetEntity[] _pendingTargets = [];
 
     public MalfAiWindow()
     {
@@ -61,19 +63,11 @@ public sealed partial class MalfAiWindow : FancyWindow
             if (IsSpecialized() && _state is { Protocol: false, CanBuyProtocol: true })
                 Purchase?.Invoke(MalfAiModule.Protocol);
         };
-        StartFinaleButton.OnPressed += _ =>
-        {
-            if (IsSpecialized() && _state is { Completed: false, Finalizing: false, RetryRemaining: <= 0 } state &&
-                state.Route != MalfAiRoute.Extraction && state.FinaleCount >= state.Required)
-                StartFinale?.Invoke();
-        };
-        StartTransmissionButton.OnPressed += _ =>
-        {
-            if (IsSpecialized() &&
-                _state is { Completed: false, Finalizing: false, RetryRemaining: <= 0, CanTransmit: true } state &&
-                state.Route != MalfAiRoute.Takeover)
-                StartTransmission?.Invoke();
-        };
+        StartFinaleButton.OnPressed += _ => RequestLaunch(MalfAiRoute.Takeover);
+        StartTransmissionButton.OnPressed += _ => RequestLaunch(MalfAiRoute.Extraction);
+        ConfirmLaunch.OnPressed += _ => SubmitLaunch(_pendingRoute, _pendingTargets);
+        CancelLaunch.OnPressed += _ => ClearLaunch();
+        SectionTabs.OnTabChanged += _ => ClearLaunch();
         ToggleLink.OnPressed += _ =>
         {
             if (IsSpecialized() && _selectedApc is { } apc &&
@@ -180,10 +174,78 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
 
         SectorSelection.SelectId(args.Id);
+        ClearLaunch();
         _selectedApc = _sectors[args.Id].Apc;
         RefreshSelectedSectorDetails();
         SelectedApcChanged?.Invoke(IsSpecialized() ? _selectedApc : null);
         RefreshAbilityButtons();
+    }
+
+    private bool CanLaunch(MalfAiRoute route) =>
+        IsSpecialized() && _state is { Completed: false, Finalizing: false, RetryRemaining: <= 0 } state &&
+        (state.Route == MalfAiRoute.Undecided || state.Route == route) &&
+        state.FinaleCount >= state.Required &&
+        (route == MalfAiRoute.Takeover || route == MalfAiRoute.Extraction && state.CanTransmit);
+
+    private void RequestLaunch(MalfAiRoute route)
+    {
+        if (_state is not { } state || !CanLaunch(route))
+            return;
+
+        if (state.Route != MalfAiRoute.Undecided)
+        {
+            SubmitLaunch(route, state.GetFinaleTargets());
+            return;
+        }
+
+        _pendingRoute = route;
+        _pendingTargets = state.GetFinaleTargets();
+        RefreshLaunch(state);
+    }
+
+    private void SubmitLaunch(MalfAiRoute route, NetEntity[] targets)
+    {
+        if (!CanLaunch(route))
+            return;
+
+        ClearLaunch();
+        if (route == MalfAiRoute.Extraction)
+            StartTransmission?.Invoke(targets);
+        else
+            StartFinale?.Invoke(targets);
+    }
+
+    private void ClearLaunch()
+    {
+        _pendingRoute = MalfAiRoute.Undecided;
+        _pendingTargets = [];
+        LaunchConfirmation.Visible = false;
+        FinaleControls.Visible = LaunchControls.Visible = true;
+    }
+
+    private void RefreshLaunch(MalfAiState state)
+    {
+        if (_pendingRoute == MalfAiRoute.Undecided)
+            return;
+
+        if (state.Route != MalfAiRoute.Undecided || !CanLaunch(_pendingRoute))
+        {
+            ClearLaunch();
+            return;
+        }
+
+        FinaleControls.Visible = LaunchControls.Visible = false;
+        LaunchConfirmation.Visible = true;
+        var extraction = _pendingRoute == MalfAiRoute.Extraction;
+        SetRichText(LaunchWarning, Loc.GetString(extraction
+                ? "malf-ai-ui-confirm-transmission"
+                : "malf-ai-ui-confirm-takeover",
+            ("count", state.FinaleCount), ("required", state.Required),
+            ("seconds", extraction ? GetTransmissionSeconds(state) : state.HoldRemaining)));
+        CancelLaunch.Text = Loc.GetString("malf-ai-ui-launch-cancel");
+        ConfirmLaunch.Text = Loc.GetString(extraction
+            ? "malf-ai-ui-launch-transmission"
+            : "malf-ai-ui-launch-takeover");
     }
 
     private void InvokeAbility(MalfAiModule module)
@@ -208,6 +270,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     protected override void ExitedTree()
     {
+        ClearLaunch();
         _localization.CultureChanged -= OnCultureChanged;
         base.ExitedTree();
     }
@@ -231,6 +294,10 @@ public sealed partial class MalfAiWindow : FancyWindow
     {
         if (Disposed)
             return;
+
+        if (_pendingRoute != MalfAiRoute.Undecided &&
+            (!SectorsEqual(_sectors, state.Sectors) || _collectingApc != state.Collecting))
+            ClearLaunch();
 
         _state = state;
         _confirmSubmitted = false;
@@ -581,6 +648,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
         RefreshRoute(state, specialized);
 
+        Capture.Visible = !state.Completed && (!state.Finalizing || state.CaptureRemaining > 0 || !state.SiegeUsed);
         SetRichText(Capture, !specialized
             ? Loc.GetString("malf-ai-specialization-required")
             : state.CaptureRemaining > 0
@@ -592,9 +660,11 @@ public sealed partial class MalfAiWindow : FancyWindow
                             ("seconds", state.FragmentRemaining))
                         : Loc.GetString("malf-ai-route-ui-collecting-status-unknown",
                             ("seconds", state.FragmentRemaining))
-                    : Loc.GetString("malf-ai-idle"));
+                    : state.Finalizing
+                        ? Loc.GetString("malf-ai-ui-siege-location", ("cost", MalfAiState.SiegeCost))
+                        : Loc.GetString("malf-ai-idle"));
         SetRichText(Balance, Loc.GetString("malf-ai-cpu", ("cpu", state.Cpu), ("capacity", state.Capacity),
-            ("interval", state.IncomeInterval), ("limit", state.IncomeLimit)));
+            ("links", state.Links), ("interval", state.IncomeInterval), ("limit", state.IncomeLimit)));
         Monitor.Text = Loc.GetString(state.Monitor ? "malf-ai-monitor-installed" : "malf-ai-monitor",
             ("cost", state.MonitorCost));
         var acceleratorLocked = !state.Accelerator && state.AcceleratorUnlock > 0 && state.Links < state.AcceleratorUnlock;
@@ -611,6 +681,9 @@ public sealed partial class MalfAiWindow : FancyWindow
                 : state.SnapshotStored
                     ? Loc.GetString("malf-ai-snapshot-stored")
                     : Loc.GetString("malf-ai-snapshot-help", ("cost", state.SnapshotCost)));
+        SetReason(BackupReason, !BackupPanel.Visible || state.SnapshotStored || state.SnapshotSpent
+            ? null
+            : GetAbilityReason(true, 0, state.Cpu, state.SnapshotCost) ?? Loc.GetString("malf-ai-ui-backup-servers"));
         SetReason(PatchWarning, state.PatchDetected ? Loc.GetString("malf-ai-investigation-detected") : null);
         Monitor.Disabled = !specialized || state.Monitor || state.Cpu < state.MonitorCost;
         SetReason(MonitorReason, !specialized || state.Monitor || state.Cpu >= state.MonitorCost
@@ -653,19 +726,19 @@ public sealed partial class MalfAiWindow : FancyWindow
         else if (state.Route == MalfAiRoute.Extraction)
         {
             Network.Text = state.RetryRemaining <= 0 && state.CanTransmit
-                ? Loc.GetString("malf-ai-route-ui-network-extraction-ready", ("count", state.Links),
+                ? Loc.GetString("malf-ai-route-ui-network-extraction-ready", ("count", state.FinaleCount),
                     ("required", state.Required), ("fragments", state.Fragments), ("seconds", transmitSeconds))
-                : Loc.GetString("malf-ai-route-ui-network-extraction", ("count", state.Links),
+                : Loc.GetString("malf-ai-route-ui-network-extraction", ("count", state.FinaleCount),
                     ("required", state.Required), ("fragments", state.Fragments), ("seconds", transmitSeconds));
         }
         else if (state.RetryRemaining <= 0 && state.FinaleCount >= state.Required)
         {
-            Network.Text = Loc.GetString("malf-ai-network-ready", ("count", state.Links),
+            Network.Text = Loc.GetString("malf-ai-network-ready", ("count", state.FinaleCount),
                 ("required", state.Required), ("seconds", state.HoldRemaining));
         }
         else
         {
-            Network.Text = Loc.GetString("malf-ai-network", ("count", state.Links), ("required", state.Required),
+            Network.Text = Loc.GetString("malf-ai-network", ("count", state.FinaleCount), ("required", state.Required),
                 ("seconds", state.HoldRemaining));
         }
 
@@ -700,8 +773,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                     : state.Route == MalfAiRoute.Undecided && (state.Fragments > 0 || state.Collecting != null)
                         ? Loc.GetString("malf-ai-route-ui-takeover-discard", ("seconds", state.HoldRemaining))
                         : Loc.GetString("malf-ai-finale-button", ("seconds", state.HoldRemaining));
-        StartFinaleButton.Disabled = !specialized || state.Completed || state.Finalizing || state.RetryRemaining > 0 ||
-                                     state.Route == MalfAiRoute.Extraction || state.FinaleCount < state.Required;
+        StartFinaleButton.Disabled = !CanLaunch(MalfAiRoute.Takeover);
         SetReason(TakeoverReason, !specialized || !StartFinaleButton.Visible || state.Completed || state.Finalizing ||
                                   state.RetryRemaining > 0
             ? null
@@ -724,23 +796,28 @@ public sealed partial class MalfAiWindow : FancyWindow
                 : state.RetryRemaining > 0
                     ? Loc.GetString("malf-ai-route-ui-transmit-retry", ("seconds", state.RetryRemaining))
                     : Loc.GetString("malf-ai-route-ui-transmit-button", ("seconds", transmitSeconds));
-        StartTransmissionButton.Disabled = !specialized || state.Completed || state.Finalizing ||
-                                           state.RetryRemaining > 0 || state.Route == MalfAiRoute.Takeover ||
-                                           !state.CanTransmit;
+        StartTransmissionButton.Disabled = !CanLaunch(MalfAiRoute.Extraction);
+        RefreshLaunch(state);
 
         SelectionHint.Visible = ToggleLink.Visible = specialized && !state.Completed && !state.Finalizing;
         OperationHint.Visible = specialized && !state.Completed && state.FinaleCount >= state.Required;
         if (OperationHint.Visible)
         {
             var hint = Loc.GetString("malf-ai-reserve-hint", ("count", state.FinaleCount - state.Required + 1));
-            if (state.Route != MalfAiRoute.Takeover && state.Required >= RequiredFragments)
+            if (state.Route != MalfAiRoute.Takeover && state.Required >= RequiredFragments &&
+                state.FinaleLimit >= state.Required + 2)
                 hint += " " + Loc.GetString("malf-ai-signal-bonus");
             SetRichText(OperationHint, hint);
         }
-        Siege.Visible = SiegeHint.Visible = specialized && state.Finalizing && !state.Completed;
+        Siege.Visible = specialized && state.Finalizing && !state.Completed;
+        SiegeHint.Visible = Siege.Visible && !state.SiegeUsed;
+        SetReason(SiegeReason, !SiegeHint.Visible ? null
+            : !state.SiegeUnlocked ? Loc.GetString("malf-ai-ui-siege-locked")
+            : _selectedApc == null ? Loc.GetString("malf-ai-ui-reason-key-no-sector")
+            : GetAbilityReason(true, 0, state.Cpu, MalfAiState.SiegeCost));
         if (Siege.Visible)
         {
-            Siege.Disabled = !state.SiegeUnlocked || state.SiegeUsed || state.Cpu < MalfAiState.SiegeCost;
+            Siege.Disabled = state.SiegeUsed || SiegeReason.Visible;
             Siege.Text = state.SiegeUsed
                 ? Loc.GetString("malf-ai-siege-used")
                 : Loc.GetString("malf-ai-siege", ("cost", MalfAiState.SiegeCost));
@@ -971,7 +1048,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Lockdown.Disabled = !specialized || !hasSelection || lockdownLocked || state.LockdownRemaining > 0 ||
                             state.Cpu < state.LockdownCost;
         SetReason(LockdownReason, !specialized || !hasSelection || state.LockdownRemaining > 0
-            ? null
+            ? GetAbilityReason(specialized && hasSelection, state.LockdownRemaining, state.Cpu, state.LockdownCost)
             : lockdownLocked
                 ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.Links), ("required", state.LockdownUnlock))
                 : GetAbilityReason(true, 0, state.Cpu, state.LockdownCost));
@@ -996,7 +1073,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Mask.Disabled = !specialized || !hasSelection || state.MaskRemaining > 0 || state.Cpu < state.MaskCost ||
                         sector.Masked || state.Finalizing && selected;
         SetReason(MaskReason, !specialized || !hasSelection || state.MaskRemaining > 0
-            ? null
+            ? GetAbilityReason(specialized && hasSelection, state.MaskRemaining, state.Cpu, state.MaskCost)
             : sector.Masked
                 ? Loc.GetString("malf-ai-ui-reason-mask-active")
                 : state.Finalizing && selected
@@ -1010,7 +1087,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Spoof.Disabled = !specialized || !hasSelection || state.SpoofRemaining > 0 || spoofMissingBeacon ||
                          state.Cpu < state.SpoofCost;
         SetReason(SpoofReason, !specialized || !hasSelection || state.SpoofRemaining > 0
-            ? null
+            ? GetAbilityReason(specialized && hasSelection, state.SpoofRemaining, state.Cpu, state.SpoofCost)
             : spoofMissingBeacon
                 ? Loc.GetString("malf-ai-ui-reason-spoof-no-beacon")
                 : GetAbilityReason(true, 0, state.Cpu, state.SpoofCost));
@@ -1180,8 +1257,11 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     private static string? GetAbilityReason(bool canCheck, int remaining, int cpu, int cost)
     {
-        if (!canCheck || remaining > 0)
+        if (!canCheck)
             return null;
+
+        if (remaining > 0)
+            return Loc.GetString("malf-ai-ui-cooldown-cost", ("cost", cost));
 
         return cpu < cost
             ? Loc.GetString("malf-ai-ui-reason-cpu", ("missing", cost - cpu), ("cpu", cpu), ("cost", cost))

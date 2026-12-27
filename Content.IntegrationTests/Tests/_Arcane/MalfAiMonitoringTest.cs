@@ -69,6 +69,47 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task StealthTelemetryCountsOnlyUnmaskedLinks()
+    {
+        var second = await StartDeception(MalfAiSpecialization.Stealth);
+        EntityUid third = default, fourth = default;
+        await Server.WaitAssertion(() =>
+        {
+            third = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0)));
+            fourth = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(3, 0)));
+            Capture(second);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(third));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            UseDeception(MalfAiModule.Decoy);
+            Assert.That(ExtraLoad(fourth), Is.EqualTo(2500d));
+            Assert.That(ExtraLoad(second), Is.Zero);
+            Capture(fourth);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Decoy, Is.Null);
+            Assert.That(ExtraLoad(second), Is.EqualTo(2500d));
+            UseDeception(MalfAiModule.Mask);
+            Assert.That(_rule.Links, Has.Count.EqualTo(4));
+            foreach (var apc in new[] { _apc, second, third, fourth })
+                Assert.That(ExtraLoad(apc), Is.Zero);
+
+            StartFinale();
+            Assert.That(_rule.Mask, Is.Null);
+            Assert.That(ExtraLoad(_apc), Is.EqualTo(2500d));
+            Assert.That(ExtraLoad(second), Is.EqualTo(2500d));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(fourth);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Assert.That(ExtraLoad(second), Is.Zero));
+    }
+
+    [Test]
     public async Task PowerMonitoringTelemetryAndFinaleFlag()
     {
         await StartNetwork();
@@ -159,6 +200,126 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(Load(Read(false), _apc), Is.LessThan(2500));
         });
+    }
+
+    [Test]
+    public async Task WindowConfirmsTakeoverAndClearsStaleChoices()
+    {
+        MalfAiWindow window = null!;
+        Button start = null!, confirm = null!;
+        var launches = 0;
+        var key = new MalfAiSector(new NetEntity(10), "Engineering", Selected: true);
+        var state = new MalfAiState
+        {
+            Specialization = MalfAiSpecialization.Control,
+            Capacity = 80,
+            Links = 1,
+            Required = 1,
+            FinaleCount = 1,
+            FinaleLimit = 1,
+            HoldRemaining = 180,
+            Sectors = [key],
+        };
+        await Client.WaitPost(() =>
+        {
+            window = new MalfAiWindow();
+            window.StartFinale += targets =>
+            {
+                Assert.That(targets, Is.EqualTo(new[] { new NetEntity(11) }));
+                launches++;
+            };
+            window.OpenCentered();
+            window.UpdateState(state);
+            start = window.FindControl<Button>("StartFinaleButton");
+            confirm = window.FindControl<Button>("ConfirmLaunch");
+        });
+        try
+        {
+            await Client.WaitAssertion(() => SelectShopTab(window, ShopTab.Finale));
+            await ClickButton(start);
+            await Client.WaitAssertion(() =>
+            {
+                state.Cpu++;
+                window.UpdateState(state);
+                CheckShopLayout(window, confirm);
+                Assert.That(launches, Is.Zero);
+                Assert.That(window.FindControl<RichTextLabel>("LaunchWarning").Text,
+                    Is.EqualTo(Client.ResolveDependency<ILocalizationManager>().GetString("malf-ai-ui-confirm-takeover",
+                        ("count", 1), ("required", 1), ("seconds", 180))));
+                SelectShopTab(window, ShopTab.Actions);
+                SelectShopTab(window, ShopTab.Finale);
+                Assert.That(confirm.VisibleInTree, Is.False);
+            });
+            await ClickButton(start);
+            await Client.WaitAssertion(() =>
+            {
+                state.Sectors = [key with { Apc = new NetEntity(11) }];
+                window.UpdateState(state);
+                Assert.That(confirm.VisibleInTree, Is.False);
+                Assert.That(launches, Is.Zero);
+            });
+            await ClickButton(start);
+            await ClickButton(confirm);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(launches, Is.EqualTo(1));
+                Assert.That(confirm.VisibleInTree, Is.False);
+                state.Route = MalfAiRoute.Takeover;
+                window.UpdateState(state);
+            });
+            await ClickButton(start);
+            await Client.WaitAssertion(() => Assert.That(launches, Is.EqualTo(2)));
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                window.Close();
+                window.Dispose();
+            });
+        }
+    }
+
+    [Test]
+    public async Task BorgWindowRevokesAnInvalidOfferAndKeepsSubmittedRevision()
+    {
+        MalfAiBorgWindow window = null!;
+        Button accept = null!;
+        var offer = new MalfAiBorgState { Valid = true, Revision = 1, Remaining = 15 };
+        await Client.WaitPost(() =>
+        {
+            window = new MalfAiBorgWindow();
+            window.OpenCentered();
+            window.UpdateState(offer);
+            accept = window.FindControl<Button>("AcceptButton");
+        });
+        try
+        {
+            await ClickButton(accept);
+            await Client.WaitAssertion(() =>
+            {
+                window.UpdateState(new MalfAiBorgState());
+                Assert.That(accept.VisibleInTree, Is.False);
+                Assert.That(window.FindControl<Button>("DeclineButton").Disabled, Is.True);
+                window.UpdateState(offer);
+                Assert.That(accept.Disabled, Is.True);
+                window.UpdateState(new MalfAiBorgState { Valid = true, Revision = 2, Linked = true });
+                var leave = window.FindControl<Button>("LeaveButton");
+                Assert.That(leave.VisibleInTree, Is.True);
+                Assert.That(leave.Disabled, Is.False);
+                window.UpdateState(new MalfAiBorgState());
+                Assert.That(leave.VisibleInTree, Is.False);
+                Assert.That(leave.Disabled, Is.True);
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                window.Close();
+                window.Dispose();
+            });
+        }
     }
 
     [Test]
@@ -379,7 +540,22 @@ public sealed partial class MalfAiTest
 
                 state.Links = 3;
                 state.Cpu = 10;
+                state.SnapshotCost = 20;
                 window.UpdateState(state);
+                var backupReason = window.FindControl<RichTextLabel>("BackupReason");
+                Assert.That(backupReason.Text, Is.EqualTo(loc.GetString("malf-ai-ui-reason-cpu",
+                    ("missing", 10), ("cpu", 10), ("cost", 20))));
+                state.SnapshotStored = true;
+                window.UpdateState(state);
+                Assert.That(backupReason.Visible, Is.False);
+                Assert.That(window.FindControl<RichTextLabel>("BackupStatus").Text,
+                    Is.EqualTo(loc.GetString("malf-ai-snapshot-stored")));
+                state.SnapshotStored = false;
+                state.SnapshotSpent = true;
+                window.UpdateState(state);
+                Assert.That(backupReason.Visible, Is.False);
+                Assert.That(window.FindControl<RichTextLabel>("BackupStatus").Text,
+                    Is.EqualTo(loc.GetString("malf-ai-snapshot-spent")));
                 Assert.That(accelerator.Disabled, Is.True);
                 Assert.That(accelerator.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator", ("cost", 18))));
 
@@ -460,8 +636,12 @@ public sealed partial class MalfAiTest
                 Assert.That(sectors.Disabled, Is.False);
                 Assert.That(sectors.SelectedId, Is.EqualTo(1), "Keep the selected APC when the list is reordered.");
                 Assert.That(start.Disabled, Is.True, "Enough linked APCs alone must not start an incomplete selection.");
+                Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network",
+                    ("count", 1), ("required", 2), ("seconds", 180))));
                 Assert.That(cameras.Disabled, Is.True);
                 Assert.That(lights.Disabled, Is.False);
+                Assert.That(window.FindControl<RichTextLabel>("CamerasReason").Text,
+                    Is.EqualTo(loc.GetString("malf-ai-ui-cooldown-cost", ("cost", state.CamerasCost))));
                 Assert.That(toggle.Visible, Is.True);
                 Assert.That(hint.Visible, Is.True);
 
@@ -500,7 +680,7 @@ public sealed partial class MalfAiTest
                     Assert.That(toggle.Text, Does.Contain(language == "ru-RU" ? "Исключить" : "Remove"));
                     Assert.That(start.Text, Is.EqualTo(loc.GetString("malf-ai-finale-retry", ("seconds", 30))));
                     Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network",
-                        ("count", state.Links), ("required", state.Required), ("seconds", state.HoldRemaining))));
+                        ("count", state.FinaleCount), ("required", state.Required), ("seconds", state.HoldRemaining))));
                     Assert.That(start.Text, Does.Contain("30"));
                     foreach (var needed in new[] { 1, 2, 3 })
                     {
@@ -514,7 +694,7 @@ public sealed partial class MalfAiTest
                 window.UpdateState(state);
                 Assert.That(start.Disabled, Is.False);
                 Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network-ready",
-                    ("count", state.Links), ("required", state.Required), ("seconds", state.HoldRemaining))));
+                    ("count", state.FinaleCount), ("required", state.Required), ("seconds", state.HoldRemaining))));
                 state.Finalizing = true;
                 state.HoldRemaining = 175;
                 state.Links = 3;
@@ -526,6 +706,24 @@ public sealed partial class MalfAiTest
                 Assert.That(hint.Visible, Is.False);
                 Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network-finalizing",
                     ("count", state.FinaleCount), ("required", state.Required), ("seconds", state.HoldRemaining))));
+                var siege = window.FindControl<Button>("Siege");
+                var reason = window.FindControl<RichTextLabel>("SiegeReason");
+                Assert.That(siege.Disabled, Is.True);
+                Assert.That(reason.Text, Is.EqualTo(loc.GetString("malf-ai-ui-siege-locked")));
+                state.SiegeUnlocked = true;
+                state.Cpu = MalfAiState.SiegeCost - 1;
+                window.UpdateState(state);
+                Assert.That(siege.Disabled, Is.True);
+                Assert.That(reason.Text, Is.EqualTo(loc.GetString("malf-ai-ui-reason-cpu",
+                    ("missing", 1), ("cpu", state.Cpu), ("cost", MalfAiState.SiegeCost))));
+                state.Cpu++;
+                window.UpdateState(state);
+                Assert.That(siege.Disabled, Is.False);
+                Assert.That(reason.Visible, Is.False);
+                state.SiegeUsed = true;
+                window.UpdateState(state);
+                Assert.That(siege.Disabled, Is.True);
+                Assert.That(window.FindControl<RichTextLabel>("SiegeHint").Visible, Is.False);
 
                 state.Finalizing = false;
                 state.Completed = true;
@@ -1088,6 +1286,13 @@ public sealed partial class MalfAiTest
                     Assert.That(optionButtons[3].Text, Does.Contain(testCase.Key).And.Contain(testCase.Fragment)
                         .And.Contain(testCase.Masked).And.Contain(apc54118));
                     Assert.That(optionButtons[3].ToolTip, Does.Contain(testCase.Beacon).And.Contain(apc54118));
+                    var longName = string.Join(" ", Enumerable.Repeat(testCase.Beacon, 30));
+                    state.Sectors[1] = longFragmentSector with { Beacon = longName };
+                    window.UpdateState(state);
+                    CheckShopLayout(window, details);
+                    Assert.That(details.Text, Does.Contain(longName));
+                    Assert.That(details.Parent!.Size.Y, Is.InRange(1f, 64f));
+                    Assert.That(window.FindControl<TabContainer>("SectionTabs").Size.Y, Is.Positive);
                 });
 
                 await PickSectorOption(sectors, 0);

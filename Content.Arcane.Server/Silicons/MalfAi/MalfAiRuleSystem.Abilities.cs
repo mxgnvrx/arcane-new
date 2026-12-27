@@ -1,4 +1,5 @@
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Light.Components;
 using Content.Server.Power;
 using Content.Server.Power.Components;
 using Content.Server.Silicons.StationAi;
@@ -22,10 +23,14 @@ public sealed partial class MalfAiRuleSystem
 
     private void InitializeAbilities()
     {
+        InitializeNetworkBreakers();
         SubscribeLocalEvent<MalfAiLockdownComponent, DoorBoltsChangedEvent>(OnBoltsChanged);
     }
 
     private int SecondsLeft(TimeSpan ready) => Math.Max(0, (int) Math.Ceiling((ready - Timing.CurTime).TotalSeconds));
+
+    private int DecoySecondsLeft(MalfAiRuleComponent rule, MalfAiRoleComponent role) =>
+        SecondsLeft(rule.Decoy is { } decoy && decoy.Until > role.DecoyReady ? decoy.Until : role.DecoyReady);
 
     internal static void SpendCpu(MalfAiRuleComponent rule, MalfAiRoleComponent role, int cost)
     {
@@ -72,7 +77,7 @@ public sealed partial class MalfAiRuleSystem
         state.LightsRemaining = SecondsLeft(role.LightsReady);
         state.LockdownRemaining = SecondsLeft(role.LockdownReady);
         state.CamerasRemaining = SecondsLeft(role.CamerasReady);
-        state.DecoyRemaining = SecondsLeft(role.DecoyReady);
+        state.DecoyRemaining = DecoySecondsLeft(rule, role);
         state.MaskRemaining = SecondsLeft(role.MaskReady);
         state.SpoofRemaining = SecondsLeft(role.SpoofReady);
         state.LightsDuration = rule.LightsDuration.TotalSeconds;
@@ -148,6 +153,7 @@ public sealed partial class MalfAiRuleSystem
                                          rule.Decoy == null && TryChooseLure(rule, target, false, out var decoy, out var decoyArea):
                 rule.Decoy = (target, decoy, now + rule.DecoyDuration);
                 EnsureComp<MalfAiDecoyComponent>(decoy);
+                EnsureComp<MalfAiDisplayComponent>(decoy);
                 role.DecoyReady = now + EffectiveCooldown(rule.DecoyCooldown, role);
                 cost = rule.DecoyCost;
                 feedback = Loc.GetString("malf-ai-decoy-used", ("cost", cost),
@@ -158,6 +164,7 @@ public sealed partial class MalfAiRuleSystem
                 rule.Mask = (target, now + mask.Duration);
                 rule.Links[target] = 0;
                 EnsureComp<MalfAiMaskedComponent>(target);
+                RemComp<MalfAiDisplayComponent>(target);
                 role.MaskReady = now + mask.Cooldown;
                 cost = mask.Cost;
                 break;
@@ -200,6 +207,10 @@ public sealed partial class MalfAiRuleSystem
 
     private bool TrySiege(MalfAiRuleComponent rule)
     {
+        // A breaker or wire can go down after the last tick, before the ability message arrives.
+        if (LiveFinaleLinks(rule) < rule.Required)
+            return false;
+
         var duration = TimeSpan.FromSeconds(MalfAiState.SiegeSeconds);
         var changed = false;
         foreach (var key in rule.FinaleLinks)
@@ -292,7 +303,7 @@ public sealed partial class MalfAiRuleSystem
             if (lights)
             {
                 if (!TryComp<PoweredLightComponent>(uid, out var light) || !light.CurrentLit ||
-                    HasComp<BlinkingPoweredLightComponent>(uid))
+                    HasComp<EmergencyLightComponent>(uid) || HasComp<BlinkingPoweredLightComponent>(uid))
                     continue;
 
                 var blink = AddComp<BlinkingPoweredLightComponent>(uid);
@@ -371,7 +382,7 @@ public sealed partial class MalfAiRuleSystem
             var cooldown = SecondsLeft(rule.BorgReady) +
                            SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
                            SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
-                           SecondsLeft(role.DecoyReady) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
+                           DecoySecondsLeft(rule, role) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
                            SecondsLeft(role.ScoutReady) + SecondsLeft(role.SensorReady) + SecondsLeft(role.OverloadReady);
             if (rule.LastCooldown != cooldown)
                 rule.Window.MarkDirty();
@@ -390,8 +401,14 @@ public sealed partial class MalfAiRuleSystem
 
         foreach (var (uid, effect) in rule.Lights)
         {
-            if (effect.Blink.Deleted)
-                rule.Lights.Remove(uid);
+            if (!effect.Blink.Deleted && !IsRemoving(uid) && Transform(uid).Anchored &&
+                CompOrNull<ApcPowerReceiverComponent>(uid)?.Provider?.Owner == effect.Apc &&
+                !HasComp<EmergencyLightComponent>(uid))
+                continue;
+
+            rule.Lights.Remove(uid);
+            if (!effect.Blink.Deleted && !IsRemoving(uid))
+                RemComp<BlinkingPoweredLightComponent>(uid);
         }
 
         foreach (var (uid, effect) in rule.Doors)
@@ -435,7 +452,11 @@ public sealed partial class MalfAiRuleSystem
     private void EndDecoy(MalfAiRuleComponent rule)
     {
         if (rule.Decoy is { } decoy && !TerminatingOrDeleted(decoy.Target))
+        {
             RemComp<MalfAiDecoyComponent>(decoy.Target);
+            if (!rule.Links.ContainsKey(decoy.Target))
+                RemComp<MalfAiDisplayComponent>(decoy.Target);
+        }
         rule.Decoy = null;
     }
 
@@ -453,7 +474,11 @@ public sealed partial class MalfAiRuleSystem
 
         rule.Mask = null;
         if (!TerminatingOrDeleted(mask.Apc))
+        {
             RemComp<MalfAiMaskedComponent>(mask.Apc);
+            if (rule.Links.ContainsKey(mask.Apc))
+                EnsureComp<MalfAiDisplayComponent>(mask.Apc);
+        }
         rule.Window?.MarkDirty();
     }
 

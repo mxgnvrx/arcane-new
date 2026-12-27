@@ -60,10 +60,10 @@ public sealed partial class MalfAiBorgWindow : FancyWindow
 
     public void UpdateState(MalfAiBorgState state)
     {
-        if (Disposed || !state.Valid)
+        if (Disposed)
             return;
 
-        if (_submittedRevision != 0 && _submittedRevision != state.Revision)
+        if (state.Valid && _submittedRevision != 0 && _submittedRevision != state.Revision)
             _submittedRevision = 0;
 
         _state = state;
@@ -85,6 +85,9 @@ public sealed partial class MalfAiBorgWindow : FancyWindow
         DirectiveText.Text = Loc.GetString("malf-ai-borg-directive-text");
         LinkedDetails.Text = Loc.GetString("malf-ai-borg-linked-details");
         LinkedCloseNote.Text = Loc.GetString("malf-ai-borg-linked-close-note");
+        Unavailable.Visible = _state is { Valid: false };
+        if (Unavailable.Visible)
+            Unavailable.Text = Loc.GetString("malf-ai-ui-borg-unavailable");
 
         if (_state is not { Valid: true } state)
         {

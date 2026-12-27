@@ -86,6 +86,8 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
         if (scheduler.PreparedRules.Count != 1 || !CanTryMalf ||
             GameTicker.RunLevel != GameRunLevel.PreRoundLobby ||
             scheduler.ReservedPrimary is not { } primary ||
+            !IsSingleReservedTraitor(primary) ||
+            HasOtherAntagRules(primary) ||
             !TryComp<SecretPlusRulePopulationComponent>(primary, out var population) ||
             _ticker.GetSecretPlusEffectiveReadyPlayerCount() < population.MinimumPlayers)
             scheduler.ReservedPrimary = null;
@@ -149,11 +151,11 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
 
             scheduler.ChaosScore = -scheduler.CreditedSecurityOfficers.Count * scheduler.ChaosPerSecurityOfficer;
             scheduler.SecurityBudgetApplied = true;
-            if (scheduler.ReservedPrimary == null || !GameTicker.IsGameRuleActive(rule.Owner))
+            if (scheduler.ReservedPrimary is not { } primary || !GameTicker.IsGameRuleActive(rule.Owner))
                 continue;
 
             if (scheduler.StationAiSpawned && CanTryMalf &&
-                !GameTicker.GetAddedGameRules<AntagSelectionComponent>().Any(other => other.Owner != scheduler.ReservedPrimary) &&
+                IsSingleReservedTraitor(primary) && !HasOtherAntagRules(primary) &&
                 GameTicker.StartGameRule(MalfRule, out var attempt))
                 scheduler.MalfAttempt = attempt.Value.Owner;
             else
@@ -324,9 +326,7 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
             requirement.UseEffectiveReadiness = GameTicker.RunLevel == GameRunLevel.PreRoundLobby;
             scheduler.PreparedRules.Add(added);
             // Only PrePlayerSpawn reserves volunteers for an inactive rule without assigning them.
-            if (attempt == 0 && CanTryMalf && HasComp<TraitorRuleComponent>(added) &&
-                fixedSlots is [{ Count: > 0 }] && added.Comp.Delay == null &&
-                Comp<AntagSelectionComponent>(added).SelectionTime == AntagSelectionTime.PrePlayerSpawn)
+            if (attempt == 0 && CanTryMalf && fixedSlots is [{ Count: 1 }] && IsSingleReservedTraitor(added.Owner))
                 scheduler.ReservedPrimary = added.Owner;
 
             scheduler.ChaosScore += spent.Value;
@@ -342,6 +342,21 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
             if (additional.Count == 0)
                 break;
         }
+    }
+
+    private bool IsSingleReservedTraitor(EntityUid uid)
+    {
+        return HasComp<TraitorRuleComponent>(uid) &&
+            TryComp<GameRuleComponent>(uid, out var rule) &&
+            rule.Delay == null &&
+            TryComp<AntagSelectionComponent>(uid, out var selection) &&
+            selection.SelectionTime == AntagSelectionTime.PrePlayerSpawn &&
+            selection.Antags is [FixedAntagCount { Count: 1 }];
+    }
+
+    private bool HasOtherAntagRules(EntityUid primary)
+    {
+        return GameTicker.GetAddedGameRules<AntagSelectionComponent>().Any(other => other.Owner != primary);
     }
 
     private FixedAntagCount[]? BuildAntagSlots(EntityPrototype prototype, int players)

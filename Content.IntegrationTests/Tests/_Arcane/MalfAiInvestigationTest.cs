@@ -3,6 +3,7 @@ using System.Linq;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Power;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Tools;
 using Content.Shared.Verbs;
@@ -108,6 +109,29 @@ public sealed partial class MalfAiTest
             Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
             Assert.That(_rule.Samples, Is.Empty);
             Assert.That(_rule.PatchReady, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task RemovingPowerMonitorCancelsAnalysisImmediately()
+    {
+        await StartSabotage();
+        EntityUid user = default, tool = default, console = default;
+        await Server.WaitAssertion(() =>
+        {
+            (user, tool) = StartRepairAt(_apc);
+            console = SpawnInSector("ComputerPowerMonitoring");
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(console, false);
+        });
+        await RunSeconds(5);
+        await Server.WaitAssertion(() =>
+        {
+            var action = BeginAnalysis(console, user, tool, true);
+            AssertRunning(action);
+            SEntMan.RemoveComponent<PowerMonitoringConsoleComponent>(console);
+            Assert.That(action.Cancelled, Is.True);
+            Assert.That(_rule.PatchReady, Is.False);
+            Assert.That(_rule.Samples, Is.EquivalentTo(new[] { _apc }));
         });
     }
 
