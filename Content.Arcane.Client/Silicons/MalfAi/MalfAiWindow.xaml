@@ -45,9 +45,10 @@
                     <RichTextLabel Name="Capture" HorizontalExpand="True"/>
                 </BoxContainer>
             </PanelContainer>
-            <BoxContainer Orientation="Horizontal" SeparationOverride="8" HorizontalExpand="True">
-                <Label Name="SectorLabel" StyleClasses="LabelSubText" VerticalAlignment="Center"/>
-                <OptionButton Name="SectorSelection" HorizontalExpand="True" Disabled="True"/>
+            <BoxContainer Orientation="Vertical" SeparationOverride="2" HorizontalExpand="True">
+                <Label Name="SectorLabel" StyleClasses="LabelSubText"/>
+                <OptionButton Name="SectorSelection" HorizontalExpand="True" RectClipContent="True" Disabled="True"/>
+                <RichTextLabel Name="SectorDetails" HorizontalExpand="True" Modulate="#c8d2dc" Visible="False"/>
             </BoxContainer>
             <TabContainer Name="SectionTabs" HorizontalExpand="True" VerticalExpand="True">
                 <ScrollContainer Name="ActionsTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">

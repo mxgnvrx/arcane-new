@@ -1,5 +1,6 @@
 #nullable enable
 using System.Linq;
+using Content.Arcane.Common.CCVar;
 using Content.Arcane.Client.Silicons.MalfAi;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
@@ -14,6 +15,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.Input;
 using Robust.Shared.Localization;
 using Robust.Shared.Maths;
+using Robust.Shared.Network;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -696,5 +698,414 @@ public sealed partial class MalfAiTest
                 Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
             }
         });
+    }
+
+    private async Task PickSectorOption(OptionButton sectors, int index)
+    {
+        Button item = null!;
+        await Client.WaitAssertion(() =>
+            item = ControlDescendants(sectors.OptionsScroll).OfType<Button>().ElementAt(index));
+        await ClickButton(sectors);
+        await ClickButton(item);
+        await Client.WaitAssertion(() => Assert.That(sectors.SelectedId, Is.EqualTo(index)));
+    }
+
+    private static IEnumerable<Control> ControlDescendants(Control root) =>
+        root.Children.SelectMany(child => ControlDescendants(child).Prepend(child));
+
+    [Test]
+    public async Task ReopenDiagnosticsKeepsSelectedAvailableSectorAndResetsWhenUnavailable()
+    {
+        await StartNetwork();
+        EntityUid second = default;
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            _role.Cpu = 40;
+            OpenShop();
+        });
+        await RunTicksSync(5);
+
+        MalfAiWindow GetWindow() =>
+            Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+
+        MalfAiWindow firstWindow = null!;
+        OptionButton sectors = null!;
+        await Client.WaitAssertion(() =>
+        {
+            firstWindow = GetWindow();
+            sectors = firstWindow.FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.ItemCount, Is.EqualTo(2));
+            Assert.That(sectors.SelectedId, Is.Zero);
+        });
+
+        await PickSectorOption(sectors, 1);
+
+        // Close via client window close and reopen through EUI.
+        await Client.WaitPost(() => firstWindow.Close());
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Window, Is.Null);
+            OpenShop();
+        });
+        await RunTicksSync(5);
+
+        Button mask = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var reopened = GetWindow();
+            Assert.That(reopened, Is.Not.SameAs(firstWindow));
+            sectors = reopened.FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.SelectedId, Is.EqualTo(1));
+            mask = reopened.FindControl<Button>("Mask");
+        });
+
+        // Prove actions on the reopened window target the preserved second APC, not index 0.
+        await ClickButton(mask);
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Mask, Is.Not.Null);
+            Assert.That(_rule.Mask!.Value.Apc, Is.EqualTo(second));
+            _rule.Window!.Close();
+            OpenShop();
+        });
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+            Assert.That(GetWindow().FindControl<OptionButton>("SectorSelection").SelectedId, Is.EqualTo(1)));
+
+        // Drop the selected APC while diagnostics is closed; reopen must fall back and forget the stale target.
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.25f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.ContainsKey(second), Is.False);
+            Assert.That(_rule.Links.ContainsKey(_apc), Is.True);
+            OpenShop();
+        });
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+        {
+            sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.ItemCount, Is.EqualTo(1));
+            Assert.That(sectors.SelectedId, Is.Zero);
+        });
+
+        // Recapturing the previously dropped APC must not spuriously jump back to it on reopen.
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.25f);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+        {
+            sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.ItemCount, Is.EqualTo(2));
+            Assert.That(sectors.SelectedId, Is.Zero);
+        });
+
+        // Re-select index 1, then drop every APC so the empty state clears the remembered target.
+        await PickSectorOption(sectors, 1);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.25f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+        {
+            sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.Disabled, Is.True);
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.Null);
+        });
+
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(second);
+        });
+        await RunSeconds(0.25f);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+        {
+            sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.ItemCount, Is.EqualTo(2));
+            Assert.That(sectors.SelectedId, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task RememberedSectorDoesNotLeakAcrossPlayersOrRounds()
+    {
+        await StartNetwork();
+        EntityUid second = default;
+        NetEntity netSecond = default;
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            netSecond = SEntMan.GetNetEntity(second);
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        MalfAiWindow GetWindow() =>
+            Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+
+        OptionButton sectors = null!;
+        await Client.WaitAssertion(() => sectors = GetWindow().FindControl<OptionButton>("SectorSelection"));
+        await PickSectorOption(sectors, 1);
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.EqualTo(netSecond)));
+
+        // Detaching to another entity must clear the remembered sector even if the same APCs are recaptured.
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.Close();
+            var bystander = SpawnAtCenter("MobHuman");
+            Server.PlayerMan.SetAttachedEntity(ServerSession, bystander);
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.Null));
+
+        await Server.WaitAssertion(() => Server.PlayerMan.SetAttachedEntity(ServerSession, _brain));
+        await RunSeconds(1.2f);
+        await Server.WaitAssertion(Capture);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+        {
+            sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.ItemCount, Is.EqualTo(2));
+            Assert.That(sectors.SelectedId, Is.Zero);
+        });
+
+        // Re-select index 1, then restart into a brand new round; selection must not carry over across rounds.
+        await PickSectorOption(sectors, 1);
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.EqualTo(netSecond)));
+        await Server.WaitAssertion(() => _rule.Window!.Close());
+        await RunTicksSync(5);
+
+        // StartStation expects the mode to be off before it restarts the round.
+        await Server.WaitAssertion(() => Config.SetCVar(ArcaneCVars.MalfAiEnabled, false));
+        await StartNetwork();
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.Null));
+
+        EntityUid roundTwoSecond = default;
+        NetEntity netRoundTwoSecond = default;
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            roundTwoSecond = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            netRoundTwoSecond = SEntMan.GetNetEntity(roundTwoSecond);
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(roundTwoSecond));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        await Client.WaitAssertion(() =>
+        {
+            sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
+            Assert.That(sectors.ItemCount, Is.EqualTo(2));
+            Assert.That(sectors.SelectedId, Is.Zero);
+        });
+
+        // Re-select index 1, then disconnect and connect as a different player; selection must not carry over.
+        await PickSectorOption(sectors, 1);
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.EqualTo(netRoundTwoSecond)));
+        await Server.WaitAssertion(() => _rule.Window!.Close());
+        await RunTicksSync(5);
+
+        var originalName = ServerSession!.Name;
+        var net = Client.ResolveDependency<IClientNetManager>();
+        await Client.WaitPost(() => net.ClientDisconnect("Switch Malf AI player"));
+        await RunTicksSync(20);
+        await Server.WaitAssertion(() => Assert.That(Server.PlayerMan.PlayerCount, Is.Zero));
+
+        Client.SetConnectTarget(Server);
+        await Client.WaitPost(() => net.ClientConnect(null!, 0, "OtherMalfPlayer"));
+        await RunTicksSync(20);
+        await RunUntilSynced();
+        await Server.WaitAssertion(() => Assert.That(ServerSession!.Name, Is.Not.EqualTo(originalName)));
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.Null));
+
+        await Client.WaitPost(() => net.ClientDisconnect("Restore Malf AI test player"));
+        await RunTicksSync(20);
+        Client.SetConnectTarget(Server);
+        await Client.WaitPost(() => net.ClientConnect(null!, 0, originalName));
+        await RunTicksSync(20);
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.Null));
+    }
+
+    [Test]
+    public async Task LongKeyFragmentSectorFitsSmallWindowAndExposesFullName()
+    {
+        MalfAiWindow window = null!;
+        string culture = string.Empty;
+        Label sectorLabel = null!;
+        OptionButton sectors = null!;
+        RichTextLabel details = null!;
+        Label selectedLabel = null!;
+
+        await Client.WaitPost(() =>
+        {
+            culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
+            window = new MalfAiWindow();
+            window.OpenCentered();
+            sectorLabel = window.FindControl<Label>("SectorLabel");
+            sectors = window.FindControl<OptionButton>("SectorSelection");
+            details = window.FindControl<RichTextLabel>("SectorDetails");
+            selectedLabel = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
+        });
+
+        try
+        {
+            var cases = new[]
+            {
+                (Language: "ru-RU", Beacon: "Технологическое хранилище", Key: "Ключевой", Fragment: "Фрагмент", Masked: "Скрыт", Prefix: "ЛКП № "),
+                (Language: "en-US", Beacon: "Technical Storage and Auxiliary Power", Key: "Key", Fragment: "Fragment", Masked: "Masked", Prefix: "APC #"),
+            };
+
+            foreach (var testCase in cases)
+            {
+                var shortSector = new MalfAiSector(new NetEntity(54115), "Bridge", Selected: true);
+                var longFragmentSector = new MalfAiSector(new NetEntity(54116), testCase.Beacon, Selected: true, Fragment: true);
+                var longOtherSector = new MalfAiSector(new NetEntity(54117), testCase.Beacon, Selected: true);
+                var longMaskedSector = new MalfAiSector(new NetEntity(54118), testCase.Beacon, Selected: true, Masked: true, Fragment: true);
+                var state = new MalfAiState
+                {
+                    Specialization = MalfAiSpecialization.Expansion,
+                    Cpu = 80,
+                    Capacity = 80,
+                    Links = 4,
+                    Required = 3,
+                    HoldRemaining = 150,
+                    FinaleCount = 4,
+                    FinaleLimit = 4,
+                    Fragments = 3,
+                    CanTransmit = true,
+                    IncomeInterval = 15,
+                    IncomeLimit = 5,
+                    CaptureDuration = 12,
+                    AcceleratedDuration = 7,
+                    Sectors = [shortSector, longFragmentSector, longOtherSector, longMaskedSector],
+                };
+
+                await Client.WaitPost(() =>
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, testCase.Language);
+                    window.UpdateState(state);
+                });
+
+                await PickSectorOption(sectors, 1);
+                await Client.WaitAssertion(() =>
+                {
+                    CheckShopLayout(window, sectors);
+                    CheckShopLayout(window, details);
+
+                    Assert.That(sectors.GlobalRect.Top, Is.GreaterThanOrEqualTo(sectorLabel.GlobalRect.Bottom));
+                    Assert.That(sectors.GlobalRect.Left, Is.GreaterThanOrEqualTo(window.GlobalRect.Left));
+                    Assert.That(sectors.GlobalRect.Right, Is.LessThanOrEqualTo(window.GlobalRect.Right));
+                    Assert.That(sectors.RectClipContent, Is.True);
+                    Assert.That(selectedLabel.ClipText, Is.True);
+                    Assert.That(selectedLabel.Align, Is.EqualTo(Label.AlignMode.Left));
+
+                    var apc54116 = $"{testCase.Prefix}54116";
+                    var apc54117 = $"{testCase.Prefix}54117";
+                    var apc54118 = $"{testCase.Prefix}54118";
+
+                    Assert.That(selectedLabel.Text, Does.Contain(testCase.Key));
+                    Assert.That(selectedLabel.Text, Does.Contain(testCase.Fragment));
+                    Assert.That(selectedLabel.Text, Does.Contain(apc54116));
+                    Assert.That(sectors.ToolTip, Does.Contain(testCase.Key).And.Contain(testCase.Fragment)
+                        .And.Contain(testCase.Beacon).And.Contain(apc54116));
+                    Assert.That(details.VisibleInTree, Is.True);
+                    Assert.That(details.Text, Is.EqualTo(sectors.ToolTip));
+
+                    var optionButtons = ControlDescendants(sectors.OptionsScroll).OfType<Button>().ToList();
+                    Assert.That(optionButtons, Has.Count.EqualTo(4));
+                    foreach (var optionButton in optionButtons)
+                    {
+                        Assert.That(optionButton.ClipText, Is.True);
+                        Assert.That(optionButton.TextAlign, Is.EqualTo(Label.AlignMode.Left));
+                    }
+
+                    Assert.That(optionButtons[1].Text, Does.Contain(testCase.Key).And.Contain(testCase.Fragment).And.Contain(apc54116));
+                    Assert.That(optionButtons[1].ToolTip, Does.Contain(testCase.Beacon).And.Contain(apc54116));
+                    Assert.That(optionButtons[2].Text, Does.Contain(testCase.Key).And.Contain(apc54117));
+                    Assert.That(optionButtons[2].Text, Does.Not.Contain(testCase.Fragment));
+                    Assert.That(optionButtons[2].ToolTip, Does.Contain(testCase.Beacon).And.Contain(apc54117));
+                    Assert.That(optionButtons[3].Text, Does.Contain(testCase.Key).And.Contain(testCase.Fragment)
+                        .And.Contain(testCase.Masked).And.Contain(apc54118));
+                    Assert.That(optionButtons[3].ToolTip, Does.Contain(testCase.Beacon).And.Contain(apc54118));
+                });
+
+                await PickSectorOption(sectors, 0);
+                await Client.WaitAssertion(() =>
+                {
+                    Assert.That(details.Visible, Is.False);
+                    Assert.That(sectors.ToolTip, Does.Contain("Bridge").And.Contain("54115"));
+                });
+            }
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
+                window.Close();
+                window.Dispose();
+            });
+        }
     }
 }

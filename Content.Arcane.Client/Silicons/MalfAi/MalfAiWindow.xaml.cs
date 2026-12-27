@@ -9,6 +9,8 @@ namespace Content.Arcane.Client.Silicons.MalfAi;
 public sealed partial class MalfAiWindow : FancyWindow
 {
     private const int RequiredFragments = 3;
+    private const int MaxSectorOptionLength = 46;
+    private const int MinBeaconPreviewLength = 6;
 
     [Dependency] private DynamicLocalizationManager _localization = default!;
 
@@ -21,11 +23,15 @@ public sealed partial class MalfAiWindow : FancyWindow
     public event Action<MalfAiModule, NetEntity>? UseAbility;
     public event Action<NetEntity>? InviteBorg;
     public event Action? CancelBorg;
+    public event Action<NetEntity?>? SelectedApcChanged;
 
     private MalfAiState? _state;
     private readonly List<MalfAiSector> _sectors = new();
+    private readonly List<string> _sectorOptionNames = new();
+    private readonly List<string> _sectorFullNames = new();
     private readonly Dictionary<RichTextLabel, string> _richText = new();
     private NetEntity? _selectedApc;
+    private NetEntity? _preferredApc;
     private NetEntity? _collectingApc;
     private bool _showingEmptyPlaceholder;
     private MalfAiSpecialization _pendingSpecialization;
@@ -112,7 +118,14 @@ public sealed partial class MalfAiWindow : FancyWindow
             if (IsSpecialized() && _state is { } state && (state.BorgPending || state.BorgLinked))
                 CancelBorg?.Invoke();
         };
+        SectorSelection.PrefixMargin = false;
+        ConfigureSectorSelectionLabel();
         SectorSelection.OnItemSelected += OnSectorSelected;
+    }
+
+    public void SetPreferredApc(NetEntity? apc)
+    {
+        _preferredApc = apc;
     }
 
     private static bool IsValidSpecialization(MalfAiSpecialization specialization) =>
@@ -166,6 +179,8 @@ public sealed partial class MalfAiWindow : FancyWindow
 
         SectorSelection.SelectId(args.Id);
         _selectedApc = _sectors[args.Id].Apc;
+        RefreshSelectedSectorDetails();
+        SelectedApcChanged?.Invoke(IsSpecialized() ? _selectedApc : null);
         RefreshAbilityButtons();
     }
 
@@ -184,6 +199,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         _showingEmptyPlaceholder = false;
         _collectingApc = null;
         _sectors.Clear();
+        _sectorOptionNames.Clear();
+        _sectorFullNames.Clear();
         Refresh();
     }
 
@@ -203,6 +220,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         _showingEmptyPlaceholder = false;
         _collectingApc = null;
         _sectors.Clear();
+        _sectorOptionNames.Clear();
+        _sectorFullNames.Clear();
         Refresh();
     }
 
@@ -214,57 +233,176 @@ public sealed partial class MalfAiWindow : FancyWindow
         _state = state;
         _confirmSubmitted = false;
         if (IsValidSpecialization(state.Specialization))
+        {
             _pendingSpecialization = MalfAiSpecialization.None;
+        }
+        else
+        {
+            _preferredApc = null;
+            SelectedApcChanged?.Invoke(null);
+        }
+
         Refresh();
     }
 
     private void SyncSectors(List<MalfAiSector> sectors, NetEntity? collecting)
     {
+        var specialized = IsSpecialized();
         if (sectors.Count == 0)
         {
+            _preferredApc = null;
             if (!_showingEmptyPlaceholder || _sectors.Count > 0 || SectorSelection.ItemCount == 0)
             {
                 _sectors.Clear();
-                _selectedApc = null;
+                _sectorOptionNames.Clear();
+                _sectorFullNames.Clear();
                 _collectingApc = null;
                 SectorSelection.Clear();
                 SectorSelection.AddItem(Loc.GetString("malf-ai-no-sectors"), 0);
+                ConfigureSectorOptionButtons();
                 SectorSelection.SelectId(0);
                 SectorSelection.Disabled = true;
                 _showingEmptyPlaceholder = true;
             }
 
+            _selectedApc = null;
+            RefreshSelectedSectorDetails();
+            SelectedApcChanged?.Invoke(null);
             return;
         }
 
-        if (!_showingEmptyPlaceholder && _collectingApc == collecting && SectorsEqual(_sectors, sectors))
+        if (!_showingEmptyPlaceholder && _collectingApc == collecting && _preferredApc == null &&
+            SectorsEqual(_sectors, sectors))
+        {
             return;
+        }
 
+        var desiredApc = _selectedApc ?? _preferredApc;
+        _preferredApc = null;
         _showingEmptyPlaceholder = false;
         _collectingApc = collecting;
         _sectors.Clear();
         _sectors.AddRange(sectors);
+        _sectorOptionNames.Clear();
+        _sectorFullNames.Clear();
         SectorSelection.Clear();
 
         var selectedIndex = 0;
         for (var i = 0; i < _sectors.Count; i++)
         {
             var sector = _sectors[i];
-            var name = sector.DisplayName();
-            if (sector.Masked)
-                name = Loc.GetString("malf-ai-sector-masked", ("name", name));
-            if (collecting == sector.Apc)
-                name = Loc.GetString("malf-ai-route-ui-sector-collecting", ("name", name));
-            else if (sector.Fragment)
-                name = Loc.GetString("malf-ai-route-ui-sector-fragment", ("name", name));
-            SectorSelection.AddItem(sector.Selected ? Loc.GetString("malf-ai-finale-key", ("name", name)) : name, i);
-            if (_selectedApc == sector.Apc)
+            var optionText = FormatSectorOption(sector, collecting, out var fullName);
+            _sectorOptionNames.Add(optionText);
+            _sectorFullNames.Add(fullName);
+            SectorSelection.AddItem(optionText, i);
+            if (desiredApc == sector.Apc)
                 selectedIndex = i;
         }
 
+        ConfigureSectorOptionButtons();
         _selectedApc = _sectors[selectedIndex].Apc;
         SectorSelection.SelectId(selectedIndex);
         SectorSelection.Disabled = false;
+        RefreshSelectedSectorDetails();
+        SelectedApcChanged?.Invoke(specialized ? _selectedApc : null);
+    }
+
+    private void ConfigureSectorSelectionLabel()
+    {
+        if (FindFirstLabel(SectorSelection) is not { } label)
+            return;
+
+        label.StyleClasses.Remove(OptionButton.StyleClassOptionButton);
+        label.Align = Label.AlignMode.Left;
+        label.ClipText = true;
+    }
+
+    private void ConfigureSectorOptionButtons()
+    {
+        var index = 0;
+        ConfigureButtons(SectorSelection.OptionsScroll, ref index);
+
+        void ConfigureButtons(Control root, ref int current)
+        {
+            foreach (var child in root.Children)
+            {
+                if (child is Button button)
+                {
+                    button.Label.StyleClasses.Remove(ContainerButton.StyleClassButton);
+                    button.TextAlign = Label.AlignMode.Left;
+                    button.ClipText = true;
+                    button.HorizontalExpand = true;
+                    button.ToolTip = current < _sectorFullNames.Count ? _sectorFullNames[current] : null;
+                    current++;
+                    continue;
+                }
+
+                ConfigureButtons(child, ref current);
+            }
+        }
+    }
+
+    private static Label? FindFirstLabel(Control root)
+    {
+        foreach (var child in root.Children)
+        {
+            if (child is Label label)
+                return label;
+
+            if (FindFirstLabel(child) is { } nested)
+                return nested;
+        }
+
+        return null;
+    }
+
+    private static string FormatSectorName(MalfAiSector sector, string beacon, NetEntity? collecting)
+    {
+        var name = (sector with { Beacon = beacon }).DisplayName();
+        if (sector.Masked)
+            name = Loc.GetString("malf-ai-sector-masked", ("name", name));
+        if (collecting == sector.Apc)
+            name = Loc.GetString("malf-ai-route-ui-sector-collecting", ("name", name));
+        else if (sector.Fragment)
+            name = Loc.GetString("malf-ai-route-ui-sector-fragment", ("name", name));
+        return sector.Selected ? Loc.GetString("malf-ai-finale-key", ("name", name)) : name;
+    }
+
+    private static string FormatSectorOption(MalfAiSector sector, NetEntity? collecting, out string fullName)
+    {
+        fullName = FormatSectorName(sector, sector.Beacon, collecting);
+        if (string.IsNullOrEmpty(sector.Beacon) || fullName.Length <= MaxSectorOptionLength)
+            return fullName;
+
+        var overhead = fullName.Length - sector.Beacon.Length;
+        var budget = Math.Max(MinBeaconPreviewLength, MaxSectorOptionLength - overhead);
+        if (budget >= sector.Beacon.Length)
+            return fullName;
+
+        var cut = budget - 1;
+        if (cut > 0 && cut < sector.Beacon.Length && char.IsLowSurrogate(sector.Beacon[cut]))
+            cut--;
+
+        var preview = sector.Beacon[..cut].TrimEnd();
+        if (preview.Length == 0)
+            preview = sector.Beacon[..1];
+
+        return FormatSectorName(sector, $"{preview}…", collecting);
+    }
+
+    private void RefreshSelectedSectorDetails()
+    {
+        if (_sectors.Count == 0 || SectorSelection.SelectedId < 0 || SectorSelection.SelectedId >= _sectorFullNames.Count)
+        {
+            SectorSelection.ToolTip = null;
+            SetReason(SectorDetails, null);
+            return;
+        }
+
+        var fullName = _sectorFullNames[SectorSelection.SelectedId];
+        var shownName = _sectorOptionNames[SectorSelection.SelectedId];
+        SectorSelection.ToolTip = fullName;
+        SetReason(SectorDetails, string.Equals(shownName, fullName, StringComparison.Ordinal) ? null : fullName);
     }
 
     private string GetSectorDisplayName(NetEntity apc)

@@ -1,11 +1,40 @@
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Client.Eui;
 using Content.Shared.Eui;
+using Content.Shared.GameTicking;
+using Robust.Client.Player;
+using Robust.Shared.Player;
 
 namespace Content.Arcane.Client.Silicons.MalfAi;
 
-public sealed class MalfAiEui : BaseEui
+public sealed partial class MalfAiSelectionSystem : EntitySystem
 {
+    [Dependency] private IPlayerManager _player = default!;
+    private EntityUid? _owner;
+    private NetEntity? _selectedApc;
+
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeAllEvent<RoundRestartCleanupEvent>(_ => Clear());
+        SubscribeLocalEvent<LocalPlayerDetachedEvent>(_ => Clear());
+    }
+
+    public NetEntity? GetRemembered() => _owner != null && _owner == _player.LocalEntity ? _selectedApc : null;
+
+    public void Remember(NetEntity? apc)
+    {
+        _owner = _player.LocalEntity;
+        _selectedApc = apc;
+    }
+
+    public void Clear() => Remember(null);
+}
+
+public sealed partial class MalfAiEui : BaseEui
+{
+    [Dependency] private IEntitySystemManager _systems = default!;
+
     private readonly MalfAiWindow _window = new();
 
     public override void Opened()
@@ -20,6 +49,9 @@ public sealed class MalfAiEui : BaseEui
         _window.UseAbility += UseAbility;
         _window.InviteBorg += InviteBorg;
         _window.CancelBorg += CancelBorg;
+        _window.SelectedApcChanged += OnSelectedApcChanged;
+        if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
+            _window.SetPreferredApc(selection.GetRemembered());
         _window.OpenCentered();
     }
 
@@ -43,10 +75,25 @@ public sealed class MalfAiEui : BaseEui
 
     private void CancelBorg() => SendMessage(new MalfAiBorgCancelMessage());
 
+    private void OnSelectedApcChanged(NetEntity? apc)
+    {
+        if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
+            selection.Remember(apc);
+    }
+
     public override void HandleState(EuiStateBase state)
     {
-        if (state is MalfAiState { Capacity: > 0 } data)
-            _window.UpdateState(data);
+        if (state is not MalfAiState data)
+            return;
+
+        if (data.Capacity <= 0)
+        {
+            if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
+                selection.Clear();
+            return;
+        }
+
+        _window.UpdateState(data);
     }
 
     public override void Closed()
@@ -61,6 +108,7 @@ public sealed class MalfAiEui : BaseEui
         _window.UseAbility -= UseAbility;
         _window.InviteBorg -= InviteBorg;
         _window.CancelBorg -= CancelBorg;
+        _window.SelectedApcChanged -= OnSelectedApcChanged;
         _window.Close();
         _window.Dispose();
     }
