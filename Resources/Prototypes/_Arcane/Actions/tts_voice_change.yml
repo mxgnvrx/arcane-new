@@ -9,6 +9,7 @@
     itemIconStyle: NoItem
   - type: Sprite
     sprite: Interface/Actions/voice-mask.rsi
-    state: icon
+    layers:
+    - state: icon
   - type: InstantAction
     event: !type:TTSVoiceChangeOpenMenuEvent

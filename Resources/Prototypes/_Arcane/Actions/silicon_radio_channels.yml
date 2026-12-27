@@ -10,6 +10,7 @@
     raiseOnUser: true
   - type: Sprite
     sprite: Clothing/Ears/Headsets/security.rsi
-    state: icon
+    layers:
+    - state: icon
   - type: InstantAction
     event: !type:OpenRadioChannelsActionEvent

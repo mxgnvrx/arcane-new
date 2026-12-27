@@ -9,7 +9,8 @@
     itemIconStyle: NoItem
   - type: Sprite
     sprite: Interface/Actions/actions_ai.rsi
-    state: ai_core
+    layers:
+    - state: camera_light
   - type: InstantAction
     event: !type:ToggleStationAiCameraLightsEvent
 
@@ -21,7 +22,9 @@
     useDelay: 1
     itemIconStyle: NoItem
   - type: Sprite
-    sprite: Interface/Actions/actions_ai.rsi
-    state: ai_core
+    layers:
+    - texture: Interface/VerbIcons/Spare/poweronoff.svg.192dpi.png
+      scale: 0.5, 0.5
+      color: "#ff7866"
   - type: InstantAction
     event: !type:StationAiRetireEvent

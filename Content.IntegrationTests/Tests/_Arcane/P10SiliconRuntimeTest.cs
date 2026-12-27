@@ -14,6 +14,7 @@ using Content.Shared.Silicons.Borgs.Components;
 using Content.Shared.Silicons.StationAi;
 using Content.Shared.Station.Components;
 using Content.Shared.StationAi;
+using Robust.Client.GameObjects;
 using Robust.Shared.Containers;
 using Robust.Shared.Map;
 using Robust.Shared.Network;
@@ -173,4 +174,49 @@ public sealed class P10SiliconRuntimeTest : InteractionTest
         });
     }
 
+    [Test]
+    public async Task StationAiAndSharedSiliconActionsRenderVisibleIcons()
+    {
+        var actionPrototypes = new[]
+        {
+            "ActionStationAiCameraLights",
+            "ActionStationAiRetire",
+            "ActionTTSVoiceChange",
+            "ActionOpenRadioChannels",
+        };
+
+        await Client.WaitAssertion(() =>
+        {
+            var appearance = CEntMan.System<SharedAppearanceSystem>();
+            foreach (var protoId in actionPrototypes)
+            {
+                var action = CEntMan.SpawnEntity(protoId, MapData.CGridCoords);
+                try
+                {
+                    Assert.That(CEntMan.TryGetComponent<SpriteComponent>(action, out var sprite), Is.True, protoId);
+                    Assert.That(sprite!.Icon, Is.Not.Null, protoId);
+                    Assert.That(HasVisibleIcon(sprite), Is.True, protoId);
+
+                    if (protoId == "ActionStationAiCameraLights")
+                    {
+                        appearance.SetData(action, ActionState.Toggled, true);
+                        Assert.That(HasVisibleIcon(sprite), Is.True, $"{protoId} while toggled");
+                    }
+                }
+                finally
+                {
+                    CEntMan.DeleteEntity(action);
+                }
+            }
+        });
+    }
+
+    private static bool HasVisibleIcon(SpriteComponent sprite)
+    {
+        return sprite.LayerData.Any(layer =>
+            layer.Visible &&
+            (layer.State.IsValid
+                ? layer.ActualRsi != null && layer.ActualRsi.TryGetState(layer.State, out _)
+                : layer.Texture != null));
+    }
 }
