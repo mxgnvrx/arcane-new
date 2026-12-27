@@ -33,6 +33,7 @@ public enum MalfAiModule : byte
     Sensor,
     Overload,
     Protocol,
+    Siege,
 }
 
 [Serializable, NetSerializable]
@@ -169,8 +170,16 @@ public sealed class MalfAiState : EuiStateBase
     public float CaptureDuration;
     public float AcceleratedDuration;
     public bool Monitor;
+    public bool PatchDetected;
+    public int SnapshotCost;
+    public bool SnapshotStored;
+    public bool SnapshotSpent;
     public bool Accelerator;
     public bool Finalizing;
+    public const int SiegeCost = 25;
+    public const int SiegeSeconds = 15;
+    public bool SiegeUnlocked;
+    public bool SiegeUsed;
     public int FinaleCount;
     public int FinaleLimit;
     public int RetryRemaining;

@@ -11,6 +11,8 @@ using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.GameTicking;
 using Content.Shared.GameTicking.Components;
+using Content.Shared.Mind;
+using Content.Shared.Mind.Components;
 using Content.Shared.Radio.Components;
 using Content.Shared.Research.Components;
 using Content.Shared.Silicons.StationAi;
@@ -28,8 +30,6 @@ public sealed partial class MalfAiRuleSystem
     internal const int SnapshotCost = 20;
     private static readonly EntProtoId SnapshotCard = "Intellicard";
 
-    private int _snapshotId;
-
     private void InitializeSnapshot()
     {
         SubscribeLocalEvent<ResearchServerComponent, GetVerbsEvent<AlternativeVerb>>(OnSnapshotPrepareVerb);
@@ -42,6 +42,11 @@ public sealed partial class MalfAiRuleSystem
         SubscribeLocalEvent<MalfAiSnapshotComponent, GetVerbsEvent<AlternativeVerb>>(OnSnapshotPurgeVerb);
         SubscribeLocalEvent<MalfAiSnapshotComponent, MalfAiDiagnosticEvent>(OnSnapshotPurge);
         SubscribeLocalEvent<MalfAiSnapshotComponent, ComponentShutdown>(OnSnapshotShutdown);
+        SubscribeLocalEvent<MalfAiSnapshotComponent, BreakageEventArgs>(OnSnapshotServerBroken,
+            before: [typeof(StationAiSystem)]);
+        SubscribeLocalEvent<MalfAiSnapshotComponent, DestructionEventArgs>(OnSnapshotServerDestroyed,
+            before: [typeof(StationAiSystem)]);
+        SubscribeLocalEvent<MindComponent, MindGotRemovedEvent>(OnSnapshotMindRemoved);
 
         // Run before StationAiSystem so physical core breakage or destruction can evacuate the living brain
         // before KillHeldAi ghosts the player or DestroyEntity deletes the core and its container.
@@ -57,6 +62,7 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.SnapshotServer = null;
+        rule.Window?.MarkDirty();
         if (!TerminatingOrDeleted(server) && TryComp<MalfAiSnapshotComponent>(server, out var snapshot))
         {
             CancelToolAttempts(snapshot);
@@ -67,12 +73,15 @@ public sealed partial class MalfAiRuleSystem
     internal static int SnapshotActivationCpuLoss(int cpu) =>
         cpu <= 0 ? 0 : (cpu + 1) / 2;
 
-    private int NextSnapshotId()
+    private void OnSnapshotMindRemoved(Entity<MindComponent> ent, ref MindGotRemovedEvent args)
     {
-        if (++_snapshotId == 0)
-            _snapshotId = 1;
-
-        return _snapshotId;
+        // Moving the same brain to a card preserves the backup. Transferring its mind does not.
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out _, out var rule, out _, out _))
+        {
+            if (rule.Mind == ent.Owner && rule.SnapshotServer != null)
+                ClearSnapshot(rule);
+        }
     }
 
     private bool IsStationServer(EntityUid uid) =>
@@ -131,7 +140,7 @@ public sealed partial class MalfAiRuleSystem
         [NotNullWhen(true)] out MalfAiRoleComponent? role)
     {
         if (!TryActiveSnapshotRule(brain, out ruleUid, out rule, out role) ||
-            rule.Cured || rule.SnapshotUsed || rule.SnapshotServer != null ||
+            rule.Cured || rule.SnapshotRecorded || rule.SnapshotServer != null ||
             rule.Outcome != MalfAiOutcome.Pending || role.Completed ||
             role.Specialization == MalfAiSpecialization.None || role.Cpu < SnapshotCost ||
             HasComp<MalfAiSnapshotComponent>(server))
@@ -151,11 +160,12 @@ public sealed partial class MalfAiRuleSystem
         }
 
         SpendCpu(rule, role, SnapshotCost);
+        rule.SnapshotRecorded = true;
         rule.SnapshotServer = server;
         var snapshot = EnsureComp<MalfAiSnapshotComponent>(server);
         snapshot.Rule = ruleUid;
         snapshot.Mind = mind;
-        snapshot.SnapshotId = NextSnapshotId();
+        snapshot.Brain = brain;
         _sparks.DoSparks(server, maxSparks: 2);
         rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-snapshot-prepared", ("cost", SnapshotCost)), brain);
@@ -185,13 +195,14 @@ public sealed partial class MalfAiRuleSystem
         rule = null;
         if (IsRemoving(ent.Owner) || Paused(ent.Owner) ||
             !TryComp<MalfAiSnapshotComponent>(ent.Owner, out var current) ||
-            !ReferenceEquals(current, ent.Comp) || current.SnapshotId == 0)
+            !ReferenceEquals(current, ent.Comp))
             return false;
 
         if (!TryComp<MalfAiRuleComponent>(ent.Comp.Rule, out var active) ||
             !HasComp<ActiveGameRuleComponent>(ent.Comp.Rule) || IsRemoving(ent.Comp.Rule) ||
             active.SnapshotServer != ent.Owner || active.Cured || active.SnapshotUsed ||
-            active.Mind != ent.Comp.Mind)
+            active.Outcome != MalfAiOutcome.Pending || active.Mind != ent.Comp.Mind ||
+            !TryComp<MindComponent>(ent.Comp.Mind, out var mind) || mind.OwnedEntity != ent.Comp.Brain)
             return false;
 
         rule = active;
@@ -272,14 +283,23 @@ public sealed partial class MalfAiRuleSystem
             _popup.PopupCursor(Loc.GetString("malf-ai-snapshot-lost"), activeBrain);
     }
 
+    private void OnSnapshotServerBroken(Entity<MalfAiSnapshotComponent> ent, ref BreakageEventArgs args) =>
+        RemComp<MalfAiSnapshotComponent>(ent.Owner);
+
+    private void OnSnapshotServerDestroyed(Entity<MalfAiSnapshotComponent> ent, ref DestructionEventArgs args) =>
+        RemComp<MalfAiSnapshotComponent>(ent.Owner);
+
     private void OnSnapshotShutdown(Entity<MalfAiSnapshotComponent> ent, ref ComponentShutdown args)
     {
         CancelToolAttempts(ent.Comp);
         if (!TryComp<MalfAiRuleComponent>(ent.Comp.Rule, out var rule) || rule.SnapshotServer != ent.Owner)
             return;
 
+        // Explicit cleanup detaches the server first.
         rule.SnapshotServer = null;
+        rule.Window?.MarkDirty();
         if (!EntityManager.ShuttingDown && GameTicker.RunLevel == GameRunLevel.InRound &&
+            rule.Outcome == MalfAiOutcome.Pending &&
             rule.Brain is { } brain && TryActive(brain, out _, out var role) && role.Monitor)
             _popup.PopupCursor(Loc.GetString("malf-ai-snapshot-lost"), brain);
     }
@@ -308,7 +328,8 @@ public sealed partial class MalfAiRuleSystem
 
         if (rule.SnapshotServer is not { } server ||
             !TryComp<MalfAiSnapshotComponent>(server, out var snapshot) ||
-            snapshot.Rule != ruleUid || snapshot.Mind != rule.Mind || snapshot.DisabledUntil > Timing.CurTime ||
+            snapshot.Rule != ruleUid || snapshot.Mind != rule.Mind || snapshot.Brain != brain ||
+            snapshot.DisabledUntil > Timing.CurTime ||
             !IsValidSnapshotServer(rule, brain, server, checkAccessLog: true))
             return;
 

@@ -379,6 +379,31 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task LateHintRevealsAnUnannouncedLiveDistrictWhenThreeDisconnectsAreNeeded()
+    {
+        await StartExtractionNetwork(count: 5, required: 3);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 12f;
+            StartFinale();
+            Assert.That(_rule.AnnouncedAreas, Has.Count.EqualTo(2));
+            Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(5));
+        });
+        await RunUntilSynced();
+        var cursor = await GetChatCursorAsync();
+        await RunSeconds(8.5f);
+        await RunUntilSynced();
+        var updates = await ReadRadioMessagesAsync(cursor);
+        await Server.WaitAssertion(() =>
+        {
+            var remaining = _rule.Sectors.Values.Select(s => s.Beacon).Except(_rule.AnnouncedAreas).ToArray();
+            Assert.That(remaining, Is.Not.Empty);
+            Assert.That(remaining.Any(area => updates.Messages.Any(m =>
+                m.Contains(Loc.GetString("malf-ai-finale-area", ("area", area))))), Is.True);
+        });
+    }
+
+    [Test]
     public async Task FinaleQuietUpdatesAtOneThirdAndTwoThirdsTrackLiveNeededAndStockArea()
     {
         await StartNetwork();

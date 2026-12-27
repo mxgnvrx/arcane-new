@@ -138,11 +138,15 @@
                             </BoxContainer>
                         </PanelContainer>
                         <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
+                        <PanelContainer Name="BackupPanel" StyleClasses="PanelBackgroundBaseDark">
+                            <RichTextLabel Name="BackupStatus" Margin="8 6" HorizontalExpand="True" Modulate="#9befff"/>
+                        </PanelContainer>
                         <PanelContainer StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <Button Name="Monitor" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="MonitorReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                                 <RichTextLabel Name="MonitorHint" HorizontalExpand="True"/>
+                                <RichTextLabel Name="PatchWarning" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                             </BoxContainer>
                         </PanelContainer>
                         <PanelContainer StyleClasses="PanelBackgroundBaseDark">
@@ -168,8 +172,11 @@
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <RichTextLabel Name="RouteStatus" HorizontalExpand="True" Modulate="#9befff"/>
                                 <RichTextLabel Name="SelectionHint" HorizontalExpand="True"/>
+                                <RichTextLabel Name="OperationHint" HorizontalExpand="True" Modulate="#ffbc82"/>
                                 <Button Name="ToggleLink" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="ToggleLinkReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                                <Button Name="Siege" Disabled="True" Visible="False" HorizontalExpand="True"/>
+                                <RichTextLabel Name="SiegeHint" HorizontalExpand="True" Visible="False"/>
                                 <Button Name="CollectFragmentButton" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="CollectHint" HorizontalExpand="True"/>
                             </BoxContainer>

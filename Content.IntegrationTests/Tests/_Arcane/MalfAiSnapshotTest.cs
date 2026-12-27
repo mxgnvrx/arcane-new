@@ -114,6 +114,7 @@ public sealed partial class MalfAiTest
             cpuAfterPrepare = _role.Cpu;
 
             Assert.That(cpuAfterPrepare, Is.EqualTo(50 - MalfAiRuleSystem.SnapshotCost));
+            Assert.That(DeceptionState().SnapshotStored, Is.True);
             Assert.That(_rule.CpuSpent, Is.EqualTo(spentBefore + MalfAiRuleSystem.SnapshotCost));
             Assert.That(_rule.SnapshotServer, Is.EqualTo(server));
             Assert.That(_rule.SnapshotUsed, Is.False);
@@ -246,6 +247,11 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.SnapshotServer, Is.Null);
             Assert.That(_rule.SnapshotUsed, Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+            Assert.That(_role.Cpu, Is.GreaterThanOrEqualTo(MalfAiRuleSystem.SnapshotCost));
+            Assert.That(FindSnapshotPrepareVerb(server), Is.Null);
+            Assert.That(SEntMan.System<MalfAiRuleSystem>().TryPrepareSnapshot(_brain, server), Is.False);
+            Assert.That(DeceptionState().SnapshotSpent, Is.True);
+            Assert.That(DeceptionState().SnapshotStored, Is.False);
 
             Assert.That(SEntMan.System<DestructibleSystem>().DestroyEntity(_core), Is.True);
         });
@@ -257,6 +263,109 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.Deleted(_core), Is.True);
             Assert.That(SEntMan.Deleted(_brain), Is.True);
         });
+    }
+
+    [Test]
+    public async Task SnapshotExpiresWhenMindLeavesCardedBrain()
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        await Server.WaitAssertion(() => server = SpawnSnapshotServer());
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            Remove(_brain);
+            Insert(SpawnAtCenter("Intellicard"));
+        });
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.SnapshotServer, Is.EqualTo(server));
+            var body = SpawnAtCenter("MobHuman");
+            SEntMan.System<SharedMindSystem>().TransferTo(_mind, body);
+            Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(body));
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(_rule.SnapshotRecorded, Is.True);
+            Assert.That(_rule.SnapshotUsed, Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task SnapshotHostLossPreventsSameTickRescueAndRearming(bool breakOnly)
+    {
+        await StartSabotage();
+        EntityUid server = default, spare = default;
+        await Server.WaitAssertion(() =>
+        {
+            server = SpawnSnapshotServer();
+            spare = SpawnSnapshotServer("CrewMonitoringServer", offset: 2);
+            _role.Cpu = 60;
+        });
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            var stale = FindSnapshotPrepareVerb(spare);
+            Assert.That(stale, Is.Not.Null);
+            PrepareSnapshotViaVerb(server);
+            var destructible = SEntMan.System<DestructibleSystem>();
+            if (breakOnly)
+                destructible.BreakEntity(server);
+            else
+                Assert.That(destructible.DestroyEntity(server), Is.True);
+
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(FindSnapshotPrepareVerb(spare), Is.Null);
+            SEntMan.System<SharedVerbSystem>().ExecuteVerb(stale!, _brain, spare);
+            Assert.That(_role.Cpu, Is.EqualTo(60 - MalfAiRuleSystem.SnapshotCost));
+            Assert.That(destructible.DestroyEntity(_core), Is.True);
+        });
+        await RunTicksSync(5);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(_rule.SnapshotRecorded, Is.True);
+            Assert.That(_rule.SnapshotUsed, Is.False);
+            Assert.That(SnapshotCountIntellicards(), Is.Zero);
+            Assert.That(SEntMan.Deleted(_brain), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task SnapshotStopsAdvertisingRescueAfterVictory()
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        await Server.WaitAssertion(() => server = SpawnSnapshotServer());
+        await RunTicksSync(3);
+
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            _rule.HoldDuration = 0.1f;
+            StartFinale();
+        });
+        await RunSeconds(0.5f);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+            var nearby = SpawnInSector("MobHuman");
+            var clue = FormattedMessage.RemoveMarkupOrThrow(Loc.GetString("malf-ai-snapshot-examine"));
+            Assert.That(SEntMan.System<ExamineSystemShared>().GetExamineText(server, nearby).ToString(),
+                Does.Not.Contain(clue));
+            Assert.That(SEntMan.System<DestructibleSystem>().DestroyEntity(_core), Is.True);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => Assert.That(SnapshotCountIntellicards(), Is.Zero));
     }
 
     [Test]

@@ -13,6 +13,28 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
+    [Test]
+    public async Task SmallCrewTakeoverSpreadsToThreeKeyCircuits()
+    {
+        var (apcs, _) = await StartExtractionNetwork(count: 5);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 1f;
+            StartFinale();
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var affected = 0;
+            foreach (var apc in apcs)
+            {
+                if (SEntMan.HasComponent<MalfAiBlackoutComponent>(apc))
+                    affected++;
+            }
+            Assert.That(affected, Is.EqualTo(3));
+        });
+    }
+
     private async Task<EntityUid> WinWithBlackout()
     {
         await StartSabotage();

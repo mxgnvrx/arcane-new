@@ -63,10 +63,12 @@ public sealed partial class MalfAiRuleSystem
         rule.BorgAssisted = rule.Borg is { Linked: true } link &&
             BorgControllerValid(rule, link) && BorgStillValid(rule, link);
         role.Completed = true;
+        ClearSnapshot(rule);
         if (rule.Mind is { } mind && TryComp<MindComponent>(mind, out var data) &&
             _minds.TryGetObjectiveComp<MalfAiHoldConditionComponent>(mind, out var condition, data))
             condition.Completed = true;
         rule.Finalizing = false;
+        rule.AnnouncedAreas.Clear();
         rule.FinaleStage = 0;
         rule.BorgReady = TimeSpan.Zero;
         EndBorg(rule, notify: false);
@@ -111,7 +113,8 @@ public sealed partial class MalfAiRuleSystem
         rule.NextIncidentTick = Timing.CurTime + TimeSpan.FromSeconds(1);
         if (rule.Route == MalfAiRoute.Takeover)
         {
-            StartBlackout(rule, new List<EntityUid>(rule.FinaleLinks), limit);
+            // Infrastructure failures can cover more districts than armed drone landings.
+            StartBlackout(rule, new List<EntityUid>(rule.FinaleLinks), 2 * limit + 1);
             return;
         }
 
@@ -124,6 +127,9 @@ public sealed partial class MalfAiRuleSystem
             if (!rule.Fragments.ContainsKey(key))
                 sources.Add(key);
         }
+        // A perfect transmission rewards defending both reserve links, even on a small station.
+        if (rule.FinaleLinks.Count >= rule.Required + 2)
+            limit = Math.Min(limit + 1, MalfAiRuleComponent.RequiredFragments);
         StartSignal(rule, sources, limit);
     }
 
@@ -177,6 +183,7 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.FinaleStage = stage;
+        rule.Window?.MarkDirty();
         if (GameTicker.RunLevel != GameRunLevel.InRound || EntityManager.ShuttingDown || IsRemoving(rule.Station))
             return;
 
@@ -206,12 +213,23 @@ public sealed partial class MalfAiRuleSystem
         area = null;
         var seen = new HashSet<string>();
         var count = 0;
+        var fresh = false;
         foreach (var uid in rule.FinaleLinks)
         {
             if (!IsLiveLink(rule, uid))
                 continue;
 
             if (StockArea(uid) is not { } candidate || !seen.Add(candidate))
+                continue;
+
+            // Repeating the opening locations can leave the third required target entirely hidden.
+            if (!rule.AnnouncedAreas.Contains(candidate))
+            {
+                if (!fresh)
+                    count = 0;
+                fresh = true;
+            }
+            else if (fresh)
                 continue;
 
             if (++count == 1 || RobustRandom.Next(count) == 0)

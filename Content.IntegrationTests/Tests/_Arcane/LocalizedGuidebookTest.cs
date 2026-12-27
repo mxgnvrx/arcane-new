@@ -1,11 +1,47 @@
 using System.Globalization;
 using Content.Client.Guidebook;
+using Content.Client.Guidebook.Richtext;
+using Content.Arcane.Client.Silicons.MalfAi;
+using Content.Shared.Guidebook;
+using Content.Shared.Roles;
 using Robust.Shared.ContentPack;
+using Robust.Shared.Prototypes;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed class LocalizedGuidebookTest : GameTest
 {
+    [TestCase("en-US", "Link APC")]
+    [TestCase("ru-RU", "Захватить ЛКП")]
+    public async Task MalfGuideIsReachableAndParsesInBothLanguages(string culture, string action)
+    {
+        await Client.WaitAssertion(() =>
+        {
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+            var parser = Client.ResolveDependency<DocumentParsingManager>();
+            var prototypes = Client.ResolveDependency<IPrototypeManager>();
+            var resources = Client.ResolveDependency<IResourceManager>();
+            var previous = loc.DefaultCulture!;
+            ProtoId<GuideEntryPrototype> guide = "ArcaneMalfAi";
+            try
+            {
+                loc.SetCulture(CultureInfo.GetCultureInfo(culture));
+                using var window = new MalfAiWindow();
+                Assert.That(window.HelpGuidebookIds, Is.EqualTo(new[] { guide }));
+                Assert.That(prototypes.Index<AntagPrototype>("MalfAi").Guides, Is.EqualTo(new[] { guide }));
+                Assert.That(prototypes.Index<GuideEntryPrototype>("Antagonists").Children, Does.Contain(guide));
+                var path = parser.ResolveDocumentPath(prototypes.Index(guide).Text);
+                Assert.That(resources.ContentFileReadAllText(path), Does.Contain(action));
+                using var document = new Document();
+                Assert.That(parser.TryAddMarkup(document, guide), Is.True);
+            }
+            finally
+            {
+                loc.SetCulture(previous);
+            }
+        });
+    }
+
     [TestCase("en-US", "Fireball", false)]
     [TestCase("ru-RU", "Огненный шар", true)]
     public async Task ResolvesDocumentsInTheActiveLocale(string culture, string fireball, bool translated)

@@ -21,5 +21,5 @@ public sealed partial class MalfAiSnapshotComponent : Component
     public EntityUid Mind;
 
     [ViewVariables]
-    public int SnapshotId;
+    public EntityUid Brain;
 }

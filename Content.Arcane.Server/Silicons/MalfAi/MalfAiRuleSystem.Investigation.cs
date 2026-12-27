@@ -25,9 +25,23 @@ public sealed partial class MalfAiRuleSystem
 
     private void RecordSample(MalfAiRuleComponent rule, EntityUid apc, EntityUid engineer)
     {
-        if (rule.Cured || rule.PatchReady || rule.Samples.Count >= SamplesNeeded(rule) || !IsLiveLink(rule, apc) ||
-            !rule.Samples.Add(apc))
+        if (rule.Cured || !IsLiveLink(rule, apc))
             return;
+
+        // The engineer holding the tool may not be the one who collected the logs.
+        if (rule.PatchReady || rule.Samples.Count >= SamplesNeeded(rule))
+        {
+            _popup.PopupCursor(Loc.GetString(rule.PatchReady
+                ? "malf-ai-investigation-confirmed"
+                : "malf-ai-investigation-ready"), engineer);
+            return;
+        }
+
+        if (!rule.Samples.Add(apc))
+        {
+            _popup.PopupCursor(Loc.GetString("malf-ai-investigation-duplicate"), engineer);
+            return;
+        }
 
         if (rule.Mask is { } mask && mask.Apc == apc && mask.Until > Timing.CurTime)
             rule.MaskedSample = true;
@@ -96,6 +110,12 @@ public sealed partial class MalfAiRuleSystem
         attempt.Rule.PatchReady = true;
         CancelInvestigations(attempt.Rule);
         _popup.PopupCursor(Loc.GetString("malf-ai-investigation-confirmed"), args.User);
+        if (attempt.Rule.Brain is { } brain && TryActive(brain, out var current, out var role) &&
+            current == attempt.Rule && role.Monitor && !role.Completed)
+        {
+            current.Window?.MarkDirty();
+            _popup.PopupCursor(Loc.GetString("malf-ai-investigation-detected"), brain);
+        }
     }
 
     private void ClearInvestigation(MalfAiRuleComponent rule)

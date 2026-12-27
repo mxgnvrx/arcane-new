@@ -5,8 +5,13 @@ using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.NPC;
 using Content.Server.NPC.HTN;
+using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Station.Systems;
+using Content.Shared.Access.Components;
+using Content.Shared.Access.Systems;
+using Content.Shared.APC;
+using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.Maps;
 using Content.Shared.Mind;
@@ -47,6 +52,27 @@ public sealed partial class MalfAiTest
         while (query.MoveNext(out var uid, out _))
             list.Add(uid);
         return list;
+    }
+
+    [Test]
+    public async Task TransmissionWithBothReservesAddsASecondInterceptableSignal()
+    {
+        var (apcs, _) = await StartExtractionNetwork(count: 5);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.FragmentDuration = 1f;
+            _rule.TransmissionDuration = 1f;
+        });
+        await CollectFragments(apcs[0], apcs[1], apcs[2]);
+        await Server.WaitAssertion(Transmit);
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Extraction);
+            var targets = GetSignalSources();
+            Assert.That(targets, Has.Count.EqualTo(2));
+            Assert.That(targets, Is.SubsetOf(new[] { apcs[0], apcs[1], apcs[2] }));
+        });
     }
 
     [Test]
@@ -263,7 +289,54 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task SignalRespectsSafeSpawnBoundsDurationExpiryAndNeverDeletesPlayersOrOtherNpcs()
+    public async Task SignalLosesRepairedAndBrieflyDisconnectedSources()
+    {
+        var apcs = await WinExtractionAsync();
+        var sys = SEntMan.System<MalfAiRuleSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            sys.ClearSignal(_rule);
+            sys.SignalDelay = TimeSpan.FromSeconds(8);
+            sys.StartSignal(_rule, [.. apcs], limit: 3);
+            Assert.That(GetSignalSources(), Is.EquivalentTo(apcs));
+            StartRepairAt(apcs[0]);
+
+            var user = SEntMan.SpawnAtPosition("MobHuman", SComp<TransformComponent>(apcs[1]).Coordinates);
+            void Toggle() => SEntMan.EventBus.RaiseLocalEvent(apcs[1], new ApcToggleMainBreakerMessage { Actor = user });
+
+            // A rejected attempt must not disrupt the signal.
+            Toggle();
+            Assert.That(SComp<ApcComponent>(apcs[1]).MainBreakerEnabled, Is.True);
+            Assert.That(GetSignalSources(), Is.EquivalentTo(apcs));
+
+            SEntMan.System<AccessReaderSystem>().TryClearAccesses((apcs[1], SComp<AccessReaderComponent>(apcs[1])));
+            Toggle();
+            Assert.That(SComp<ApcComponent>(apcs[1]).MainBreakerEnabled, Is.False);
+            Toggle();
+            Assert.That(SComp<ApcComponent>(apcs[1]).MainBreakerEnabled, Is.True);
+
+            var pulse = new EmpPulseEvent(0, false, false, TimeSpan.Zero, user);
+            SEntMan.EventBus.RaiseLocalEvent(apcs[2], ref pulse);
+            Assert.That(SComp<ApcComponent>(apcs[2]).MainBreakerEnabled, Is.False);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(apcs[2]);
+            Assert.That(SComp<ApcComponent>(apcs[2]).MainBreakerEnabled, Is.True);
+            Assert.That(GetSignalSources(), Is.EquivalentTo(new[] { apcs[0] }));
+        });
+
+        await RunSeconds(6f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(GetSignalSources(), Is.Empty);
+            AssertVictory(MalfAiRoute.Extraction);
+        });
+        await RunSeconds(3f);
+        await Server.WaitAssertion(() => Assert.That(GetSignalDrones(), Is.Empty));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SignalRespectsSafeSpawnBoundsDurationExpiryAndNeverDeletesPlayersOrOtherNpcs(bool occupied)
     {
         var apcs = await WinExtractionAsync();
         var sys = SEntMan.System<MalfAiRuleSystem>();
@@ -287,7 +360,7 @@ public sealed partial class MalfAiTest
                     SEntMan.SpawnAttachedTo("WallSolid", _center.Offset(new Vector2(x, 0)));
             }
             var isolated = _center.Offset(new Vector2(8, 0));
-            SEntMan.SpawnAttachedTo("WallSolid", isolated);
+            SEntMan.SpawnAttachedTo(occupied ? "MobHuman" : "WallSolid", isolated);
             walledApc = SEntMan.SpawnAttachedTo("APCBasic", isolated);
 
             bystander = SEntMan.SpawnAtPosition(MalfAiRuleSystem.SignalDroneProto.Id, _center.Offset(new Vector2(3, 0)));

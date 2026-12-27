@@ -667,6 +667,63 @@ public sealed partial class MalfAiTest : GameTest
     }
 
     [Test]
+    public async Task SiegeNeedsAnActiveFinaleLiveEquipmentAndCpuAndCannotBeReplayed()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Specialize(MalfAiSpecialization.Control);
+            _rule.IncomeInterval = 300;
+            _rule.HoldDuration = 9;
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        var siege = new MalfAiAbilityMessage(MalfAiModule.Siege, _netApc);
+        EntityUid door = default;
+        var doors = SEntMan.System<SharedDoorSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            _role.Cpu = 60;
+            OpenShop();
+            _rule.Window!.HandleMessage(siege);
+            Assert.That(_rule.SiegeUsed, Is.False);
+            StartFinale();
+            _rule.Window!.HandleMessage(siege);
+            Assert.That(_role.Cpu, Is.EqualTo(60));
+        });
+        await RunSeconds(3.3f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(((MalfAiState) _rule.Window!.GetNewState()).SiegeUnlocked, Is.True);
+            _rule.Window.HandleMessage(siege);
+            Assert.That(_role.Cpu, Is.EqualTo(60));
+            door = SEntMan.SpawnAttachedTo("Airlock", _center.Offset(new Vector2(2, 0)));
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(door, false);
+        });
+        await RunSeconds(0.3f);
+        await Server.WaitAssertion(() =>
+        {
+            _role.Cpu = MalfAiState.SiegeCost - 1;
+            _rule.Window!.HandleMessage(siege);
+            Assert.That(doors.IsBolted(door), Is.False);
+            _role.Cpu = 60;
+            _rule.Window.HandleMessage(siege);
+            Assert.That(doors.IsBolted(door), Is.True);
+            Assert.That(((MalfAiState) _rule.Window.GetNewState()).SiegeUsed, Is.True);
+            _rule.Window.HandleMessage(siege);
+            Assert.That(_role.Cpu, Is.EqualTo(60 - MalfAiState.SiegeCost));
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(doors.IsBolted(door), Is.False);
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.SiegeUsed, Is.True);
+        });
+    }
+
+    [Test]
     public async Task OpenAirlockClosesBeforeBoltingAndTimesOutWithoutOpening()
     {
         await StartNetwork();

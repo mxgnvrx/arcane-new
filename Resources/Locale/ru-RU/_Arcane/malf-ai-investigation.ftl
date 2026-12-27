@@ -4,3 +4,5 @@ malf-ai-investigation-masked = Журнал частично скрыт. Вос�
 malf-ai-investigation-analyze = Проанализировать журналы ЛКП
 malf-ai-investigation-fallback = Проанализировать журналы ЛКП (медленно)
 malf-ai-investigation-confirmed = Заражение станционного ИИ подтверждено. Патч готов. Доставьте ИИ на интелкарте к консоли восстановления ИИ.
+malf-ai-investigation-duplicate = Этот журнал уже сохранён. Сбросьте подключение на другом ЛКП.
+malf-ai-investigation-detected = Монитор связи зафиксировал подготовку патча. Защитите ядро от извлечения на интелкарту.

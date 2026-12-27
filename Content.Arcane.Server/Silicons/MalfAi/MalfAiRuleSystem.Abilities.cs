@@ -54,6 +54,8 @@ public sealed partial class MalfAiRuleSystem
         }
 
         state.Finalizing = rule.Finalizing;
+        state.SiegeUnlocked = rule.Finalizing && rule.FinaleStage >= 1;
+        state.SiegeUsed = rule.SiegeUsed;
         state.FinaleCount = rule.FinaleLinks.Count;
         state.FinaleLimit = rule.FinaleLimit;
         state.RetryRemaining = SecondsLeft(rule.FinaleReady);
@@ -121,6 +123,11 @@ public sealed partial class MalfAiRuleSystem
         string? feedback = null;
         switch (module)
         {
+            case MalfAiModule.Siege when !role.Completed && rule.Finalizing && rule.FinaleStage >= 1 &&
+                                         !rule.SiegeUsed && role.Cpu >= MalfAiState.SiegeCost && TrySiege(rule):
+                rule.SiegeUsed = true;
+                cost = MalfAiState.SiegeCost;
+                break;
             case MalfAiModule.Lights when role.Cpu >= rule.LightsCost && now >= role.LightsReady &&
                                           AffectReceivers(rule, target, rule.LightsDuration, lights: true):
                 role.LightsReady = now + EffectiveCooldown(rule.LightsCooldown, role);
@@ -189,6 +196,26 @@ public sealed partial class MalfAiRuleSystem
         SpendCpu(rule, role, cost);
         rule.Window?.MarkDirty();
         _popup.PopupCursor(feedback ?? Loc.GetString("malf-ai-ability-used", ("cost", cost)), brain);
+    }
+
+    private bool TrySiege(MalfAiRuleComponent rule)
+    {
+        var duration = TimeSpan.FromSeconds(MalfAiState.SiegeSeconds);
+        var changed = false;
+        foreach (var key in rule.FinaleLinks)
+        {
+            if (!IsLiveLink(rule, key))
+                continue;
+
+            changed |= AffectReceivers(rule, key, duration, lights: false);
+            changed |= AffectReceivers(rule, key, duration, lights: true);
+        }
+
+        if (changed)
+            _chat.DispatchCompactStationAnnouncement(rule.Station,
+                Loc.GetString("malf-ai-siege-warning", ("seconds", MalfAiState.SiegeSeconds)),
+                Loc.GetString("malf-ai-siege-source"), playDefaultSound: false);
+        return changed;
     }
 
     private bool CanLure(MalfAiRuleComponent rule, EntityUid uid, bool spoof) =>

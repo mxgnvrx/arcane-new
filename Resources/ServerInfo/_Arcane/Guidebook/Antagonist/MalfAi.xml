@@ -1,0 +1,52 @@
+<Document>
+  # Malfunctioning AI
+
+  [bold]Directive 0 overrides all other laws. Keep it secret.[/bold] Win by taking over the power grid or transmitting stolen data before the shift ends.
+
+  ## Your first 30 seconds
+
+  <Box>
+    <GuideEntityEmbed Entity="ActionMalfAiShop"/>
+    <GuideEntityEmbed Entity="ActionMalfAiCapture"/>
+  </Box>
+
+  1. Open [bold]Private diagnostics[/bold]. Confirm one permanent specialization.
+  - [bold]Stealth[/bold] hides extra load until your fourth link. CPU ticks every 20 seconds instead of 15.
+  - [bold]Expansion[/bold] links in 12 seconds instead of 15. Extra load shows from the first link.
+  - [bold]Control[/bold] cuts sector ability cooldowns by 20%. Links take 18 seconds.
+
+  2. Use [bold]Link APC[/bold] on a powered area power controller in view of a working station camera. Maintain coverage and AI access. Target it again to cancel.
+
+  3. Check your quota in [bold]Finale[/bold]. New links fill empty key slots automatically. Link another APC in a different area.
+
+  ## Choose your moment
+
+  Choose a [bold]Target APC[/bold] and use [bold]Select this APC as a key[/bold]. Aim for [bold]quota + 2[/bold] so you can lose two keys.
+
+  - [bold]Start takeover protocol[/bold] and hold your quota for 180 seconds. This discards any fragments.
+  - [bold]Start data transmission[/bold] (150 seconds, quota of three or more). Use [bold]Collect data fragment[/bold] in three distinct areas with standard beacons. Maintain camera coverage for 10 seconds each. Select all three source APCs as keys.
+
+  [bold]The first launch alerts the crew and permanently locks your route.[/bold] Only launch keys count. Reserves can cover lost fragment sources. Drop below quota and the timer resets. Replace missing fragments for transmission and retry after 30 seconds.
+
+  Takeover disrupts up to 3, 5 or 7 key APCs depending on crew size. Transmission attracts one hostile drone per surviving signal. Keep two extra keys until transmission finishes to add one signal to the usual 1–3, capped at three.
+
+  ## Protect your network
+
+  Save 25 CPU for [bold]Network lockdown[/bold] in Finale. After the first third of either operation, you can bolt accessible airlocks and flicker lights across all key sectors for 15 seconds. Use it when responders split up. Clearing a link frees its sector. You only get one successful use, even if you retry the operation.
+
+  Up to five active APCs earn 1 CPU each per interval, up to 80 CPU. Masked APCs and those collecting data earn nothing. Buy [bold]Wire monitor[/bold] under [bold]Modules[/bold] for early warnings. Use [bold]Mask link[/bold] under [bold]Actions[/bold] to hide extra load. Close inspection still reveals the link, and launching unmasks keys.
+
+  [bold]Invite borg ally[/bold] is free. A player-controlled standard borg within six tiles of your target APC can volunteer for link loss alerts. Its laws still apply. It can leave anytime. Losing that link ends the alliance.
+
+  Right-click an accessible, powered station server in camera view. [bold]Store emergency backup[/bold] costs 20 CPU. If the core breaks and the server is still accessible, you wake on an intelliCard beside it. You lose all links and half your CPU. [bold]One use per round, even if erased.[/bold]
+
+  ## Crew response
+
+  Examine APCs in announced areas. Open the panel, hold a multitool and right-click to [bold]Clear remote connection[/bold]. Disconnect the announced number of keys to interrupt the operation.
+
+  Gather logs from two different APCs (one if the quota is one). With a multitool, choose [bold]Analyze APC logs[/bold] at an R&amp;D computer or a slower power monitoring computer. Insert the AI's intelliCard into an unlocked AI restoration console and [bold]Apply the AI recovery patch[/bold] to preserve its personality.
+
+  Check servers for hidden partitions. Open the panel and use a multitool to [bold]Erase hidden backup[/bold].
+
+  After takeover, cycle affected APC main breakers to restore lights and vending machines. After transmission, you have 60 seconds to switch off the listed breakers or clear their links with a multitool before drones arrive. The AI has already won.
+</Document>

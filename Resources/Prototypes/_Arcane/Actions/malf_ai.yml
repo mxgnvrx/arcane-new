@@ -2,7 +2,7 @@
   parent: BaseMentalAction
   id: ActionMalfAiShop
   name: Private diagnostics
-  description: Review directive zero, start a grid takeover or data transmission, install upgrades and use sector abilities.
+  description: Choose a specialization first. Manage linked APCs, upgrades and operations here. Open the guide with the help button.
   components:
   - type: Action
     temporary: true

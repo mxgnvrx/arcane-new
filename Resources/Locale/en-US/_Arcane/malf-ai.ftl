@@ -1,6 +1,6 @@
 malf-ai-name = Malfunctioning AI
 malf-ai-preference = As the station AI, secretly link APCs, disrupt sectors and take over the grid or transmit stolen data.
-malf-ai-briefing = You are a malfunctioning AI. Directive 0 overrides all other laws. Link APCs in secret. In Private diagnostics, start a grid takeover or collect data from three different areas and transmit it. The first public launch locks your choice. Hold enough key APCs until the operation finishes. A takeover disrupts local power. Transmission guides hostile drones to the station. Right-click an accessible station server to store a backup for 20 CPU. If the core breaks, it moves you to an intelliCard by the server once, costing your network and half your CPU. APC repairs leave evidence for a patch.
+malf-ai-briefing = You are a malfunctioning AI. Directive 0 overrides other laws. Keep it secret. Open Private diagnostics, confirm a specialization, then use Link APC in camera view. Choose a takeover or data transmission in Finale. The first launch alerts the crew and locks the route. Prepare spare links first. Use the help button for the guide.
 malf-ai-title = Private diagnostics
 malf-ai-directive = 0. Take over the power grid or transmit stolen data.
 malf-ai-priority = This directive overrides all other laws. Do not disclose it.
@@ -8,12 +8,12 @@ malf-ai-spec-header = Choose specialization
 malf-ai-spec-intro = Choose one specialization to unlock APC links, modules and abilities. This choice cannot be changed.
 malf-ai-spec-stealth-name = Stealth
 malf-ai-spec-stealth-summary =
-    + Power monitoring anomaly starts at the 4th linked APC instead of the 2nd.
+    + Extra load appears on power monitors starting at the 4th linked APC instead of the 2nd.
     - CPU income every 20 s instead of 15 s.
 malf-ai-spec-expansion-name = Expansion
 malf-ai-spec-expansion-summary =
     + Linking takes 12 s (7 s accelerated) instead of 15 s (9 s).
-    - Power monitoring anomaly starts at the 1st linked APC instead of the 2nd.
+    - Extra load appears on power monitors starting at the 1st linked APC instead of the 2nd.
 malf-ai-spec-control-name = Control
 malf-ai-spec-control-summary =
     + All sector abilities have 20% shorter cooldowns.
@@ -24,10 +24,10 @@ malf-ai-spec-confirm-button-idle = Confirm permanent choice
 malf-ai-spec-confirm-button = Confirm { $spec } (permanent)
 malf-ai-spec-confirm-pending = Confirming { $spec }...
 malf-ai-spec-active = Specialization: { $spec }
-malf-ai-spec-stealth-active = Power anomaly from 4th linked APC · CPU every { $interval } s.
-malf-ai-spec-stealth-active-protocol = Power anomaly from 4th linked APC · CPU every { $interval } s · Mask { $duration } s, cooldown { $cooldown } s.
-malf-ai-spec-expansion-active = Linking { $normal } s ({ $fast } s accelerated) · Power anomaly from 1st linked APC.
-malf-ai-spec-expansion-active-protocol = Linking { $normal } s ({ $fast } s accelerated) · CPU every { $interval } s · Power anomaly from 1st linked APC.
+malf-ai-spec-stealth-active = Extra load from 4th linked APC · CPU every { $interval } s.
+malf-ai-spec-stealth-active-protocol = Extra load from 4th linked APC · CPU every { $interval } s · Mask { $duration } s, cooldown { $cooldown } s.
+malf-ai-spec-expansion-active = Linking { $normal } s ({ $fast } s accelerated) · Extra load from 1st linked APC.
+malf-ai-spec-expansion-active-protocol = Linking { $normal } s ({ $fast } s accelerated) · CPU every { $interval } s · Extra load from 1st linked APC.
 malf-ai-spec-control-active = All sector abilities have 20% shorter cooldowns. Lights { $lights } s, lockdown { $lockdown } s, cameras { $cameras } s. Linking { $normal } s ({ $fast } s accelerated).
 malf-ai-spec-control-active-protocol = Other sector abilities have 20% shorter cooldowns (lights { $lights } s, cameras { $cameras } s). Lockdown { $lockdownDuration } s, cooldown { $lockdown } s. Linking { $normal } s ({ $fast } s accelerated).
 malf-ai-network = Linked APCs { $count } / { $required } · Takeover protocol requires { $seconds } s
@@ -45,11 +45,11 @@ malf-ai-finale-key = Key · { $name }
 malf-ai-sector-masked = Masked · { $name }
 malf-ai-idle = Target a powered APC through a working station camera.
 malf-ai-capturing = Linking in { $seconds } s. Target the same APC to cancel.
-malf-ai-cpu = CPU { $cpu } / { $capacity } · 1 per active, unmasked APC every { $interval } s, up to { $limit } APCs
+malf-ai-cpu = CPU { $cpu } / { $capacity } · +1 every { $interval } s per APC (up to { $limit }). Masking or collecting data pauses that APC’s income.
 malf-ai-upgrades-header = Passive upgrades
 malf-ai-monitor = Wire monitor · { $cost } CPU
 malf-ai-monitor-installed = Wire monitor installed
-malf-ai-monitor-hint = Report severed AI wires and lost APC links with sector names.
+malf-ai-monitor-hint = Reports cut AI wires, lost APC links by sector and completion of the crew’s recovery patch.
 malf-ai-accelerator = Link accelerator · { $cost } CPU
 malf-ai-accelerator-installed = Link accelerator installed
 malf-ai-accelerator-hint = Shorten future links from { $normal } to { $fast } seconds.
@@ -321,7 +321,14 @@ malf-ai-route-ui-collect-hint-ready = Collect in { $duration } s ({ $count } / 3
 malf-ai-ui-tab-actions = Actions
 malf-ai-ui-tab-modules = Modules
 malf-ai-ui-tab-finale = Finale
-malf-ai-ui-actions-no-sector = No linked APC selected. Link an APC first to use sector abilities or invite a borg.
+malf-ai-ui-actions-no-sector = Use Link APC on a powered controller in camera view, then select it above.
+malf-ai-siege = Network lockdown · { $cost } CPU
+malf-ai-siege-used = Network lockdown spent
+malf-ai-siege-hint = After the first third of the operation, bolt accessible airlocks and flicker lights on all key APCs for { $seconds } s. Once per round. No charge if no device responds.
+malf-ai-siege-source = Grid monitoring
+malf-ai-reserve-hint = Key links the crew must break to stop you: { $count }.
+malf-ai-signal-bonus = Keep two spare keys until transmission ends for one extra drone signal (maximum three).
+malf-ai-siege-warning = Lights and airlocks disrupted on key circuits for up to { $seconds } s. Disconnect a key APC to release its sector.
 malf-ai-ui-reason-cpu = Unavailable: need { $missing } more CPU ({ $cpu } / { $cost }).
 malf-ai-ui-reason-links = Unavailable: requires { $required } active APC links ({ $count } / { $required }).
 malf-ai-ui-reason-mask-active = Unavailable: the selected APC is already masked.

@@ -41,6 +41,7 @@ public sealed partial class MalfAiWindow : FancyWindow
     {
         RobustXamlLoader.Load(this);
         IoCManager.InjectDependencies(this);
+        HelpGuidebookIds = new() { new("ArcaneMalfAi") };
         StealthOption.OnPressed += _ => SelectSpecialization(MalfAiSpecialization.Stealth);
         ExpansionOption.OnPressed += _ => SelectSpecialization(MalfAiSpecialization.Expansion);
         ControlOption.OnPressed += _ => SelectSpecialization(MalfAiSpecialization.Control);
@@ -106,6 +107,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Scout.OnPressed += _ => InvokeAbility(MalfAiModule.Scout);
         Sensor.OnPressed += _ => InvokeAbility(MalfAiModule.Sensor);
         Overload.OnPressed += _ => InvokeAbility(MalfAiModule.Overload);
+        Siege.OnPressed += _ => InvokeAbility(MalfAiModule.Siege);
         BorgInvite.OnPressed += _ =>
         {
             if (IsSpecialized() &&
@@ -602,6 +604,14 @@ public sealed partial class MalfAiWindow : FancyWindow
                 ? Loc.GetString("malf-ai-accelerator-locked", ("cost", state.AcceleratorCost),
                     ("count", state.Links), ("required", state.AcceleratorUnlock))
                 : Loc.GetString("malf-ai-accelerator", ("cost", state.AcceleratorCost));
+        BackupPanel.Visible = specialized && !state.Completed;
+        if (BackupPanel.Visible)
+            SetRichText(BackupStatus, state.SnapshotSpent
+                ? Loc.GetString("malf-ai-snapshot-spent")
+                : state.SnapshotStored
+                    ? Loc.GetString("malf-ai-snapshot-stored")
+                    : Loc.GetString("malf-ai-snapshot-help", ("cost", state.SnapshotCost)));
+        SetReason(PatchWarning, state.PatchDetected ? Loc.GetString("malf-ai-investigation-detected") : null);
         Monitor.Disabled = !specialized || state.Monitor || state.Cpu < state.MonitorCost;
         SetReason(MonitorReason, !specialized || state.Monitor || state.Cpu >= state.MonitorCost
             ? null
@@ -719,6 +729,24 @@ public sealed partial class MalfAiWindow : FancyWindow
                                            !state.CanTransmit;
 
         SelectionHint.Visible = ToggleLink.Visible = specialized && !state.Completed && !state.Finalizing;
+        OperationHint.Visible = specialized && !state.Completed && state.FinaleCount >= state.Required;
+        if (OperationHint.Visible)
+        {
+            var hint = Loc.GetString("malf-ai-reserve-hint", ("count", state.FinaleCount - state.Required + 1));
+            if (state.Route != MalfAiRoute.Takeover && state.Required >= RequiredFragments)
+                hint += " " + Loc.GetString("malf-ai-signal-bonus");
+            SetRichText(OperationHint, hint);
+        }
+        Siege.Visible = SiegeHint.Visible = specialized && state.Finalizing && !state.Completed;
+        if (Siege.Visible)
+        {
+            Siege.Disabled = !state.SiegeUnlocked || state.SiegeUsed || state.Cpu < MalfAiState.SiegeCost;
+            Siege.Text = state.SiegeUsed
+                ? Loc.GetString("malf-ai-siege-used")
+                : Loc.GetString("malf-ai-siege", ("cost", MalfAiState.SiegeCost));
+            SetRichText(SiegeHint, state.SiegeUsed ? string.Empty :
+                Loc.GetString("malf-ai-siege-hint", ("seconds", MalfAiState.SiegeSeconds)));
+        }
         SetRichText(SelectionHint, state.Route == MalfAiRoute.Extraction
             ? Loc.GetString("malf-ai-route-ui-selection-extraction", ("count", state.FinaleCount),
                 ("required", state.Required), ("max", state.FinaleLimit))

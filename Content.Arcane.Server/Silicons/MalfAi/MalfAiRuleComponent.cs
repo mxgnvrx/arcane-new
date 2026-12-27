@@ -122,6 +122,8 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public int Repairs;
     [ViewVariables] public int Aborts;
     [ViewVariables] public int FinaleStage;
+    [ViewVariables] public bool SiegeUsed;
+    internal readonly HashSet<string> AnnouncedAreas = new();
     [ViewVariables] public int CpuSpent;
     [ViewVariables] public MalfAiOutcome Outcome;
     [ViewVariables] public MalfAiRoute Route;
@@ -131,6 +133,8 @@ public sealed partial class MalfAiRuleComponent : Component
     internal bool MaskedSample;
     internal bool Cured;
     internal EntityUid? SnapshotServer;
+    // Recording consumes the slot. Only successful evacuation counts as using the rescue.
+    internal bool SnapshotRecorded;
     internal bool SnapshotUsed;
     internal TimeSpan? NextIncidentTick;
     [ViewVariables] public EntityUid? Mind;

@@ -2,11 +2,14 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.NPC;
 using Content.Server.NPC.HTN;
 using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Shared.APC;
 using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.GameTicking;
 using Content.Shared.Interaction;
 using Content.Shared.Maps;
+using Content.Shared.Mobs.Components;
 using Content.Shared.Physics;
 using Content.Shared.Station.Components;
 using Robust.Shared.Map;
@@ -55,6 +58,10 @@ public sealed partial class MalfAiRuleSystem
     private void InitializeSignal()
     {
         SubscribeLocalEvent<MalfAiSignalComponent, ExaminedEvent>(OnSignalSourceExamine);
+        SubscribeLocalEvent<MalfAiSignalComponent, ApcToggleMainBreakerMessage>(OnSignalBreaker,
+            after: [typeof(ApcSystem)]);
+        SubscribeLocalEvent<MalfAiSignalComponent, ApcToggleMainBreakerAttemptEvent>(OnSignalBreakerAttempt);
+        SubscribeLocalEvent<MalfAiSignalComponent, EmpPulseEvent>(OnSignalEmp);
         SubscribeLocalEvent<MalfAiSignalDroneComponent, ExaminedEvent>(OnSignalDroneExamine);
         SubscribeLocalEvent<MalfAiSignalDroneComponent, ComponentShutdown>(OnSignalDroneShutdown);
     }
@@ -177,7 +184,8 @@ public sealed partial class MalfAiRuleSystem
         for (var i = state.Sources.Count - 1; i >= 0; i--)
         {
             var source = state.Sources[i];
-            if (IsSignalSourceActive(state.Station, source.Apc, source.Grid) &&
+            if (!rule.ProtectedUntil.ContainsKey(source.Apc) &&
+                IsSignalSourceActive(state.Station, source.Apc, source.Grid) &&
                 TryComp<MalfAiSignalComponent>(source.Apc, out var marker) &&
                 ReferenceEquals(marker.Rule, rule))
                 continue;
@@ -341,11 +349,30 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
+    // Observe the actual breaker state after access checks, even if power returns before the next incident tick.
+    private void OnSignalBreaker(EntityUid uid, MalfAiSignalComponent component, ApcToggleMainBreakerMessage args) =>
+        CheckSignalBreaker(uid);
+
+    // A tripped breaker may already be off when the crew tries to reset it.
+    private void OnSignalBreakerAttempt(Entity<MalfAiSignalComponent> ent, ref ApcToggleMainBreakerAttemptEvent args) =>
+        CheckSignalBreaker(ent.Owner);
+
+    // ApcSystem always trips the breaker on a delivered pulse, regardless of subscriber order.
+    private void OnSignalEmp(Entity<MalfAiSignalComponent> ent, ref EmpPulseEvent args) =>
+        RemComp<MalfAiSignalComponent>(ent.Owner);
+
+    private void CheckSignalBreaker(EntityUid uid)
+    {
+        if (TryComp<ApcComponent>(uid, out var apc) && !apc.MainBreakerEnabled)
+            RemComp<MalfAiSignalComponent>(uid);
+    }
+
     private void OnSignalSourceExamine(Entity<MalfAiSignalComponent> ent, ref ExaminedEvent args)
     {
         if (IsRemoving(ent.Owner) || Paused(ent.Owner) ||
             ent.Comp.Rule is not { } rule || !_signals.TryGetValue(rule, out var state) ||
             state.Phase != MalfAiSignalPhase.Countdown ||
+            rule.ProtectedUntil.ContainsKey(ent.Owner) ||
             !IsSignalSourceActive(state.Station, ent.Owner, ent.Comp.Grid))
             return;
 
@@ -384,7 +411,7 @@ public sealed partial class MalfAiRuleSystem
     private bool TryResolveSignalSource(MalfAiRuleComponent rule, EntityUid apc, out SignalSource source)
     {
         source = default;
-        if (IsRemoving(apc) || Paused(apc) ||
+        if (rule.ProtectedUntil.ContainsKey(apc) || IsRemoving(apc) || Paused(apc) ||
             Transform(apc).GridUid is not { } grid || !IsSignalSourceActive(rule.Station, apc, grid))
             return false;
 
@@ -431,13 +458,12 @@ public sealed partial class MalfAiRuleSystem
             return false;
 
         var origin = _maps.LocalToTile(grid, mapGrid, apcXform.Coordinates);
-        EntityCoordinates? fallbackCoords = null;
-        Vector2i fallbackTile = default;
 
         foreach (var offset in SignalSpawnOffsets)
         {
             var pos = origin + offset;
-            if (!_maps.TryGetTileRef(grid, mapGrid, pos, out var tileRef) ||
+            if (usedTiles.Contains((grid, pos)) ||
+                !_maps.TryGetTileRef(grid, mapGrid, pos, out var tileRef) ||
                 tileRef.Tile.IsEmpty ||
                 _turf.IsSpace(tileRef) ||
                 !_turf.GetContentTileDefinition(tileRef).Sturdy ||
@@ -456,25 +482,12 @@ public sealed partial class MalfAiRuleSystem
                     continue;
             }
 
-            if (!usedTiles.Contains((grid, pos)) &&
-                !_turf.IsTileBlocked(grid, pos, CollisionGroup.MobMask | CollisionGroup.MobLayer, mapGrid))
-            {
-                coords = candidateCoords;
-                selectedTile = pos;
-                return true;
-            }
+            // Mob collision layers also include unrelated bullet blockers. Check actual occupants.
+            if (_lookup.GetEntitiesInRange<MobStateComponent>(candidateCoords, 0.5f).Count != 0)
+                continue;
 
-            if (fallbackCoords == null)
-            {
-                fallbackCoords = candidateCoords;
-                fallbackTile = pos;
-            }
-        }
-
-        if (fallbackCoords is { } fallback)
-        {
-            coords = fallback;
-            selectedTile = fallbackTile;
+            coords = candidateCoords;
+            selectedTile = pos;
             return true;
         }
 

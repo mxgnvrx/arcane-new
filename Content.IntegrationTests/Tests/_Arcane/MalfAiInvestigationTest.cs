@@ -101,6 +101,9 @@ public sealed partial class MalfAiTest
         {
             Assert.That(_rule.PatchReady, Is.True);
             Assert.That(_rule.Cured, Is.False);
+            Assert.That(DeceptionState().PatchDetected, Is.False);
+            _rule.Window!.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            Assert.That(DeceptionState().PatchDetected, Is.True);
             Assert.That(AnalysisVerb(console, user, fallback), Is.Null);
             Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
             Assert.That(_rule.Samples, Is.Empty);

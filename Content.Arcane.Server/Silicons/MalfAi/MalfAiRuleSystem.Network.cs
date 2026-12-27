@@ -240,6 +240,8 @@ public sealed partial class MalfAiRuleSystem
         }
 
         rule.Route = route;
+        rule.AnnouncedAreas.Clear();
+        rule.AnnouncedAreas.UnionWith(areas);
         if (rule.Mask is { } mask && rule.FinaleLinks.Contains(mask.Apc))
             EndMask(rule);
         rule.Finalizing = true;
@@ -260,6 +262,7 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.Finalizing = false;
+        rule.AnnouncedAreas.Clear();
         rule.SourceCheckDelay = 0;
         rule.FinaleStage = 0;
         rule.FinaleReady = Timing.CurTime + rule.FinaleRetry;
