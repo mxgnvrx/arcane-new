@@ -139,7 +139,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             return;
         }
 
-        if (rule.Brain != brain || rule.Core != core)
+        if ((rule.Brain ?? rule.BackupActions?.Brain) != brain || rule.Core != core)
             Release(rule);
 
         if (!_power.IsPoweredCalculate(Comp<ApcPowerReceiverComponent>(core)))
@@ -164,8 +164,17 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         {
             rule.Brain = brain;
             rule.Core = core;
-            rule.Shop = _actions.AddAction(brain, rule.ShopAction);
-            rule.Capture = _actions.AddAction(brain, rule.CaptureAction);
+            if (rule.BackupActions is { } actions)
+            {
+                rule.Shop = actions.Shop;
+                rule.Capture = actions.Capture;
+                rule.BackupActions = null;
+                _actions.SetTemporary(actions.Shop, true);
+                _actions.SetTemporary(actions.Capture, true);
+            }
+
+            _actions.AddAction(brain, ref rule.Shop, rule.ShopAction);
+            _actions.AddAction(brain, ref rule.Capture, rule.CaptureAction);
         }
 
         TickNetwork(rule, role, brain, frameTime);
@@ -401,8 +410,15 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         ClearEffects(rule);
     }
 
-    private void Release(MalfAiRuleComponent? rule, bool cleanup = false)
+    private void Release(MalfAiRuleComponent? rule, bool cleanup = false, bool keepBackupActions = false)
     {
+        if (!keepBackupActions && rule?.BackupActions is { } actions)
+        {
+            QueueDel(actions.Shop);
+            QueueDel(actions.Capture);
+            rule.BackupActions = null;
+        }
+
         if (rule?.Brain == null)
             return;
 

@@ -152,6 +152,7 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public EntityUid Core;
     public EntityUid? Shop;
     public EntityUid? Capture;
+    internal (EntityUid Brain, EntityUid Shop, EntityUid Capture)? BackupActions;
     public MalfAiEui? Window;
     [ViewVariables] public EntityUid? Target;
     [ViewVariables] public float Remaining;

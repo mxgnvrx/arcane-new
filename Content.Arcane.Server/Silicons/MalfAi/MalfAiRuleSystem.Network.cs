@@ -153,6 +153,14 @@ public sealed partial class MalfAiRuleSystem
     {
         if (rule.BackupUntil == null)
         {
+            // The hotbar reserves the player's slots by action UID while the actions are detached.
+            if (rule.Shop is { } shop && rule.Capture is { } capture)
+            {
+                _actions.SetTemporary(shop, false);
+                _actions.SetTemporary(capture, false);
+                rule.BackupActions = (brain, shop, capture);
+            }
+
             Suspend(rule);
             rule.BackupUntil = Timing.CurTime + rule.BackupGrace;
             _popup.PopupCursor(Loc.GetString("malf-ai-backup", ("seconds", rule.BackupGrace.TotalSeconds)), brain);
@@ -174,7 +182,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void ExpireBackup(MalfAiRuleComponent rule, EntityUid brain)
     {
-        Release(rule);
+        Release(rule, keepBackupActions: true);
         _popup.PopupCursor(Loc.GetString("malf-ai-power-lost"), brain);
     }
 

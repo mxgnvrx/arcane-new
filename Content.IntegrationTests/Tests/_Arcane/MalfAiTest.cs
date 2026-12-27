@@ -383,6 +383,7 @@ public sealed partial class MalfAiTest : GameTest
     {
         await StartNetwork();
         EntityUid second = default;
+        EntityUid shop = default, capture = default;
         var power = SEntMan.System<SharedPowerReceiverSystem>();
         var apcs = SEntMan.System<ApcSystem>();
         await Server.WaitAssertion(() =>
@@ -408,6 +409,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Held, Is.EqualTo(elapsed));
             Capture();
             Assert.That(_rule.Target, Is.EqualTo(_apc));
+            shop = _rule.Shop!.Value;
+            capture = _rule.Capture!.Value;
             power.SetNeedsPower(_core, true);
             apcs.ApcToggleBreaker(_apc);
         });
@@ -421,6 +424,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Target, Is.Null);
             Assert.That(_rule.Window, Is.Null);
             Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(Actions.GetAction(shop)!.Value.Comp.AttachedEntity, Is.Null);
+            Assert.That(Actions.GetAction(capture)!.Value.Comp.AttachedEntity, Is.Null);
             Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(second));
             power.SetNeedsPower(_core, false);
         });
@@ -429,6 +434,8 @@ public sealed partial class MalfAiTest : GameTest
         {
             Assert.That(_rule.BackupUntil, Is.Null);
             Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(_rule.Shop, Is.EqualTo(shop));
+            Assert.That(_rule.Capture, Is.EqualTo(capture));
             Assert.That(_role.Cpu, Is.EqualTo(1));
             Assert.That(_rule.Finalizing, Is.False);
             _rule.BackupGrace = TimeSpan.FromSeconds(0.5);
@@ -441,10 +448,31 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Sectors, Is.Empty);
             Assert.That(_role.Cpu, Is.EqualTo(1));
             Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(second), Is.False);
+            Assert.That(ActionCount(_brain), Is.Zero);
             power.SetNeedsPower(_core, false);
         });
         await RunTicksSync(4);
-        await Server.WaitAssertion(() => Assert.That(ActionCount(_brain), Is.EqualTo(2)));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(_rule.Shop, Is.EqualTo(shop));
+            Assert.That(_rule.Capture, Is.EqualTo(capture));
+            power.SetNeedsPower(_core, true);
+        });
+        await RunSeconds(0.8f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ActionCount(_brain), Is.Zero);
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+            power.SetNeedsPower(_core, false);
+        });
+        await RunTicksSync(4);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(Actions.GetAction(shop), Is.Null);
+            Assert.That(Actions.GetAction(capture), Is.Null);
+        });
     }
 
     [Test]
