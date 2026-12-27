@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.Examine;
+using Content.Shared.GameTicking;
 using Content.Shared.GameTicking.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
@@ -29,6 +30,15 @@ public sealed partial class MalfAiRuleSystem
         SubscribeLocalEvent<MalfAiLinkedComponent, GetVerbsEvent<AlternativeVerb>>(OnRepairVerb);
         SubscribeLocalEvent<MalfAiLinkedComponent, MalfAiRepairEvent>(OnRepair);
         SubscribeLocalEvent<MalfAiLinkedComponent, ComponentShutdown>(OnToolTargetShutdown);
+        SubscribeCrisisReset<MalfAiBlackoutComponent>();
+        SubscribeCrisisReset<MalfAiBlackoutSourceComponent>();
+        SubscribeCrisisReset<MalfAiSignalComponent>();
+    }
+
+    private void SubscribeCrisisReset<T>() where T : Component
+    {
+        SubscribeLocalEvent<T, GetVerbsEvent<AlternativeVerb>>(OnCrisisResetVerb);
+        SubscribeLocalEvent<T, MalfAiRepairEvent>(OnCrisisReset);
     }
 
     private void OnExamine(Entity<MalfAiLinkedComponent> ent, ref ExaminedEvent args)
@@ -131,5 +141,70 @@ public sealed partial class MalfAiRuleSystem
         rule.ProtectedUntil[ent.Owner] = Timing.CurTime + rule.RepairProtection;
         _popup.PopupEntity(Loc.GetString("malf-ai-restored", ("seconds", rule.RepairProtection.TotalSeconds)),
             ent.Owner, args.User);
+    }
+
+    private bool IsPendingCrisis(MalfAiRuleComponent rule)
+    {
+        if (GameTicker.RunLevel != GameRunLevel.InRound || rule.Outcome != MalfAiOutcome.Won ||
+            rule.Crisis != MalfAiCrisisOutcome.Pending || rule.NextIncidentTick == null || IsRemoving(rule.Station))
+            return false;
+
+        var rules = QueryActiveRules();
+        while (rules.MoveNext(out var uid, out var active, out _, out _))
+        {
+            if (ReferenceEquals(active, rule))
+                return !IsRemoving(uid);
+        }
+
+        return false;
+    }
+
+    private MalfAiRuleComponent? LocalResetRule<T>(Entity<T> ent, EntityUid user, EntityUid tool) where T : Component
+    {
+        if (HasComp<MalfAiLinkedComponent>(ent.Owner) || !CanUseMultitool(ent.Owner, user, tool) ||
+            !TryComp<WiresPanelComponent>(ent.Owner, out var panel) || !panel.Open ||
+            !TryComp<T>(ent.Owner, out var marker) || !ReferenceEquals(marker, ent.Comp))
+            return null;
+
+        return marker switch
+        {
+            MalfAiSignalComponent signal when ActiveSignalSource(ent.Owner, signal) => signal.Rule,
+            MalfAiBlackoutComponent effect when ActiveBlackoutSource(ent.Owner, effect) => effect.Rule,
+            MalfAiBlackoutSourceComponent { Effect: { } effect } when ActiveBlackoutSource(ent.Owner, effect) => effect.Rule,
+            _ => null,
+        };
+    }
+
+    private void OnCrisisResetVerb<T>(Entity<T> ent, ref GetVerbsEvent<AlternativeVerb> args) where T : Component
+    {
+        var user = args.User;
+        if (!args.CanAccess || !args.CanInteract || args.Using is not { } tool ||
+            LocalResetRule(ent, user, tool) is not { } rule)
+            return;
+
+        args.Verbs.Add(new AlternativeVerb
+        {
+            Text = Loc.GetString("malf-ai-crisis-reset"),
+            Act = () =>
+            {
+                if (ReferenceEquals(LocalResetRule(ent, user, tool), rule))
+                    StartToolAttempt(user, new ToolAttempt(ent.Owner, tool, ent.Comp, rule, new MalfAiRepairEvent()),
+                        RecoveryDuration);
+            },
+        });
+    }
+
+    private void OnCrisisReset<T>(Entity<T> ent, ref MalfAiRepairEvent args) where T : Component
+    {
+        if (!TryFinishToolAttempt(ent, args, out var attempt) ||
+            !ReferenceEquals(LocalResetRule(ent, args.User, attempt.Tool), attempt.Rule))
+            return;
+
+        // Contain only this incident. There is no remote connection to sample or protect.
+        args.Handled = true;
+        if (ent.Comp is MalfAiBlackoutSourceComponent source)
+            EndSharedBlackout(source);
+        else
+            RemComp<T>(ent.Owner);
     }
 }

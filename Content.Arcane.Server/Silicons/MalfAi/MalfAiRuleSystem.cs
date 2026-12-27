@@ -314,7 +314,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
                 _minds.TryGetObjectiveComp<MalfAiHoldConditionComponent>(mind, out _, data))
                 continue;
 
-            var count = CountTargets(core, station);
+            var count = CountTargets(brain, core, station);
             if (count == 0 || !_objectives.TryCreateObjective((mind, data), Objective, out var objective))
                 continue;
 

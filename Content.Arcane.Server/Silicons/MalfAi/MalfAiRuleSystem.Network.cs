@@ -3,6 +3,7 @@ using Content.Server.Chat.Systems;
 using Content.Server.Pinpointer;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Shared.Access.Components;
 using Content.Shared.Access.Systems;
 using Content.Shared.APC;
 using Content.Shared.Emp;
@@ -63,15 +64,19 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
-    private int CountTargets(EntityUid core, EntityUid station)
+    private int CountTargets(EntityUid brain, EntityUid core, EntityUid station)
     {
         var count = 0;
         var grid = Transform(core).GridUid;
+        var (access, keys) = CollectionAccess(brain);
         var query = EntityQueryEnumerator<ApcComponent, StationAiWhitelistComponent, TransformComponent>();
         while (query.MoveNext(out var uid, out _, out var whitelist, out var xform))
         {
+            // Breakers, charge and network initialization can change after selection.
             if (grid != null && xform.GridUid == grid && xform.Anchored && whitelist.Enabled && !IsRemoving(uid) &&
-                _stations.GetOwningStation(uid) == station && CameraSees(uid))
+                _stations.GetOwningStation(uid) == station && HasComp<PowerNetworkBatteryComponent>(uid) &&
+                (!TryComp<AccessReaderComponent>(uid, out var reader) || _access.IsAllowed(access, keys, uid, reader)) &&
+                CameraSees(uid))
                 count++;
         }
 

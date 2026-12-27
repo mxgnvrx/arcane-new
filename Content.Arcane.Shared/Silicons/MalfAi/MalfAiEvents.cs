@@ -95,11 +95,14 @@ public sealed class MalfAiSelectMessage(NetEntity apc, bool selected) : EuiMessa
 }
 
 [Serializable, NetSerializable]
-public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc, NetEntity? source = null) : EuiMessageBase
+public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc, NetEntity? source = null,
+    Guid occupationPreviewId = default, Guid devicePreviewId = default) : EuiMessageBase
 {
     public readonly MalfAiModule Module = module;
     public readonly NetEntity Apc = apc;
     public readonly NetEntity? Source = source;
+    public readonly Guid OccupationPreviewId = occupationPreviewId;
+    public readonly Guid DevicePreviewId = devicePreviewId;
 }
 
 [Serializable, NetSerializable]
@@ -176,6 +179,7 @@ public sealed class MalfAiState : EuiStateBase
     public int LiveLinks;
     public List<MalfAiOperation> Operations = new();
     public NetEntity? DeviceSector;
+    public Guid DevicePreviewId;
     public List<MalfAiDeviceOption> Devices = new();
     public NetEntity[] DeviceSources = [];
     public int BastionRemaining;
@@ -184,8 +188,9 @@ public sealed class MalfAiState : EuiStateBase
     public int OccupationWarmup;
     public NetEntity? OccupationAnchor;
     public NetEntity? OccupationPreviewApc;
+    public Guid OccupationPreviewId;
     public bool OccupationCanStart;
-    public bool OccupationTargetReady;
+    public bool OccupationTargetReady => OccupationPreviewId != Guid.Empty;
     public NetEntity[] OccupationSources = [];
     public List<MalfAiDeviceOption> OccupationDevices = new();
     public int BorgHackStage;

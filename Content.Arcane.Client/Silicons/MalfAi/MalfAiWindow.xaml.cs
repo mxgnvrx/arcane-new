@@ -104,7 +104,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Siege.OnPressed += _ => InvokeAbility(MalfAiModule.Siege);
         BorgInvite.OnPressed += _ =>
         {
-            if (IsSpecialized() &&
+            if (!BorgInvite.Disabled && IsSpecialized() &&
                 _state is { Completed: false, BorgPending: false, BorgLinked: false, BorgRemaining: <= 0 } &&
                 _selectedApc is { } apc)
                 InviteBorg?.Invoke(apc);
@@ -114,8 +114,9 @@ public sealed partial class MalfAiWindow : FancyWindow
             if (IsSpecialized() && _state is { } state && (state.BorgPending || state.BorgLinked))
                 CancelBorg?.Invoke();
         };
-        SectorSelection.PrefixMargin = false;
-        ConfigureSectorSelectionLabel();
+        ConfigureSelectionLabel(SectorSelection);
+        ConfigureSelectionLabel(MajorOperation);
+        ConfigureSelectionLabel(MajorDevice);
         SectorSelection.OnItemSelected += OnSectorSelected;
         InitializeMajorControls();
     }
@@ -329,7 +330,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                 _collectingApc = null;
                 SectorSelection.Clear();
                 SectorSelection.AddItem(Loc.GetString("malf-ai-no-sectors"), 0);
-                ConfigureSectorOptionButtons();
+                ConfigureOptionButtons(SectorSelection, _sectorFullNames);
                 SectorSelection.SelectId(0);
                 SectorSelection.Disabled = true;
                 _showingEmptyPlaceholder = true;
@@ -369,7 +370,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                 selectedIndex = i;
         }
 
-        ConfigureSectorOptionButtons();
+        ConfigureOptionButtons(SectorSelection, _sectorFullNames);
         _selectedApc = _sectors[selectedIndex].Apc;
         SectorSelection.SelectId(selectedIndex);
         SectorSelection.Disabled = false;
@@ -377,9 +378,10 @@ public sealed partial class MalfAiWindow : FancyWindow
         SelectedApcChanged?.Invoke(specialized ? _selectedApc : null);
     }
 
-    private void ConfigureSectorSelectionLabel()
+    private static void ConfigureSelectionLabel(OptionButton selection)
     {
-        if (FindFirstLabel(SectorSelection) is not { } label)
+        selection.PrefixMargin = false;
+        if (FindFirstLabel(selection) is not { } label)
             return;
 
         label.StyleClasses.Remove(OptionButton.StyleClassOptionButton);
@@ -387,10 +389,10 @@ public sealed partial class MalfAiWindow : FancyWindow
         label.ClipText = true;
     }
 
-    private void ConfigureSectorOptionButtons()
+    private static void ConfigureOptionButtons(OptionButton selection, IReadOnlyList<string>? fullNames = null)
     {
         var index = 0;
-        ConfigureButtons(SectorSelection.OptionsScroll, ref index);
+        ConfigureButtons(selection.OptionsScroll, ref index);
 
         void ConfigureButtons(Control root, ref int current)
         {
@@ -402,7 +404,8 @@ public sealed partial class MalfAiWindow : FancyWindow
                     button.TextAlign = Label.AlignMode.Left;
                     button.ClipText = true;
                     button.HorizontalExpand = true;
-                    button.ToolTip = current < _sectorFullNames.Count ? _sectorFullNames[current] : null;
+                    button.ToolTip = fullNames == null ? button.Text
+                        : current < fullNames.Count ? fullNames[current] : null;
                     current++;
                     continue;
                 }
@@ -1121,6 +1124,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             ? Loc.GetString("malf-ai-borg-status-linked")
             : state.BorgPending
                 ? Loc.GetString("malf-ai-borg-status-pending")
+                : state.BorgHackStage > 0 ? Loc.GetString("malf-ai-major-borg-conflict")
                 : state.Completed
                     ? Loc.GetString("malf-ai-ui-reason-protocol-completed")
                     : state.BorgRemaining > 0
@@ -1133,7 +1137,8 @@ public sealed partial class MalfAiWindow : FancyWindow
                 : !state.Completed && state.BorgRemaining > 0
                     ? Loc.GetString("malf-ai-borg-invite-cooldown", ("seconds", state.BorgRemaining))
                     : Loc.GetString("malf-ai-borg-invite");
-        BorgInvite.Disabled = !specialized || state.Completed || !hasSelection || hasBorg || state.BorgRemaining > 0;
+        BorgInvite.Disabled = !specialized || state.Completed || !hasSelection || hasBorg ||
+                              state.BorgHackStage > 0 || state.BorgRemaining > 0;
         BorgCancel.Visible = specialized && hasBorg;
         BorgCancel.Text = Loc.GetString(state.BorgLinked ? "malf-ai-borg-break" : "malf-ai-borg-cancel");
         BorgCancel.Disabled = !specialized || !hasBorg;

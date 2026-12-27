@@ -73,6 +73,9 @@ public sealed partial class MalfAiTest
                 Assert.That(end.CantRecall, Is.True);
                 Assert.That(end.ExpectedShuttleLength, Is.EqualTo(MalfAiRuleSystem.CrisisEvacArrival));
                 end.CancelRoundEndCountdown(forceRecall: true);
+                Assert.That(end.IsRoundEndRequested(), Is.False);
+                Assert.That(end.CantRecall, Is.False);
+                Assert.That(end.CanCallOrRecall(), Is.False, "A forced recall still starts the cooldown.");
                 end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
                 var eta = end.ExpectedCountdownEnd;
                 Assert.That(sys.RequestCrisisEvacuation(eligible), Is.False);
@@ -87,6 +90,100 @@ public sealed partial class MalfAiTest
                 var end = SEntMan.System<RoundEndSystem>();
                 if (end.IsRoundEndRequested())
                     end.CancelRoundEndCountdown(forceRecall: true);
+                Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
+            });
+        }
+    }
+
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public async Task BreachLocksOnlyAnEligibleCountdownUntilAdminRecall(bool enabled, bool otherStation)
+    {
+        var wasEnabled = Config.GetCVar(CCVars.EmergencyShuttleEnabled);
+        var end = Server.System<RoundEndSystem>();
+        var cooldown = end.DefaultCooldownDuration;
+        try
+        {
+            await Server.WaitPost(() => Config.SetCVar(CCVars.EmergencyShuttleEnabled, true));
+            await WinWithBlackout();
+            TimeSpan? start = null, eta = null;
+            await Server.WaitAssertion(() =>
+            {
+                // Give the affected test station the real shuttle, optionally keeping a second owner.
+                var (primary, dock) = SEntMan.AllComponentsList<StationEmergencyShuttleComponent>()
+                    .Single(pair => pair.Component.EmergencyShuttle != null);
+                var home = SEntMan.CopyComponent(primary, _rule.Station, dock);
+                Assert.That(home.EmergencyShuttle, Is.EqualTo(dock.EmergencyShuttle));
+                if (!otherStation)
+                    SEntMan.RemoveComponent<StationEmergencyShuttleComponent>(primary);
+
+                end.DefaultCooldownDuration = TimeSpan.FromMilliseconds(100);
+                end.RequestRoundEnd(TimeSpan.FromMinutes(2));
+                start = end.LastCountdownStart;
+                eta = end.ExpectedCountdownEnd;
+                Assert.That(eta, Is.Not.Null);
+                Assert.That(end.CantRecall, Is.False);
+            });
+            await RunSeconds(0.5f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(end.CanCallOrRecall(), Is.True);
+                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+                if (!enabled)
+                    Config.SetCVar(CCVars.EmergencyShuttleEnabled, false);
+                _rule.CrisisDeadline = SGameTiming.CurTime;
+            });
+            await RunSeconds(1.5f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
+                Assert.That(_rule.FailedCircuits, Is.Positive);
+                Assert.That(end.LastCountdownStart, Is.EqualTo(start));
+                Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
+                var locked = enabled && !otherStation;
+                Assert.That(end.CantRecall, Is.EqualTo(locked));
+                Assert.That(end.CanCallOrRecall(), Is.EqualTo(!locked));
+                end.CancelRoundEndCountdown();
+                Assert.That(end.IsRoundEndRequested(), Is.EqualTo(locked));
+                if (locked)
+                {
+                    Assert.That(end.CantRecall, Is.True);
+                    Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
+                    end.CancelRoundEndCountdown(forceRecall: true);
+                }
+
+                Assert.That(end.IsRoundEndRequested(), Is.False);
+                Assert.That(end.CantRecall, Is.False);
+                Assert.That(end.CanCallOrRecall(), Is.False);
+            });
+            if (!enabled || otherStation)
+                return;
+
+            await RunSeconds(1.5f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(end.IsRoundEndRequested(), Is.False, "A resolved breach must not call again.");
+                Assert.That(end.CanCallOrRecall(), Is.True);
+                end.RequestRoundEnd(TimeSpan.FromMinutes(2));
+                Assert.That(end.IsRoundEndRequested(), Is.True);
+                Assert.That(end.CantRecall, Is.False);
+            });
+            await RunSeconds(0.5f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(end.CanCallOrRecall(), Is.True);
+                end.CancelRoundEndCountdown();
+                Assert.That(end.IsRoundEndRequested(), Is.False);
+            });
+        }
+        finally
+        {
+            await Server.WaitPost(() =>
+            {
+                if (end.IsRoundEndRequested())
+                    end.CancelRoundEndCountdown(forceRecall: true);
+                end.DefaultCooldownDuration = cooldown;
                 Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
             });
         }

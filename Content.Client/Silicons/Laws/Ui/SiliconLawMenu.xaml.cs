@@ -98,9 +98,23 @@ public sealed partial class SiliconLawMenu : FancyWindow
         _owner = uid;
 
         state.Laws.Sort();
+        // Arcane-Start
+        _selectedLaws.IntersectWith(state.Laws);
+        for (var remaining = _queuedLaws.Count; remaining > 0; remaining--)
+        {
+            var pending = _queuedLaws.Dequeue();
+            if (state.Laws.Contains(pending.law))
+                _queuedLaws.Enqueue(pending);
+        }
+        // Arcane-End
         LawDisplayContainer.Children.Clear();
         Version.Text = Loc.GetString("laws-window-footer-right", ("version", state.Version));
 
+        // Arcane-Start
+        var radioIndex = _selectedChatChannelIdx - SelectableChatChannels.Count;
+        var selectedRadioId = _selectableRadioChannels.ElementAtOrDefault(radioIndex)?.ID;
+        _selectableRadioChannels.Clear();
+        // Arcane-End
         LawChatChannelOption.Clear();
         foreach (var chatChannel in SelectableChatChannels)
         {
@@ -119,11 +133,26 @@ public sealed partial class SiliconLawMenu : FancyWindow
             }
         }
 
+        // Arcane-Start
+        if (radioIndex >= 0)
+        {
+            var newIndex = _selectableRadioChannels.FindIndex(channel => channel.ID == selectedRadioId);
+            if (newIndex < 0)
+            {
+                // Never redirect pending announcements to local chat.
+                _queuedLaws.Clear();
+                _selectedChatChannelIdx = 0;
+            }
+            else
+                _selectedChatChannelIdx = SelectableChatChannels.Count + newIndex;
+        }
+        // Arcane-End
         LawChatChannelOption.Select(_selectedChatChannelIdx);
 
         foreach (var law in state.Laws)
         {
             var control = new LawDisplay(law);
+            control.SetLawSelectedIndicators(_selectedLaws.Contains(law)); // Arcane
             control.OnPressed += _ =>
             {
                 if (_selectedLaws.Contains(law))

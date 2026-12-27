@@ -1,0 +1,194 @@
+#nullable enable
+using System.Linq;
+using Content.Client.Silicons.Laws.Ui;
+using Content.Shared.Chat;
+using Content.Shared.Radio;
+using Content.Shared.Silicons.Laws;
+using Content.Shared.Silicons.Laws.Components;
+using Robust.Client.Console;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Console;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Localization;
+
+namespace Content.IntegrationTests.Tests._Arcane;
+
+public sealed partial class MalfAiTest
+{
+    [Test]
+    public async Task OpenLawMenuKeepsAnnouncementDestinationAcrossChannelUpdates()
+    {
+        await StartStation();
+        NetEntity brain = default;
+        await Server.WaitPost(() => brain = SEntMan.GetNetEntity(_brain));
+        var law = new SiliconLaw { Order = 1, LawString = "law-crewsimov-1" };
+        var spoken = new List<string>();
+        void RecordSpeech(IConsoleShell shell, string command, string raw, string[] args)
+        {
+            if (command is "say" or "whisper")
+                spoken.Add($"{command} {args.Single()}");
+        }
+
+        SiliconLawMenu menu = null!;
+        OptionButton channels = null!;
+        Button selectAll = null!, announce = null!;
+        EntityUid owner = default;
+        var version = 0;
+        string engineering = null!;
+        await Client.WaitPost(() =>
+        {
+            owner = CEntMan.GetEntity(brain);
+            var prototype = CProtoMan.Index<RadioChannelPrototype>("Engineering");
+            engineering = $"say {SharedChatSystem.RadioChannelPrefix}{prototype.KeyCode} ";
+            menu = new SiliconLawMenu();
+            menu.OpenCentered();
+            channels = menu.FindControl<OptionButton>("LawChatChannelOption");
+            selectAll = menu.FindControl<Button>("LawSelectAllButton");
+            announce = menu.FindControl<Button>("LawAnnounceButton");
+            Client.ResolveDependency<IClientConsoleHost>().AnyCommandExecuted += RecordSpeech;
+        });
+        try
+        {
+            await Refresh(["Common"], 0);
+            await ClickButton(selectAll);
+            await Refresh(["Common", "Engineering"], 0);
+            await Pick(3);
+            await ClickButton(announce);
+            await CheckSpeech(engineering);
+
+            await ClickButton(announce);
+            await Refresh(["Engineering", "Common"], 2);
+            await CheckSpeech(engineering);
+
+            await Refresh(["Common", "Engineering"], 3);
+            await ClickButton(announce);
+            await Refresh(["Common"], 0);
+            await CheckSpeech(null);
+
+            await Pick(2);
+            await ClickButton(announce);
+            await CheckSpeech($"say {SharedChatSystem.RadioCommonPrefix} ");
+            await ClickButton(announce);
+            await Refresh(null, 0);
+            await CheckSpeech(null);
+
+            await Pick(1);
+            await ClickButton(announce);
+            await Refresh(["Engineering"], 1);
+            await CheckSpeech("whisper ");
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                Client.ResolveDependency<IClientConsoleHost>().AnyCommandExecuted -= RecordSpeech;
+                menu.Close();
+                menu.Dispose();
+            });
+        }
+
+        async Task Refresh(HashSet<ProtoId<RadioChannelPrototype>>? radios, int selected)
+        {
+            await Client.WaitAssertion(() =>
+            {
+                menu.Update(owner, new SiliconLawBuiState([law.ShallowClone()], radios, ++version));
+                Assert.That(channels.ItemCount, Is.EqualTo(2 + (radios?.Count ?? 0)));
+                Assert.That(channels.SelectedId, Is.EqualTo(selected));
+            });
+        }
+
+        async Task Pick(int index)
+        {
+            Button item = null!;
+            await Client.WaitAssertion(() =>
+                item = ControlDescendants(channels.OptionsScroll).OfType<Button>().ElementAt(index));
+            await ClickButton(channels);
+            await ClickButton(item);
+            await Client.WaitAssertion(() => Assert.That(channels.SelectedId, Is.EqualTo(index)));
+        }
+
+        async Task CheckSpeech(string? prefix)
+        {
+            await RunSeconds(4);
+            await Client.WaitAssertion(() =>
+            {
+                if (prefix == null)
+                    Assert.That(spoken, Is.Empty);
+                else
+                {
+                    Assert.That(spoken, Has.Count.EqualTo(1));
+                    Assert.That(spoken.Single(), Does.StartWith(prefix));
+                }
+                spoken.Clear();
+            });
+        }
+    }
+
+    [Test]
+    public async Task OpenLawMenuDropsRemovedAndReplacedAnnouncements()
+    {
+        await StartStation();
+        NetEntity brain = default;
+        await Server.WaitPost(() => brain = SEntMan.GetNetEntity(_brain));
+        var removed = new SiliconLaw { Order = 0, LawIdentifierOverride = "Ω", LawString = "law-crewsimov-1" };
+        var replaced = new SiliconLaw { Order = 1, LawString = "law-crewsimov-2" };
+        var ordinary = new SiliconLaw { Order = 2, LawString = "law-crewsimov-3" };
+        var replacement = new SiliconLaw { Order = 1, LawString = "law-corporate-1" };
+        var spoken = new List<string>();
+        void RecordSpeech(IConsoleShell shell, string command, string raw, string[] args)
+        {
+            if (command == "say")
+                spoken.AddRange(args);
+        }
+
+        SiliconLawMenu menu = null!;
+        EntityUid owner = default;
+        Button selectAll = null!, selectNone = null!, announce = null!;
+        await Client.WaitPost(() =>
+        {
+            owner = CEntMan.GetEntity(brain);
+            menu = new SiliconLawMenu();
+            menu.OpenCentered();
+            menu.Update(owner, new SiliconLawBuiState([removed, replaced, ordinary], null, 1));
+            selectAll = menu.FindControl<Button>("LawSelectAllButton");
+            selectNone = menu.FindControl<Button>("LawSelectNoneButton");
+            announce = menu.FindControl<Button>("LawAnnounceButton");
+            Client.ResolveDependency<IClientConsoleHost>().AnyCommandExecuted += RecordSpeech;
+        });
+        try
+        {
+            await ClickButton(selectAll);
+            await ClickButton(announce);
+            await Client.WaitAssertion(() =>
+            {
+                menu.Update(owner, new SiliconLawBuiState([replacement, ordinary.ShallowClone()], null, 2));
+                var rows = ControlDescendants(menu).OfType<LawDisplay>().ToArray();
+                Assert.That(rows.Select(row => row.Law), Is.EqualTo(new[] { replacement, ordinary }));
+                Assert.That(rows[0].HasStyleClass("positive"), Is.False);
+                Assert.That(rows[1].HasStyleClass("positive"), Is.True);
+            });
+
+            // Three queued laws take at most six seconds plus the button cooldown.
+            await RunSeconds(8);
+            await Client.WaitAssertion(() =>
+            {
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                Assert.That(spoken, Has.Count.EqualTo(1));
+                Assert.That(spoken.Single(), Does.EndWith(loc.GetString(ordinary.LawString)));
+            });
+            await ClickButton(selectNone);
+            await ClickButton(announce);
+            await RunSeconds(5);
+            await Client.WaitAssertion(() => Assert.That(spoken, Has.Count.EqualTo(1)));
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                Client.ResolveDependency<IClientConsoleHost>().AnyCommandExecuted -= RecordSpeech;
+                menu.Close();
+                menu.Dispose();
+            });
+        }
+    }
+}

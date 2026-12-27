@@ -1,5 +1,5 @@
 malf-ai-major-ui-occupation = Territorial occupation
-malf-ai-major-ui-occupation-hint = Establish a visible hostile node near the selected APC; up to six machines on its actual low-voltage circuit stop working. Link every APC source on that circuit, then preview the exact devices. The crew can destroy the node, reset it with a multitool, or retake any required APC.
+malf-ai-major-ui-occupation-hint = Deploys a visible relay near the selected APC to block up to six non-medical machines on its fully captured low-voltage circuit (all connected APC sources linked). Checking is free (0 CPU) but requires launch readiness. Starting deployment immediately charges 50 CPU, starts the 240 s cooldown, and alerts the station. When active, a sentry pulses every 10 s within 3 tiles after a red warning (destroy or disable with a multitool). Reset the relay (5 s), destroy it, EMP it, or reset any required APC to end occupation.
 malf-ai-major-ui-occupation-warmup = Deployment warning: { $seconds } s before occupation begins.
 malf-ai-major-ui-occupation-check = Check this APC
 malf-ai-major-ui-occupation-check-first = Check that the selected APC has working equipment and a safe deployment tile.

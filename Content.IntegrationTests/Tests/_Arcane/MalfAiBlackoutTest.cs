@@ -5,8 +5,11 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Light.Components;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Shared.APC;
 using Content.Shared.DeviceNetwork.Events;
 using Content.Shared.Emp;
+using Content.Shared.Examine;
+using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Light;
 using Content.Shared.Light.Components;
 using Content.Shared.Light.EntitySystems;
@@ -16,7 +19,10 @@ using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.Tools;
 using Content.Shared.VendingMachines;
 using Content.Shared.VendingMachines.Components;
+using Content.Shared.Verbs;
+using Content.Shared.Wires;
 using Robust.Server.GameObjects;
+using RecoveryAction = Content.Shared.DoAfter.DoAfter;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -161,6 +167,121 @@ public sealed partial class MalfAiTest
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
             Assert.That(SComp<VendingMachineEjectComponent>(manual).SuppressOrderPrediction, Is.True);
         });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task BlackoutAllowsLocalResetOnEitherFeederAfterCoreLoss(bool secondary)
+    {
+        var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 1;
+            StartFinale();
+        });
+        await RunSeconds(2);
+        EntityUid target = default;
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            var primary = apcs.Single(uid => SEntMan.HasComponent<MalfAiBlackoutComponent>(uid));
+            Assert.That(SComp<MalfAiBlackoutComponent>(primary).SourceApcs, Is.EquivalentTo(apcs));
+            target = secondary ? apcs.First(uid => SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(uid)) : primary;
+        });
+
+        await CheckLocalResetAfterCoreLoss(target);
+        await Server.WaitAssertion(() =>
+        {
+            foreach (var apc in apcs)
+            {
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(apc), Is.False);
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(apc), Is.False);
+            }
+            foreach (var machine in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+        });
+    }
+
+    private async Task CheckLocalResetAfterCoreLoss(EntityUid target)
+    {
+        var verbs = SEntMan.System<SharedVerbSystem>();
+        var wires = SEntMan.System<SharedWiresSystem>();
+        const string resetKey = "malf-ai-crisis-reset";
+        EntityUid user = default, tool = default;
+        RecoveryAction action = null!;
+        await Server.WaitAssertion(() =>
+        {
+            (user, tool) = StartRepairAt(target);
+            action = RunningToolAction(user, tool, target);
+            Assert.That(ResetVerb(), Is.Null, "A linked APC already offers the normal repair.");
+            Remove(_brain);
+            Insert(SpawnAtCenter("Intellicard"));
+            SEntMan.QueueDeleteEntity(_core);
+        });
+
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(_core), Is.True);
+            Assert.That(action.Cancelled, Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(target), Is.False);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            AssertBreakerDenied();
+            var text = SEntMan.System<ExamineSystemShared>().GetExamineText(target, user).ToString();
+            Assert.That(text, Does.Contain(Loc.GetString(resetKey)).And.Not.Contain(Loc.GetString("malf-ai-examine-details")));
+            Assert.That(verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb)).Select(v => v.Text),
+                Does.Not.Contain(Loc.GetString("malf-ai-repair")));
+            var reset = ResetVerb();
+            Assert.That(reset, Is.Not.Null);
+            verbs.ExecuteVerb(reset!, user, target);
+            action = RunningToolAction(user, tool, target);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertRunning(action);
+            Assert.That(SEntMan.System<SharedHandsSystem>().TryDrop(user, tool), Is.True);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(action.Cancelled, Is.True);
+            (user, tool) = StartRepairAt(target, verbKey: resetKey);
+            action = RunningToolAction(user, tool, target);
+            Assert.That(wires.TogglePanel(target, SComp<WiresPanelComponent>(target), false), Is.True);
+            Assert.That(ResetVerb(), Is.Null);
+        });
+        await RunSeconds((float) action.Args.Delay.TotalSeconds + 1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            (user, tool) = StartRepairAt(target, verbKey: resetKey);
+            action = RunningToolAction(user, tool, target);
+            var expected = new GetToolUseDelayEvent(tool, TimeSpan.FromSeconds(4));
+            SEntMan.EventBus.RaiseLocalEvent(user, ref expected);
+            Assert.That(action.Args.Delay, Is.EqualTo(expected.Delay));
+        });
+        await RunSeconds((float) action.Args.Delay.TotalSeconds + 1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(action.Completed, Is.True);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.Repairs, Is.Zero);
+            Assert.That(_rule.Samples, Is.Empty);
+            Assert.That(_rule.ProtectedUntil.ContainsKey(target), Is.False);
+            Assert.That(ResetVerb(), Is.Null);
+            AssertBreakerDenied();
+        });
+
+        Verb? ResetVerb() => verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb))
+            .SingleOrDefault(v => v.Text == Loc.GetString(resetKey));
+
+        void AssertBreakerDenied()
+        {
+            SEntMan.EventBus.RaiseLocalEvent(target, new ApcToggleMainBreakerMessage { Actor = user });
+            Assert.That(SComp<ApcComponent>(target).MainBreakerEnabled, Is.True);
+        }
     }
 
     [TestCase(true)]

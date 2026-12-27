@@ -56,10 +56,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void InitializeMajorBorgHack()
     {
-        SubscribeLocalEvent<SiliconLawBoundComponent, GetSiliconLawsEvent>(OnReadMajorBorgLaws,
-            after: [typeof(SiliconLawSystem)]);
-        SubscribeLocalEvent<MalfAiBorgHackComponent, IonStormLawsEvent>(OnMajorBorgIonLaws,
-            before: [typeof(SiliconLawSystem)]);
+        SubscribeLocalEvent<MalfAiBorgHackComponent, GetEffectiveSiliconLawsEvent>(OnReadMajorBorgLaws);
         SubscribeLocalEvent<MalfAiBorgHackComponent, ExaminedEvent>(OnExamineMajorBorgHack);
         SubscribeLocalEvent<MalfAiBorgHackComponent, GetVerbsEvent<AlternativeVerb>>(OnPurgeMajorBorgVerb);
         SubscribeLocalEvent<MalfAiBorgHackComponent, MalfAiBorgResetEvent>(OnPurgeMajorBorgHack);
@@ -130,8 +127,6 @@ public sealed partial class MalfAiRuleSystem
         if (best is not { } found)
             return false;
 
-        // Materialize any stock slaved-borg law before projecting a private copy.
-        _hackLaws.GetLaws(found.Body);
         var hack = EnsureComp<MalfAiBorgHackComponent>(found.Body);
         hack.Rule = rule;
         hack.Identity = found;
@@ -229,35 +224,20 @@ public sealed partial class MalfAiRuleSystem
 
         TryComp<IntrinsicRadioTransmitterComponent>(borg, out var radio);
         _hackUi.SetUiState(borg, SiliconLawsUiKey.Key,
-            new SiliconLawBuiState(_hackLaws.GetLaws(borg, bound).Laws, radio?.Channels, bound.Version));
+            new SiliconLawBuiState(_hackLaws.GetEffectiveLaws(borg, bound), radio?.Channels, bound.Version));
     }
 
     // Project the highest-priority law for this occupied chassis only. Never write into a
     // possibly shared lawboard, set Subverted, take over its session or remove someone else's role.
-    private void OnReadMajorBorgLaws(Entity<SiliconLawBoundComponent> ent, ref GetSiliconLawsEvent args)
+    private void OnReadMajorBorgLaws(Entity<MalfAiBorgHackComponent> ent, ref GetEffectiveSiliconLawsEvent args)
     {
-        if (!args.Handled)
-            return;
-
-        // A moderator can save an old law-editor snapshot. Our reserved display key is
-        // ephemeral even if such a snapshot is written back; preserve all actual laws.
-        args.Laws.Laws.RemoveAll(static l => l.LawString == MajorBorgDirective);
-        if (GameTicker.RunLevel != GameRunLevel.InRound || args.Entity != ent.Owner ||
-            !TryComp<MalfAiBorgHackComponent>(ent.Owner, out var hack) ||
+        var hack = ent.Comp;
+        if (GameTicker.RunLevel != GameRunLevel.InRound ||
             !hack.Installed || hack.Rule is not { } rule || Timing.CurTime >= hack.Deadline ||
             !MajorBorgIdentityValid(hack, rule))
             return;
 
-        var effective = args.Laws.Clone();
-        effective.Laws.Insert(0, new SiliconLaw { LawString = MajorBorgDirective, Order = -2, LawIdentifierOverride = "Ω" });
-        args.Laws = effective;
-    }
-
-    private void OnMajorBorgIonLaws(Entity<MalfAiBorgHackComponent> ent, ref IonStormLawsEvent args)
-    {
-        // Ion storms clone the effective lawset before applying their own changes. Do not
-        // let a random event turn this temporary directive into a permanent law.
-        args.Lawset.Laws.RemoveAll(static l => l.LawString == MajorBorgDirective);
+        args.Laws.Insert(0, new SiliconLaw { LawString = MajorBorgDirective, Order = -2, LawIdentifierOverride = "Ω" });
     }
 
     private void OnExamineMajorBorgHack(Entity<MalfAiBorgHackComponent> ent, ref ExaminedEvent args)

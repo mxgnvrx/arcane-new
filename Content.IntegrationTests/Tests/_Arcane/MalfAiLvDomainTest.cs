@@ -10,6 +10,7 @@ using Content.Shared.Damage.Components;
 using Content.Shared.DeviceNetwork.Components;
 using Content.Shared.DeviceNetwork.Events;
 using Content.Shared.Mind;
+using Content.Shared.Power.EntitySystems;
 using Content.Shared.StationAi;
 using Content.Shared.SurveillanceCamera;
 using Content.Shared.SurveillanceCamera.Components;
@@ -248,5 +249,141 @@ public sealed partial class MalfAiTest
                 0, null, 0, address, (camera, SComp<DeviceNetworkComponent>(camera)), payload);
             SEntMan.EventBus.RaiseLocalEvent(monitor, ref packet);
         }
+    }
+
+    [Test]
+    public async Task SectorIsolationChecksEveryBeaconOnExpandedLvCircuitsWithoutBreakingPrimaryCircuit()
+    {
+        await StartSabotage();
+        EntityUid scienceSharedApc = default, cargoSharedApc = default;
+        EntityUid sciencePrimaryMachine = default, scienceSharedMachine = default, cargoMachine = default;
+        EntityUid cableCut = default;
+        await Server.WaitAssertion(() =>
+        {
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (_center.EntityId, SComp<MapGridComponent>(_center.EntityId));
+            var floor = maps.GetTileRef(grid, _center).Tile;
+            for (var x = 0; x <= 13; x++)
+            for (var y = -1; y <= 2; y++)
+                maps.SetTile(grid, new Vector2i(x, y), floor);
+
+            SpawnAtCenter("DefaultStationBeaconScience");
+            SpawnMajorLv("DefaultStationBeaconCargoReception", 12, 0);
+
+            var cargoCamera = SpawnMajorLv("SurveillanceCameraEngineering", 11, 0);
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(cargoCamera, false);
+
+            // Separate shared LV circuit spanning Science (x=5) and Cargo (x=12), disconnected from _apc at x=0.
+            for (var x = 5; x <= 12; x++)
+            {
+                var cable = SpawnMajorLv("CableApcExtension", x, 0);
+                if (x == 8)
+                    cableCut = cable;
+            }
+
+            scienceSharedApc = SpawnMajorLv("APCBasic", 5, 0);
+            cargoSharedApc = SpawnMajorLv("APCBasic", 12, 0);
+            var batteries = SEntMan.System<SharedBatterySystem>();
+            foreach (var apc in new[] { _apc, scienceSharedApc, cargoSharedApc })
+            {
+                batteries.SetMaxCharge(apc, 1_000_000);
+                batteries.SetCharge(apc, 1_000_000);
+            }
+
+            sciencePrimaryMachine = SpawnMajorLv("Autolathe", 0, 1);
+            scienceSharedMachine = SpawnMajorLv("Protolathe", 5, 1);
+            cargoMachine = SpawnMajorLv("ComputerCargoOrders", 12, 1);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() => Capture(scienceSharedApc));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(cargoSharedApc));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Keys, Is.EquivalentTo(new[] { _apc, scienceSharedApc, cargoSharedApc }));
+            var primaryNet = SComp<ApcComponent>(_apc).Net;
+            var sharedNet = SComp<ApcComponent>(scienceSharedApc).Net;
+            Assert.That(sharedNet, Is.InstanceOf<ApcNet>());
+            Assert.That(sharedNet, Is.Not.SameAs(primaryNet));
+            Assert.That(SComp<ApcComponent>(cargoSharedApc).Net, Is.SameAs(sharedNet));
+            Assert.That(((ApcNet) sharedNet!).Apcs.Select(a => a.Owner),
+                Is.EquivalentTo(new[] { scienceSharedApc, cargoSharedApc }));
+
+            Assert.That(SComp<ApcPowerReceiverComponent>(sciencePrimaryMachine).Provider?.Net, Is.SameAs(primaryNet));
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).Provider?.Net, Is.SameAs(sharedNet));
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).Provider?.Net, Is.SameAs(sharedNet));
+            foreach (var machine in new[] { sciencePrimaryMachine, scienceSharedMachine, cargoMachine })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).Powered, Is.True);
+
+            // Selecting the Science primary APC must not expand into a separate shared Science+Cargo circuit.
+            UseDeception(MalfAiModule.SectorIsolation);
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.SectorIsolationCost));
+            Assert.That(_rule.MajorIsolations.Keys, Is.EquivalentTo(new[] { sciencePrimaryMachine }));
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(sciencePrimaryMachine).ExternalCircuitIsolated, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(sciencePrimaryMachine).Powered, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).Powered, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).Powered, Is.True);
+
+            // Splitting the shared circuit leaves a pure Science neighbor circuit: normal same-area expansion must work.
+            SEntMan.DeleteEntity(cableCut);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcComponent>(scienceSharedApc).Net,
+                Is.Not.SameAs(SComp<ApcComponent>(cargoSharedApc).Net));
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).Powered, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).Powered, Is.True);
+
+            _rule.MajorIsolationReady = TimeSpan.Zero;
+            _role.Cpu = 80;
+            UseDeception(MalfAiModule.SectorIsolation);
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.SectorIsolationCost));
+            Assert.That(_rule.MajorIsolations.Keys,
+                Is.EquivalentTo(new[] { sciencePrimaryMachine, scienceSharedMachine }));
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).ExternalCircuitIsolated, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).Powered, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).Powered, Is.True);
+
+            // Reconnecting the shared circuit and targeting it directly still isolates the physical primary circuit.
+            SpawnMajorLv("CableApcExtension", 8, 0);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcComponent>(scienceSharedApc).Net,
+                Is.SameAs(SComp<ApcComponent>(cargoSharedApc).Net));
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).Powered, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).Powered, Is.True);
+
+            _rule.MajorIsolationReady = TimeSpan.Zero;
+            _role.Cpu = 80;
+            _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.SectorIsolation,
+                SEntMan.GetNetEntity(scienceSharedApc)));
+            Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.SectorIsolationCost));
+            Assert.That(_rule.MajorIsolations.Keys,
+                Is.EquivalentTo(new[] { sciencePrimaryMachine, scienceSharedMachine, cargoMachine }));
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).ExternalCircuitIsolated, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(scienceSharedMachine).Powered, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).ExternalCircuitIsolated, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(cargoMachine).Powered, Is.False);
+        });
     }
 }

@@ -303,6 +303,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnBlackoutShutdown(Entity<MalfAiBlackoutComponent> ent, ref ComponentShutdown args)
     {
+        CancelToolAttempts(ent.Comp);
         EndFinaleCircuitIsolation(ent.Comp);
         UpdateBlackoutTargets(ent.Comp);
         foreach (var source in ent.Comp.SourceApcs)
@@ -316,14 +317,14 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
-    private void OnBlackoutSourceExamine(Entity<MalfAiBlackoutSourceComponent> ent, ref ExaminedEvent args)
-    {
-        if (ent.Comp.Effect != null)
-            args.PushText(Loc.GetString("malf-ai-blackout-examine"));
-    }
+    private void OnBlackoutSourceExamine(Entity<MalfAiBlackoutSourceComponent> ent, ref ExaminedEvent args) =>
+        ExamineBlackout(ent.Owner, ent.Comp.Effect, ref args);
 
-    private void OnBlackoutSourceShutdown(Entity<MalfAiBlackoutSourceComponent> ent, ref ComponentShutdown args) =>
+    private void OnBlackoutSourceShutdown(Entity<MalfAiBlackoutSourceComponent> ent, ref ComponentShutdown args)
+    {
+        CancelToolAttempts(ent.Comp);
         EndSharedBlackout(ent.Comp);
+    }
 
     private void OnBlackoutSourceBreaker(EntityUid uid, MalfAiBlackoutSourceComponent marker, ApcToggleMainBreakerMessage args) =>
         CheckSharedBlackoutBreaker(uid, marker);
@@ -344,9 +345,15 @@ public sealed partial class MalfAiRuleSystem
 
     private void EndSharedBlackout(MalfAiBlackoutSourceComponent marker)
     {
-        if (marker.Effect is { } effect && !TerminatingOrDeleted(effect.Owner) &&
-            TryComp<MalfAiBlackoutComponent>(effect.Owner, out var current) && ReferenceEquals(effect, current))
-            RemComp<MalfAiBlackoutComponent>(effect.Owner);
+        if (marker.Effect is { } effect && BlackoutOwner(effect) is { } owner)
+            RemComp<MalfAiBlackoutComponent>(owner);
+    }
+
+    private EntityUid? BlackoutOwner(MalfAiBlackoutComponent effect)
+    {
+        var owner = effect.Owner;
+        return !TerminatingOrDeleted(owner) && TryComp<MalfAiBlackoutComponent>(owner, out var current) &&
+               ReferenceEquals(effect, current) ? owner : null;
     }
 
     private bool FinaleDomainStillIntact(EntityUid source, MalfAiBlackoutComponent effect)
@@ -441,9 +448,21 @@ public sealed partial class MalfAiRuleSystem
             args.Cancelled = true;
     }
 
-    private void OnBlackoutExamine(Entity<MalfAiBlackoutComponent> ent, ref ExaminedEvent args)
+    private bool ActiveBlackoutSource(EntityUid uid, MalfAiBlackoutComponent effect) =>
+        IsPendingCrisis(effect.Rule) && Timing.CurTime < effect.Rule.CrisisDeadline &&
+        effect.SourceApcs.Contains(uid) && BlackoutOwner(effect) is { } owner && FinaleDomainStillIntact(owner, effect);
+
+    private void OnBlackoutExamine(Entity<MalfAiBlackoutComponent> ent, ref ExaminedEvent args) =>
+        ExamineBlackout(ent.Owner, ent.Comp, ref args);
+
+    private void ExamineBlackout(EntityUid uid, MalfAiBlackoutComponent? effect, ref ExaminedEvent args)
     {
+        if (effect == null || !ActiveBlackoutSource(uid, effect))
+            return;
+
         args.PushText(Loc.GetString("malf-ai-blackout-examine"));
+        if (args.IsInDetailsRange && !HasComp<MalfAiLinkedComponent>(uid))
+            args.PushText(Loc.GetString("malf-ai-crisis-examine-local"));
     }
 
     private bool HasOverload(EntityUid uid) =>

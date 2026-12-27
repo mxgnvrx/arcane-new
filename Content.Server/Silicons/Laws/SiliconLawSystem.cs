@@ -118,7 +118,7 @@ public sealed partial class SiliconLawSystem : SharedSiliconLawSystem
         TryComp(uid, out IntrinsicRadioTransmitterComponent? intrinsicRadio);
         var radioChannels = intrinsicRadio?.Channels;
 
-        var state = new SiliconLawBuiState(GetLaws(uid).Laws, radioChannels, component.Version);
+        var state = new SiliconLawBuiState(GetEffectiveLaws(uid, component), radioChannels, component.Version); // Arcane-Edit: GetLaws(uid).Laws > GetEffectiveLaws(uid, component)
         _userInterface.SetUiState(args.Entity, SiliconLawsUiKey.Key, state);
     }
 
@@ -199,6 +199,16 @@ public sealed partial class SiliconLawSystem : SharedSiliconLawSystem
         if (_roles.MindHasRole<SubvertedSiliconRoleComponent>(mindId))
             _roles.MindRemoveRole<SubvertedSiliconRoleComponent>(mindId);
     }
+
+    // Arcane-Start
+    // Temporary directives belong to the viewer, never to the editor or ion storm input.
+    public List<SiliconLaw> GetEffectiveLaws(EntityUid uid, SiliconLawBoundComponent? component = null)
+    {
+        var ev = new GetEffectiveSiliconLawsEvent([.. GetLaws(uid, component).Laws]);
+        RaiseLocalEvent(uid, ref ev);
+        return ev.Laws;
+    }
+    // Arcane-End
 
     public SiliconLawset GetLaws(EntityUid uid, SiliconLawBoundComponent? component = null)
     {
@@ -415,6 +425,12 @@ public sealed partial class SiliconLawSystem : SharedSiliconLawSystem
     }
 }
 
+// Arcane-Start
+/// <summary>Insert temporary laws into this display list without modifying the provider's entries.</summary>
+[ByRefEvent]
+public readonly record struct GetEffectiveSiliconLawsEvent(List<SiliconLaw> Laws);
+// Arcane-End
+
 [ToolshedCommand, AdminCommand(AdminFlags.Admin)]
 public sealed class LawsCommand : ToolshedCommand
 {
@@ -435,7 +451,7 @@ public sealed class LawsCommand : ToolshedCommand
     {
         _law ??= GetSys<SiliconLawSystem>();
 
-        foreach (var law in _law.GetLaws(lawbound).Laws)
+        foreach (var law in _law.GetEffectiveLaws(lawbound)) // Arcane-Edit: GetLaws(lawbound).Laws > GetEffectiveLaws(lawbound)
         {
             yield return $"law {law.LawIdentifierOverride ?? law.Order.ToString()}: {Loc.GetString(law.LawString)}";
         }

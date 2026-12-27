@@ -22,9 +22,65 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
-    private void UseMajorDevice(EntityUid target, EntityUid? source = null) =>
-        _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation,
-            SEntMan.GetNetEntity(target), SEntMan.GetNetEntity(source ?? _apc)));
+    private void UseMajorDevice(EntityUid target, EntityUid? source = null, Guid? previewId = null)
+    {
+        var window = _rule.Window!;
+        window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation,
+            SEntMan.GetNetEntity(target), SEntMan.GetNetEntity(source ?? _apc),
+            devicePreviewId: previewId ?? window.DevicePreviewId));
+    }
+
+    [Test]
+    public async Task DeviceIsolationRejectsOldScanAfterSameApcGainsAnotherSupply()
+    {
+        await StartSabotage();
+        EntityUid machine = default, second = default;
+        Guid shown = default;
+        await Server.WaitAssertion(() =>
+        {
+            BuildMajorLvLine();
+            machine = SpawnMajorLv("Autolathe", 7);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(_netApc));
+            var scan = DeceptionState();
+            shown = scan.DevicePreviewId;
+            Assert.That(shown, Is.Not.EqualTo(Guid.Empty));
+            Assert.That(scan.DeviceSources, Is.EqualTo(new[] { _netApc }));
+            Assert.That(scan.Devices.Select(x => x.Id), Does.Contain(SEntMan.GetNetEntity(machine)));
+            second = SpawnMajorLv("APCBasic", 4);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            var window = _rule.Window!;
+            var balance = (_role.Cpu, _rule.CpuSpent, _rule.MajorIsolationReady);
+            window.HandleMessage(new MalfAiDeviceListMessage(_netApc));
+            var current = window.DevicePreviewId;
+            Assert.That(current, Is.Not.EqualTo(Guid.Empty).And.Not.EqualTo(shown));
+
+            // The new scan has not reached the client. Both clicks name the same machine and APC.
+            UseMajorDevice(machine, previewId: shown);
+            UseMajorDevice(machine, previewId: Guid.Empty);
+            Assert.That((_role.Cpu, _rule.CpuSpent, _rule.MajorIsolationReady), Is.EqualTo(balance));
+            Assert.That(_rule.MajorIsolations, Is.Empty);
+            var scan = DeceptionState();
+            Assert.That(scan.DevicePreviewId, Is.EqualTo(current));
+            Assert.That(scan.DeviceSector, Is.EqualTo(_netApc));
+            Assert.That(scan.DeviceSources, Is.EquivalentTo(new[] { _netApc, SEntMan.GetNetEntity(second) }));
+            Assert.That(scan.Devices.Select(x => x.Id), Does.Contain(SEntMan.GetNetEntity(machine)));
+
+            UseMajorDevice(machine, previewId: scan.DevicePreviewId);
+            Assert.That(_rule.MajorIsolations[machine].SourceApcs, Is.EquivalentTo(new[] { _apc, second }));
+            const int cost = MalfAiRuleComponent.DeviceIsolationCost;
+            Assert.That((_role.Cpu, _rule.CpuSpent), Is.EqualTo((balance.Cpu - cost, balance.CpuSpent + cost)));
+            Assert.That(_rule.MajorIsolationReady, Is.GreaterThan(balance.MajorIsolationReady));
+        });
+    }
 
     [Test]
     public async Task MajorIsolationAffectsTheChosenMachineAndHonorsItsLocalSwitchAfterRecovery()

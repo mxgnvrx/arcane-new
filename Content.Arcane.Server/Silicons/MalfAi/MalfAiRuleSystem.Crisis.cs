@@ -106,16 +106,15 @@ public sealed partial class MalfAiRuleSystem
         rule.FailedCircuits = rule.Fuses.Count;
         _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-crisis-breached",
             ("sectors", string.Join(", ", sectors))));
-        RequestCrisisEvacuation(rule.Station);
+        RequestCrisisEvacuation(rule.Station, rule.Crisis);
     }
 
     // The upstream emergency-shuttle timer is global: refuse to hijack another station's
     // evacuation, recall policy, or timer, and never fall back to a hard round end.
-    internal bool RequestCrisisEvacuation(EntityUid station)
+    internal bool RequestCrisisEvacuation(EntityUid station, MalfAiCrisisOutcome crisis = MalfAiCrisisOutcome.None)
     {
         if (GameTicker.RunLevel != GameRunLevel.InRound || IsRemoving(station) ||
             !_config.GetCVar(CCVars.EmergencyShuttleEnabled) || _crisisShuttle.EmergencyShuttleArrived ||
-            _crisisRoundEnd.IsRoundEndRequested() ||
             !TryComp<StationEmergencyShuttleComponent>(station, out var home) ||
             home.EmergencyShuttle is not { } shuttle || IsRemoving(shuttle) || !HasComp<ShuttleComponent>(shuttle))
             return false;
@@ -125,6 +124,19 @@ public sealed partial class MalfAiRuleSystem
         {
             if (uid != station && !IsRemoving(uid) && other.EmergencyShuttle is { } second && !IsRemoving(second))
                 return false;
+        }
+
+        if (_crisisRoundEnd.IsRoundEndRequested())
+        {
+            // Only a committed breach locks an existing evacuation. Keep its timer and cooldown intact.
+            if (crisis == MalfAiCrisisOutcome.Breached && !_crisisRoundEnd.CantRecall &&
+                _crisisRoundEnd.ExpectedCountdownEnd != null)
+            {
+                _crisisRoundEnd.CantRecall = true;
+                RaiseLocalEvent(RoundEndSystemChangedEvent.Default);
+            }
+
+            return false;
         }
 
         _crisisRoundEnd.RequestRoundEnd(CrisisEvacArrival, checkCooldown: false, cantRecall: true);

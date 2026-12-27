@@ -105,10 +105,11 @@ public sealed partial class MalfAiRuleSystem
                 selected.Count + sources.Length > MalfAiRuleComponent.SectorIsolationApcs)
                 continue;
 
-            // A shared circuit must fit inside the original footprint of the initiating APC too.
+            // Every source on an expanded circuit must stay inside the initiating APC's footprint and named area.
             if (sources.Any(source => selected.Contains(source) ||
                     Vector2.DistanceSquared(origin.LocalPosition, Transform(source).LocalPosition) >
-                    MajorDomainSourceRadius * MajorDomainSourceRadius))
+                    MajorDomainSourceRadius * MajorDomainSourceRadius ||
+                    GetStockArea(source)?.Id != area.Id))
                 continue;
 
             domains.Add((neighbor.Apc, net, sources));
@@ -256,7 +257,36 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnMajorMachineExamine(Entity<MalfAiMachineIsolationComponent> ent, ref ExaminedEvent args)
     {
-        if (ent.Comp.Owners.Count != 0 && args.IsInDetailsRange)
+        if (ent.Comp.Owners.Count == 0 || !args.IsInDetailsRange)
+            return;
+
+        var hasFinale = false;
+        var hasOther = false;
+        var minFinaleSources = int.MaxValue;
+        foreach (var owner in ent.Comp.Owners)
+        {
+            if (owner is MalfAiBlackoutComponent blackout)
+            {
+                if (blackout.Deleted)
+                    continue;
+
+                hasFinale = true;
+                minFinaleSources = Math.Min(minFinaleSources, blackout.SourceApcs.Length);
+            }
+            else
+            {
+                hasOther = true;
+            }
+        }
+
+        if (hasFinale)
+        {
+            args.PushText(Loc.GetString("malf-ai-major-device-examine-finale",
+                ("sources", Math.Max(1, minFinaleSources))));
+            return;
+        }
+
+        if (hasOther)
             args.PushText(Loc.GetString("malf-ai-major-device-examine"));
     }
 

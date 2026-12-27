@@ -293,6 +293,7 @@ namespace Content.Server.RoundEnd
 
             _countdownTokenSource.Cancel();
             _countdownTokenSource = null;
+            CantRecall = false; // Arcane
 
             var what = machine != null ? $" with {ToPrettyString(machine.Value):entity} " : "";
             if (requester != null)

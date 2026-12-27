@@ -16,12 +16,13 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
     internal TimeSpan NextDeviceScan;
     internal TimeSpan NextOccupationScan;
     internal NetEntity? OccupationPreviewApc;
-    internal bool OccupationTargetReady;
+    internal Guid OccupationPreviewId;
     internal ApcNet? OccupationNetwork;
     internal EntityUid[] OccupationSources = [];
     internal EntityUid[] OccupationMachineIds = [];
     internal List<MalfAiDeviceOption> OccupationDevices = new();
     internal NetEntity? DeviceSector;
+    internal Guid DevicePreviewId;
     internal ApcNet? DeviceNetwork;
     internal EntityUid[] DeviceSources = [];
     internal List<MalfAiDeviceOption> Devices = new();
@@ -29,7 +30,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
     internal void ResetOccupationPreview()
     {
         OccupationPreviewApc = null;
-        OccupationTargetReady = false;
+        OccupationPreviewId = default;
         OccupationNetwork = null;
         OccupationSources = [];
         OccupationMachineIds = [];
@@ -39,6 +40,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
     internal void ResetDevicePreview()
     {
         DeviceSector = null;
+        DevicePreviewId = default;
         DeviceNetwork = null;
         DeviceSources = [];
         Devices.Clear();
@@ -162,6 +164,13 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 system.PreviewOccupation(rule, role, this, preview.Apc);
                 return;
             case MalfAiAbilityMessage { Module: MalfAiModule.Occupation } occupation:
+                // A delayed click must neither authorize nor discard a newer plan.
+                if (occupation.OccupationPreviewId == Guid.Empty || occupation.OccupationPreviewId != OccupationPreviewId)
+                {
+                    system.RejectMajorPreview(brain);
+                    MarkDirty();
+                    return;
+                }
                 if (system.MatchesOccupationPreview(rule, role, this, occupation.Apc))
                     system.TryUseAbility(rule, brain, occupation.Module, occupation.Apc);
                 else
@@ -174,7 +183,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 system.ScanMajorDevices(rule, this, scan.Apc);
                 return;
             case MalfAiAbilityMessage { Module: MalfAiModule.DeviceIsolation } device:
-                if (system.MatchesMajorDevicePreview(rule, this, device.Apc, device.Source, out var source))
+                if (system.MatchesMajorDevicePreview(rule, this, device, out var source))
                     system.TryUseAbility(rule, brain, device.Module, device.Apc, source);
                 else
                     system.RejectMajorPreview(brain);

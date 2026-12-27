@@ -130,7 +130,9 @@ public sealed partial class MalfAiRuleSystem
 
         if (module == MalfAiModule.BorgHack)
         {
-            if (!TryStartMajorBorgHack(rule, brain, target))
+            if (rule.Borg != null)
+                _popup.PopupCursor(Loc.GetString("malf-ai-major-borg-conflict"), brain);
+            else if (!TryStartMajorBorgHack(rule, brain, target))
                 _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
             return;
         }
@@ -399,15 +401,17 @@ public sealed partial class MalfAiRuleSystem
     private void TickAbilities(MalfAiRuleComponent rule, MalfAiRoleComponent role)
     {
         TickMajorSabotage(rule);
-        if (rule.Window != null)
+        if (rule.Window is { } window)
         {
             var cooldown = MajorUiCountdown(rule, role) + SecondsLeft(rule.BorgReady) +
                            SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
                            SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
                            DecoySecondsLeft(rule, role) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
                            SecondsLeft(role.ScoutReady) + SecondsLeft(role.SensorReady) + SecondsLeft(role.OverloadReady);
-            if (rule.LastCooldown != cooldown)
-                rule.Window.MarkDirty();
+            // A rebuilt LV network can retain all its APCs. Let the next state drop only the stale previews.
+            if (rule.LastCooldown != cooldown || !role.Completed &&
+                (window.DeviceNetwork is { Removed: true } || window.OccupationNetwork is { Removed: true }))
+                window.MarkDirty();
             rule.LastCooldown = cooldown;
         }
 

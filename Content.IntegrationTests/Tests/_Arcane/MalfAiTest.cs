@@ -335,6 +335,41 @@ public sealed partial class MalfAiTest : GameTest
         });
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task QuotaExcludesRestrictedApcsButCountsOpenBreakers(bool restrictedOnly)
+    {
+        await StartStation();
+        await Server.WaitAssertion(() =>
+        {
+            SpawnAtCenter("APCXenoborg");
+            if (restrictedOnly)
+                SEntMan.DeleteEntity(_apc);
+            else
+            {
+                SpawnAtCenter("APCBasic");
+                SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+                Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
+            }
+
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
+        });
+        await RunTicksSync(4);
+        await Server.WaitAssertion(() =>
+        {
+            if (restrictedOnly)
+            {
+                AssertNoRole();
+                return;
+            }
+
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.True);
+            Assert.That(_rule.Required, Is.EqualTo(2));
+        });
+    }
+
     [Test]
     public async Task QuotaRequiresWorkingCameraCoverage()
     {

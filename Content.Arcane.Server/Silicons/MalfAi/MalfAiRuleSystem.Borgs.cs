@@ -60,9 +60,17 @@ public sealed partial class MalfAiRuleSystem
 
     internal void InviteBorg(MalfAiRuleComponent rule, EntityUid brain, ICommonSession owner, NetEntity apc)
     {
-        if (rule.Borg != null || _majorBorgHacks.ContainsKey(rule) || Timing.CurTime < rule.BorgReady ||
-            !CanUseShop(rule, brain, owner, out var role) || role.Completed ||
+        if (!CanUseShop(rule, brain, owner, out var role) || role.Completed ||
             role.Specialization == MalfAiSpecialization.None)
+            return;
+
+        if (_majorBorgHacks.ContainsKey(rule))
+        {
+            _popup.PopupCursor(Loc.GetString("malf-ai-major-borg-conflict"), owner);
+            return;
+        }
+
+        if (rule.Borg != null || Timing.CurTime < rule.BorgReady)
             return;
 
         if (TryGetEntity(apc, out var resolved) && resolved is { } source && IsLiveLink(rule, source))

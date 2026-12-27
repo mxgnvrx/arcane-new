@@ -302,6 +302,20 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task SignalAllowsLocalResetAfterCoreLossWithoutBreakerAccess()
+    {
+        await WinExtractionAsync();
+        EntityUid source = default;
+        await Server.WaitAssertion(() => source = GetSignalSources().Single());
+        await CheckLocalResetAfterCoreLoss(source);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(GetSignalSources(), Is.Empty);
+            Assert.That(GetSignalDrones(), Is.Empty);
+        });
+    }
+
+    [Test]
     public async Task SignalLosesRepairedAndBrieflyDisconnectedSources()
     {
         var apcs = await WinExtractionAsync();

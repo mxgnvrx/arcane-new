@@ -8,13 +8,21 @@ using Content.Server.Power.EntitySystems;
 using Content.Server.Power.NodeGroups;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Systems;
+using Content.Shared.Examine;
+using Content.Shared.FixedPoint;
 using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Interaction;
 using Content.Shared.Maps;
+using Content.Shared.Physics;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Tools;
 using Content.Shared.Verbs;
+using Content.Shared.Weapons.Ranged.Systems;
+using Content.Shared.Wires;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Physics;
+using Robust.Shared.Physics.Systems;
 
 namespace Content.IntegrationTests.Tests._Arcane;
 
@@ -96,7 +104,8 @@ public sealed partial class MalfAiTest
     {
         var net = SEntMan.GetNetEntity(apc);
         _rule.Window!.HandleMessage(new MalfAiOccupationPreviewMessage(net));
-        _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, net));
+        _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, net,
+            occupationPreviewId: DeceptionState().OccupationPreviewId));
     }
 
     private async Task<MalfAiOccupation> ActivateOccupation(EntityUid apc)
@@ -248,6 +257,147 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task OccupationNodeCanBeShotFromRangeWithoutBlockingPassageOrAdjacentApcAccess()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        var occupation = await ActivateOccupation(apc);
+        EntityUid shooter = default, laser = default, bullet = default;
+        Vector2 shotDir = default;
+        FixedPoint2 damageAfterLaser = FixedPoint2.Zero;
+
+        await Server.WaitAssertion(() =>
+        {
+            var maps = SEntMan.System<SharedMapSystem>();
+            var xforms = SEntMan.System<SharedTransformSystem>();
+            var turf = SEntMan.System<TurfSystem>();
+            var physics = SEntMan.System<SharedPhysicsSystem>();
+            var interaction = SEntMan.System<SharedInteractionSystem>();
+            var gridComp = SComp<MapGridComponent>(occupation.Grid);
+            var nodeCoords = SComp<TransformComponent>(occupation.Node).Coordinates;
+            var apcCoords = SComp<TransformComponent>(apc).Coordinates;
+            var nodeTile = maps.LocalToTile(occupation.Grid, gridComp, nodeCoords);
+
+            Assert.That(turf.IsTileBlocked(occupation.Grid, nodeTile, CollisionGroup.MobMask, gridComp), Is.False,
+                "The occupation relay must not block mob passage on its tile.");
+
+            var nodeFixture = SComp<FixturesComponent>(occupation.Node).Fixtures["fix1"];
+            Assert.That(nodeFixture.Hard, Is.True);
+            Assert.That(nodeFixture.CollisionMask, Is.EqualTo((int) CollisionGroup.None));
+            Assert.That(nodeFixture.CollisionLayer, Is.EqualTo((int) CollisionGroup.TabletopMachineLayer));
+
+            var apcMap = xforms.ToMapCoordinates(apcCoords);
+            var nodeMap = xforms.ToMapCoordinates(nodeCoords);
+            var fromApc = nodeMap.Position - apcMap.Position;
+            Assert.That(fromApc.Length(), Is.EqualTo(1f).Within(0.05f));
+
+            var engineer = SEntMan.SpawnAttachedTo("MobHuman", nodeCoords.Offset(Vector2.Normalize(fromApc)));
+            var mobFixture = SComp<FixturesComponent>(engineer).Fixtures["fix1"];
+            Assert.That(mobFixture.CollisionMask & nodeFixture.CollisionLayer, Is.Zero);
+            Assert.That(nodeFixture.CollisionMask & mobFixture.CollisionLayer, Is.Zero);
+
+            var engineerMap = xforms.ToMapCoordinates(SComp<TransformComponent>(engineer).Coordinates);
+            var toApc = apcMap.Position - engineerMap.Position;
+            var opaqueHits = physics.IntersectRay(
+                engineerMap.MapId,
+                new CollisionRay(engineerMap.Position, Vector2.Normalize(toApc), (int) CollisionGroup.Opaque),
+                toApc.Length(),
+                engineer,
+                returnOnFirstHit: false).ToList();
+            Assert.That(opaqueHits, Is.Not.Empty);
+            Assert.That(opaqueHits[0].HitEntity, Is.EqualTo(occupation.Node));
+            Assert.That(interaction.InRangeUnobstructed(engineer, apc), Is.True,
+                "An engineer must still be able to reach the adjacent APC through the relay's tile.");
+            SEntMan.DeleteEntity(engineer);
+
+            Vector2[] directions = [new(0, -1), new(0, 1), new(1, 0), new(-1, 0)];
+            EntityCoordinates shooterCoords = default;
+            var foundLane = false;
+            foreach (var dir in directions)
+            {
+                var candidate = nodeCoords.Offset(dir * 4f);
+                var candidateMap = xforms.ToMapCoordinates(candidate);
+                var delta = nodeMap.Position - candidateMap.Position;
+                var candidateDir = Vector2.Normalize(delta);
+                var blocked = physics.IntersectRayWithPredicate(
+                    candidateMap.MapId,
+                    new CollisionRay(candidateMap.Position, candidateDir,
+                        (int) (CollisionGroup.Opaque | CollisionGroup.BulletImpassable | CollisionGroup.Impassable)),
+                    delta.Length(),
+                    uid => uid == occupation.Node,
+                    returnOnFirstHit: true).Any();
+                if (blocked)
+                    continue;
+
+                shooterCoords = candidate;
+                shotDir = candidateDir;
+                foundLane = true;
+                break;
+            }
+
+            Assert.That(foundLane, Is.True, "Expected a clear firing lane longer than guard radius.");
+            var shooterTile = maps.LocalToTile(occupation.Grid, gridComp, shooterCoords);
+            if (!maps.TryGetTileRef(occupation.Grid, gridComp, shooterTile, out var existing) || existing.Tile.IsEmpty)
+                maps.SetTile((occupation.Grid, gridComp), shooterTile, maps.GetTileRef(occupation.Grid, gridComp, nodeTile).Tile);
+
+            shooter = SEntMan.SpawnAttachedTo("MobHuman", shooterCoords);
+            Assert.That((xforms.ToMapCoordinates(SComp<TransformComponent>(shooter).Coordinates).Position - nodeMap.Position).Length(),
+                Is.GreaterThan(MalfAiRuleSystem.OccupationGuardRadius));
+
+            laser = SEntMan.SpawnAttachedTo("BulletLaser", SComp<TransformComponent>(shooter).Coordinates);
+            SEntMan.System<SharedGunSystem>().ShootProjectile(laser, shotDir, Vector2.Zero, shooter, shooter);
+        });
+
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var damage = SEntMan.System<DamageableSystem>();
+            Assert.That(SEntMan.Deleted(laser), Is.True, "BulletLaser fired from >3 tiles must hit the relay.");
+            damageAfterLaser = damage.GetTotalDamage(occupation.Node);
+            Assert.That(damageAfterLaser, Is.GreaterThan(FixedPoint2.Zero));
+
+            bullet = SEntMan.SpawnAttachedTo("BulletRifle", SComp<TransformComponent>(shooter).Coordinates);
+            SEntMan.System<SharedGunSystem>().ShootProjectile(bullet, shotDir, Vector2.Zero, shooter, shooter);
+        });
+
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var damage = SEntMan.System<DamageableSystem>();
+            Assert.That(SEntMan.Deleted(bullet), Is.True, "Ballistic projectile fired from >3 tiles must hit the relay.");
+            Assert.That(damage.GetTotalDamage(occupation.Node), Is.GreaterThan(damageAfterLaser));
+        });
+
+        for (var shot = 0; shot < 16; shot++)
+        {
+            var destroyed = false;
+            await Server.WaitAssertion(() =>
+            {
+                destroyed = SEntMan.Deleted(occupation.Node);
+                if (destroyed)
+                    return;
+
+                var round = SEntMan.SpawnAttachedTo("BulletRifle", SComp<TransformComponent>(shooter).Coordinates);
+                SEntMan.System<SharedGunSystem>().ShootProjectile(round, shotDir, Vector2.Zero, shooter, shooter);
+            });
+
+            if (destroyed)
+                break;
+
+            await RunTicksSync(2);
+        }
+
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(occupation.Node), Is.True);
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).Powered, Is.True);
+            Assert.That(SComp<ApcComponent>(apc).MainBreakerEnabled, Is.True);
+        });
+    }
+
+    [Test]
     public async Task OccupationRemainsWhileFinalizingAndTransfersMachineLeaseOnVictory()
     {
         var (apc, machine, _) = await StartOccupationNetwork();
@@ -364,6 +514,13 @@ public sealed partial class MalfAiTest
         var occupation = await ActivateOccupation(apcs[0]);
         await Server.WaitAssertion(() =>
         {
+            var examine = SEntMan.System<ExamineSystemShared>();
+            var inspector = SEntMan.SpawnAtPosition("MobHuman", SComp<TransformComponent>(first).Coordinates);
+            var occupationText = examine.GetExamineText(first, inspector).ToString();
+            Assert.That(occupationText, Does.Contain(Loc.GetString("malf-ai-major-device-examine"))
+                .And.Not.Contain(Loc.GetString("malf-ai-major-device-examine-finale", ("sources", apcs.Length))));
+            SEntMan.DeleteEntity(inspector);
+
             _rule.HoldDuration = 1;
             StartFinale();
             Assert.That(_rule.Finalizing, Is.True);
@@ -394,13 +551,52 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(SEntMan.Deleted(_core), Is.True);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(apcs.Any(uid => SEntMan.HasComponent<MalfAiLinkedComponent>(uid)), Is.False);
+
+            var examine = SEntMan.System<ExamineSystemShared>();
+            var linkHint = Loc.GetString("malf-ai-major-device-examine");
+            var finaleHint = Loc.GetString("malf-ai-major-device-examine-finale", ("sources", apcs.Length));
             foreach (var uid in new[] { first, second })
             {
                 Assert.That(SComp<MalfAiMachineIsolationComponent>(uid).Owners, Is.EquivalentTo(new object[] { blackout! }));
                 Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.False);
+
+                var inspector = SEntMan.SpawnAtPosition("MobHuman", SComp<TransformComponent>(uid).Coordinates);
+                var text = examine.GetExamineText(uid, inspector).ToString();
+                Assert.That(text, Does.Contain(finaleHint).And.Not.Contain(linkHint));
+                SEntMan.DeleteEntity(inspector);
             }
+
+            // Every committed feeder retains a local reset after the remote connection is gone.
+            var hands = SEntMan.System<SharedHandsSystem>();
+            var wires = SEntMan.System<SharedWiresSystem>();
+            var verbs = SEntMan.System<SharedVerbSystem>();
+            var repairLabel = Loc.GetString("malf-ai-repair");
+            var resetLabel = Loc.GetString("malf-ai-crisis-reset");
+            foreach (var apc in apcs)
+            {
+                var coords = SComp<TransformComponent>(apc).Coordinates;
+                var engineer = SEntMan.SpawnAttachedTo("MobHuman", coords);
+                var tool = SEntMan.SpawnAttachedTo("Multitool", coords);
+                Assert.That(hands.TryPickupAnyHand(engineer, tool), Is.True);
+
+                var panel = SComp<WiresPanelComponent>(apc);
+                if (!panel.Open)
+                    Assert.That(wires.TogglePanel(apc, panel, true), Is.True);
+
+                var options = verbs.GetLocalVerbs(apc, engineer, typeof(AlternativeVerb));
+                Assert.That(options.Any(v => v.Text == repairLabel), Is.False);
+                Assert.That(options.Count(v => v.Text == resetLabel), Is.EqualTo(1));
+                SEntMan.DeleteEntity(tool);
+                SEntMan.DeleteEntity(engineer);
+            }
+
             // Even the other feeder in this shared domain is a valid physical containment route.
             var secondary = apcs.First(uid => uid != blackout!.Owner);
+            var breakerAttempt = new ApcToggleMainBreakerAttemptEvent();
+            SEntMan.EventBus.RaiseLocalEvent(secondary, ref breakerAttempt);
+            Assert.That(breakerAttempt.Cancelled, Is.False);
             SEntMan.System<ApcSystem>().ApcToggleBreaker(secondary);
         });
         await RunSeconds(1.5f);
@@ -408,8 +604,20 @@ public sealed partial class MalfAiTest
         {
             Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            var examine = SEntMan.System<ExamineSystemShared>();
+            var linkHint = Loc.GetString("malf-ai-major-device-examine");
+            var finaleHint = Loc.GetString("malf-ai-major-device-examine-finale", ("sources", apcs.Length));
             foreach (var uid in new[] { first, second })
+            {
                 Assert.That(SComp<ApcPowerReceiverComponent>(uid).ExternalCircuitIsolated, Is.False);
+                Assert.That(SEntMan.HasComponent<MalfAiMachineIsolationComponent>(uid), Is.False);
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.True);
+
+                var inspector = SEntMan.SpawnAtPosition("MobHuman", SComp<TransformComponent>(uid).Coordinates);
+                var text = examine.GetExamineText(uid, inspector).ToString();
+                Assert.That(text, Does.Not.Contain(finaleHint).And.Not.Contain(linkHint));
+                SEntMan.DeleteEntity(inspector);
+            }
             Assert.That(apcs.Any(uid => SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(uid)), Is.False);
         });
     }

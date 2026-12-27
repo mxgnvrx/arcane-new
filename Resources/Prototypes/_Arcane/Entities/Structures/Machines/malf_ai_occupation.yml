@@ -28,10 +28,10 @@
           !type:PhysShapeAabb
           bounds: "-0.29,-0.29,0.29,0.29"
         density: 30
-        hard: false
+        hard: true
         mask:
-        - FullTileMask
+        - None
         layer:
-        - FullTileMask
+        - TabletopMachineLayer
   - type: Damageable
     damageModifierSet: Metallic

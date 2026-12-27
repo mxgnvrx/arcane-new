@@ -58,6 +58,7 @@ public sealed partial class MalfAiRuleSystem
     private void InitializeSignal()
     {
         SubscribeLocalEvent<MalfAiSignalComponent, ExaminedEvent>(OnSignalSourceExamine);
+        SubscribeLocalEvent<MalfAiSignalComponent, ComponentShutdown>(OnToolTargetShutdown);
         SubscribeLocalEvent<MalfAiSignalDroneComponent, ExaminedEvent>(OnSignalDroneExamine);
         SubscribeLocalEvent<MalfAiSignalDroneComponent, ComponentShutdown>(OnSignalDroneShutdown);
     }
@@ -362,21 +363,23 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
+    private bool ActiveSignalSource(EntityUid uid, MalfAiSignalComponent marker) =>
+        marker.Rule is { } rule && IsPendingCrisis(rule) && _signals.TryGetValue(rule, out var state) &&
+        state.Phase == MalfAiSignalPhase.Countdown && Timing.CurTime < state.ArrivalTime &&
+        state.Station == rule.Station && state.Sources.Exists(source => source.Apc == uid && source.Grid == marker.Grid) &&
+        !rule.ProtectedUntil.ContainsKey(uid) && IsSignalSourceActive(state.Station, uid, marker.Grid);
+
     private void OnSignalSourceExamine(Entity<MalfAiSignalComponent> ent, ref ExaminedEvent args)
     {
-        if (IsRemoving(ent.Owner) || Paused(ent.Owner) ||
-            ent.Comp.Rule is not { } rule || !_signals.TryGetValue(rule, out var state) ||
-            state.Phase != MalfAiSignalPhase.Countdown ||
-            rule.ProtectedUntil.ContainsKey(ent.Owner) ||
-            !IsSignalSourceActive(state.Station, ent.Owner, ent.Comp.Grid))
+        if (!ActiveSignalSource(ent.Owner, ent.Comp))
             return;
 
-        var seconds = Math.Max(1, SecondsLeft(state.ArrivalTime));
+        var seconds = Math.Max(1, SecondsLeft(ent.Comp.ArrivalTime));
         using (args.PushGroup(nameof(MalfAiSignalComponent)))
         {
             args.PushMarkup(Loc.GetString("malf-ai-signal-examine", ("seconds", seconds)));
             if (args.IsInDetailsRange)
-                args.PushText(Loc.GetString(IsLiveLink(rule, ent.Owner)
+                args.PushText(Loc.GetString(HasComp<MalfAiLinkedComponent>(ent.Owner)
                     ? "malf-ai-signal-examine-details"
                     : "malf-ai-signal-examine-breaker"));
         }

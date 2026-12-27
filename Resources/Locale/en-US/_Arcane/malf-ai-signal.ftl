@@ -11,5 +11,5 @@ malf-ai-signal-blocked = No landing tile was available near { $sectors }. The si
 malf-ai-signal-expired = External return signal faded. Remaining hostile drones powered down.
 malf-ai-signal-examine = [color=red]Hostile landing beacon active on this APC. { $seconds } s until impact and grid failure.[/color]
 malf-ai-signal-examine-details = Switch off the main breaker or open the panel and clear the remote link with a multitool. Disabling every beacon prevents the cascade.
-malf-ai-signal-examine-breaker = The remote link is gone. Switch off the main breaker to disable this landing beacon.
+malf-ai-signal-examine-breaker = Disable this beacon with the main breaker or a multitool. { malf-ai-crisis-examine-local } Disabling every beacon prevents the cascade.
 malf-ai-signal-drone-examine = [color=orange]An external autonomous drone guided in by a compromised power node.[/color]

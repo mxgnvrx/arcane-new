@@ -3,9 +3,12 @@ using System.Linq;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Administration.Managers;
+using Content.Server.EUI;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Silicons.Laws;
 using Content.Server.Station.Systems;
+using Content.Shared.Administration;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Mind;
 using Content.Shared.Silicons.Laws;
@@ -68,8 +71,127 @@ public sealed partial class MalfAiTest
         return (borg, engineer);
     }
 
-    private string[] MajorBorgLaws() => SEntMan.System<SiliconLawSystem>().GetLaws(_borg)
-        .Laws.Select(l => l.LawString).ToArray();
+    private string[] MajorBorgLaws() => SEntMan.System<SiliconLawSystem>().GetEffectiveLaws(_borg)
+        .Select(l => l.LawString).ToArray();
+
+    [Test]
+    public async Task MajorBorgConflictReportsOnceWithoutSpendingCpu()
+    {
+        await PrepareMajorBorgHack();
+        await Server.WaitAssertion(InviteBorg);
+        await CheckConflict(() => UseDeception(MalfAiModule.BorgHack));
+        await Server.WaitAssertion(() => BorgRules.RespondBorg(_rule.BorgWindow!, _borg, true));
+        await CheckConflict(() => UseDeception(MalfAiModule.BorgHack));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.True);
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.Zero);
+            Assert.That(BorgRules.MajorBorgHackCooldown(_rule), Is.Zero);
+            _rule.BorgWindow!.Close();
+            UseDeception(MalfAiModule.BorgHack);
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.EqualTo(1));
+        });
+        await CheckConflict(InviteBorg);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.BorgWindow, Is.Null);
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.EqualTo(1));
+        });
+
+        async Task CheckConflict(Action attempt)
+        {
+            await RunTicksSync(3);
+            await RunUntilSynced();
+            await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = []);
+            try
+            {
+                string expected = null!;
+                await Server.WaitAssertion(() =>
+                {
+                    expected = Loc.GetString("malf-ai-major-borg-conflict");
+                    var cpu = _role.Cpu;
+                    var spent = _rule.CpuSpent;
+                    attempt();
+                    Assert.That(_role.Cpu, Is.EqualTo(cpu));
+                    Assert.That(_rule.CpuSpent, Is.EqualTo(spent));
+                });
+                await RunTicksSync(3);
+                await RunUntilSynced();
+                await Client.WaitAssertion(() =>
+                    Assert.That(CEntMan.System<MalfAiLurePopupSystem>().Messages, Is.EqualTo(new[] { expected })));
+            }
+            finally
+            {
+                await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = null);
+            }
+        }
+    }
+
+    [Test]
+    public async Task MajorBorgEditorSavesOnlyPermanentLawsEvenAfterExpiry()
+    {
+        var (player, _) = await PrepareMajorBorgHack();
+        await Server.WaitAssertion(() => UseDeception(MalfAiModule.BorgHack));
+        await RunSeconds(MalfAiRuleSystem.MajorBorgHackChannel + 0.5f);
+        SiliconLawEui editor = null!;
+        SiliconLawsSaveMessage delayed = null!;
+        var first = new SiliconLaw { LawString = "law-crewsimov-1", Order = 1, LawIdentifierOverride = "A" };
+        var second = new SiliconLaw { LawString = "law-crewsimov-2", Order = 2 };
+        await Server.WaitAssertion(() =>
+        {
+            var silicon = SEntMan.System<SiliconLawSystem>();
+            silicon.SetLaws([first.ShallowClone(), second.ShallowClone()], _borg);
+            var ui = SEntMan.System<SharedUserInterfaceSystem>();
+            Assert.That(ui.TryOpenUi(_borg, SiliconLawsUiKey.Key, _borg), Is.True);
+            Assert.That(ui.TryGetUiState<SiliconLawBuiState>(_borg, SiliconLawsUiKey.Key, out var state), Is.True);
+            Assert.That(state!.Laws[0].LawIdentifierOverride, Is.EqualTo("Ω"));
+            Assert.That(state.Laws[0].Order == -2, Is.True);
+
+            var admins = Server.ResolveDependency<IAdminManager>();
+            admins.PromoteHost(player);
+            admins.GetAdminData(player)!.Flags = AdminFlags.Moderator;
+            editor = new SiliconLawEui(silicon, Server.ResolveDependency<EntityManager>(), admins);
+            Server.ResolveDependency<EuiManager>().OpenEui(editor, player);
+            SiliconLawsSaveMessage Snapshot()
+            {
+                editor.UpdateLaws(SComp<SiliconLawBoundComponent>(_borg), _borg);
+                var snapshot = (SiliconLawsEuiState) editor.GetNewState();
+                return new SiliconLawsSaveMessage(snapshot.Laws.Select(l => l.ShallowClone()).ToList(), snapshot.Target);
+            }
+
+            var unchanged = Snapshot();
+            Assert.That(unchanged.Laws, Is.EqualTo(new[] { first, second }));
+            editor.HandleMessage(unchanged);
+            Assert.That(silicon.GetLaws(_borg).Laws, Is.EqualTo(new[] { first, second }));
+            var edit = Snapshot();
+            second.LawString = "law-crewsimov-3";
+            edit.Laws[1].LawString = second.LawString;
+            editor.HandleMessage(edit);
+            Assert.That(silicon.GetEffectiveLaws(_borg).Skip(1), Is.EqualTo(new[] { first, second }));
+            delayed = Snapshot();
+
+            // The same text can also be a real law on a different chassis.
+            var other = SpawnInSector("PlayerBorgBattery", 3);
+            var ordinary = new SiliconLaw { LawString = MalfAiRuleSystem.MajorBorgDirective, Order = 1 };
+            silicon.SetLaws([ordinary.ShallowClone()], other);
+            Assert.That(silicon.GetEffectiveLaws(other).Single(), Is.EqualTo(ordinary));
+            Assert.That(silicon.GetLaws(other).Laws.Single(), Is.EqualTo(ordinary));
+            SComp<MalfAiBorgHackComponent>(_borg).Deadline = Server.ResolveDependency<IGameTiming>().CurTime;
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.Zero);
+            var silicon = SEntMan.System<SiliconLawSystem>();
+            Assert.That(silicon.GetEffectiveLaws(_borg), Is.EqualTo(new[] { first, second }));
+            first.LawString = "law-crewsimov-2";
+            delayed.Laws[0].LawString = first.LawString;
+            editor.HandleMessage(delayed);
+            Assert.That(silicon.GetLaws(_borg).Laws, Is.EqualTo(new[] { first, second }));
+            editor.Close();
+            SEntMan.System<SharedUserInterfaceSystem>().CloseUi(_borg, SiliconLawsUiKey.Key);
+        });
+    }
 
     [Test]
     public async Task MajorBorgChannelIsPaidOnceAndSeparateFromVoluntaryAlliance()
@@ -180,10 +302,14 @@ public sealed partial class MalfAiTest
                     SEntMan.System<SharedMindSystem>().TransferTo(mind, SpawnInSector("MobHuman", 3));
                     break;
                 case "ion-storm":
-                    // The stock storm pipeline clones the effective set. Its genuine antagonist
-                    // role must survive, but the transient directive must not become permanent.
-                    var storm = new IonStormLawsEvent(silicon.GetLaws(_borg).Clone());
-                    SEntMan.EventBus.RaiseLocalEvent(_borg, ref storm);
+                    silicon.SetLaws([
+                        new SiliconLaw { LawString = "law-crewsimov-1", Order = 1 },
+                        new SiliconLaw { LawString = "law-crewsimov-2", Order = 2 },
+                    ], _borg);
+                    var storm = SEntMan.EnsureComponent<IonStormTargetComponent>(_borg);
+                    storm.Chance = storm.ShuffleChance = 1;
+                    storm.RandomLawsetChance = storm.RemoveChance = storm.ReplaceChance = 0;
+                    SEntMan.System<IonStormSystem>().IonStormTarget((_borg, SComp<SiliconLawBoundComponent>(_borg), storm));
                     Assert.That(SComp<SiliconLawProviderComponent>(_borg).Subverted, Is.True);
                     break;
                 case "expiry":
@@ -199,7 +325,21 @@ public sealed partial class MalfAiTest
         {
             Assert.That(SEntMan.HasComponent<MalfAiBorgHackComponent>(_borg), Is.False);
             Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.Zero);
-            Assert.That(MajorBorgLaws(), Is.EqualTo(new[] { "law-crewsimov-3" }));
+            if (ending == "ion-storm")
+            {
+                var laws = SEntMan.System<SiliconLawSystem>().GetEffectiveLaws(_borg);
+                Assert.That(laws.Count, Is.EqualTo(3));
+                Assert.That(laws[0].Corrupted, Is.True);
+                Assert.That(laws[0].Order == -1, Is.True);
+                Assert.That(laws.Skip(1).Select(l => l.LawString), Is.EquivalentTo(new[] { "law-crewsimov-1", "law-crewsimov-2" }));
+                for (var i = 1; i <= 2; i++)
+                {
+                    Assert.That(laws[i].Order == i, Is.True);
+                    Assert.That(laws[i].LawIdentifierOverride, Is.EqualTo(i.ToString()));
+                }
+            }
+            else
+                Assert.That(MajorBorgLaws(), Is.EqualTo(new[] { "law-crewsimov-3" }));
             if (ending != "transfer")
                 Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
             Assert.That(Roles.MindIsAntagonist(mind), Is.EqualTo(ending == "ion-storm"));

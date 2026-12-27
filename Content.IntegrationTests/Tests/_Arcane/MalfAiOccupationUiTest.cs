@@ -4,6 +4,7 @@ using Content.Arcane.Client.Silicons.MalfAi;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Power.NodeGroups;
 using Content.Shared.Power.EntitySystems;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
@@ -50,12 +51,16 @@ public sealed partial class MalfAiTest
         });
     }
 
-    [Test]
-    public async Task OccupationRejectsChangedMachinePlanBeforeSpendingCpu()
+    [TestCase(false, false, TestName = nameof(OccupationRejectsChangedMachinePlanBeforeSpendingCpu))]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task OccupationRejectsChangedMachinePlanBeforeSpendingCpu(bool rescan, bool replace)
     {
         var (apc, machine, _) = await StartOccupationNetwork();
         NetEntity target = default;
         EntityUid additional = default;
+        Guid shown = default;
 
         await Server.WaitAssertion(() =>
         {
@@ -63,31 +68,154 @@ public sealed partial class MalfAiTest
             _rule.Window!.HandleMessage(new MalfAiOccupationPreviewMessage(target));
             var state = DeceptionState();
             Assert.That(state.OccupationTargetReady, Is.True);
+            shown = state.OccupationPreviewId;
+            Assert.That(shown, Is.Not.EqualTo(Guid.Empty));
             Assert.That(SEntMan.System<MalfAiRuleSystem>().TryMajorDomain(_rule, apc, out _, out var sources), Is.True);
             Assert.That(state.OccupationSources, Is.EqualTo(sources.Select(source => SEntMan.GetNetEntity(source)).ToArray()));
             Assert.That(state.OccupationDevices.Select(option => option.Id), Is.EqualTo(new[] { SEntMan.GetNetEntity(machine) }));
 
-            // Install another eligible, working device on the same captured circuit after the
-            // confirmed preview. The UI must not silently expand the purchased operation to it.
+            // Replace the original to exercise a change of identity at the same machine count.
             additional = SEntMan.SpawnAttachedTo("Autolathe", SComp<TransformComponent>(machine).Coordinates);
             SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(additional, false);
+            if (replace)
+                SEntMan.DeleteEntity(machine);
         });
         await RunSeconds(0.7f);
         await Server.WaitAssertion(() =>
         {
-            var balance = (_role.Cpu, _rule.CpuSpent);
-            _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target));
-            Assert.That((_role.Cpu, _rule.CpuSpent), Is.EqualTo(balance));
-            Assert.That(_rule.Occupation, Is.Null, "A stale, smaller plan must not authorize a larger operation.");
-            Assert.That(DeceptionState().OccupationPreviewApc, Is.Null);
+            var balance = (_role.Cpu, _rule.CpuSpent, _rule.OccupationReady);
+            var window = _rule.Window!;
+            if (rescan)
+                window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
 
-            _rule.Window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
-            Assert.That(DeceptionState().OccupationDevices.Select(option => option.Id),
-                Is.EquivalentTo(new[] { SEntMan.GetNetEntity(machine), SEntMan.GetNetEntity(additional) }));
-            _rule.Window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target));
+            // The second response has not reached the client yet.
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target, occupationPreviewId: shown));
+            Assert.That((_role.Cpu, _rule.CpuSpent, _rule.OccupationReady), Is.EqualTo(balance));
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiOccupiedApcComponent>(apc), Is.False);
+            if (!rescan)
+            {
+                Assert.That(DeceptionState().OccupationPreviewApc, Is.Null);
+                window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            }
+
+            var current = DeceptionState();
+            Assert.That(current.OccupationPreviewId, Is.Not.EqualTo(shown));
+            var expected = replace ? new[] { additional } : new[] { machine, additional };
+            Assert.That(current.OccupationDevices.Select(option => option.Id),
+                Is.EquivalentTo(expected.Select(uid => SEntMan.GetNetEntity(uid))));
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target,
+                occupationPreviewId: current.OccupationPreviewId));
             Assert.That(_rule.Occupation, Is.Not.Null);
+            Assert.That(_rule.Occupation!.Plan.Select(x => x.Uid), Is.EquivalentTo(expected));
+            Assert.That(DeceptionState().OccupationPreviewId, Is.EqualTo(Guid.Empty));
             Assert.That((_role.Cpu, _rule.CpuSpent),
                 Is.EqualTo((balance.Cpu - 50, balance.CpuSpent + 50)), "The newly confirmed plan spends CPU once.");
+        });
+    }
+
+    [Test]
+    public async Task ReopenedShopRejectsPreviousOccupationPreview()
+    {
+        var (apc, _, _) = await StartOccupationNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            var target = SEntMan.GetNetEntity(apc);
+            var previous = _rule.Window!;
+            previous.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            var shown = DeceptionState().OccupationPreviewId;
+            Assert.That(shown, Is.Not.EqualTo(Guid.Empty));
+            previous.Close();
+            OpenShop();
+            var window = _rule.Window!;
+            Assert.That(window, Is.Not.SameAs(previous));
+            Assert.That(DeceptionState().OccupationPreviewId, Is.EqualTo(Guid.Empty));
+            window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            var current = DeceptionState().OccupationPreviewId;
+            Assert.That(current, Is.Not.EqualTo(Guid.Empty));
+            var balance = (_role.Cpu, _rule.CpuSpent, _rule.OccupationReady);
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target, occupationPreviewId: shown));
+            Assert.That((_role.Cpu, _rule.CpuSpent, _rule.OccupationReady), Is.EqualTo(balance));
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(DeceptionState().OccupationPreviewId, Is.EqualTo(current));
+        });
+    }
+
+    [Test]
+    public async Task EmptyOccupationIdPreservesFailedTargetPreview()
+    {
+        var (apcs, _) = await StartExtractionNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Config.SetCVar(ArcaneCVars.MalfAiOccupationEnabled, true);
+            _role.Cpu = _rule.CpuCapacity;
+            var target = SEntMan.GetNetEntity(apcs[0]);
+            var window = _rule.Window!;
+            window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            var failed = DeceptionState();
+            Assert.That(failed.OccupationCanStart, Is.True);
+            Assert.That(failed.OccupationPreviewApc, Is.EqualTo(target));
+            Assert.That(failed.OccupationPreviewId, Is.EqualTo(Guid.Empty));
+
+            var balance = (_role.Cpu, _rule.CpuSpent, _rule.OccupationReady);
+            window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target));
+            Assert.That((_role.Cpu, _rule.CpuSpent, _rule.OccupationReady), Is.EqualTo(balance));
+            Assert.That(_rule.Occupation, Is.Null);
+            var state = DeceptionState();
+            Assert.That(state.OccupationPreviewApc, Is.EqualTo(target));
+            Assert.That(state.OccupationTargetReady, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task LvSplitInvalidatesBothMajorPreviewsBeforeExecution()
+    {
+        var (apcs, _, _, _, cut) = await StartLvOccupationNetwork();
+        ApcNet? original = null;
+        await Server.WaitAssertion(() =>
+        {
+            var target = SEntMan.GetNetEntity(apcs[0]);
+            var window = _rule.Window!;
+            window.HandleMessage(new MalfAiDeviceListMessage(target));
+            window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            Assert.That(window.PendingStateUpdate, Is.True);
+        });
+        // Let the server send both previews before the cut so a queued scan cannot mask a missing update.
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            var window = _rule.Window!;
+            Assert.That(window.PendingStateUpdate, Is.False);
+            var state = DeceptionState();
+            Assert.That(state.Devices, Is.Not.Empty);
+            Assert.That(state.DevicePreviewId, Is.Not.EqualTo(Guid.Empty));
+            Assert.That(state.OccupationTargetReady, Is.True);
+            original = window.DeviceNetwork;
+            Assert.That(original, Is.Not.Null);
+            Assert.That(window.OccupationNetwork, Is.SameAs(original));
+            Assert.That(_role.Cpu, Is.EqualTo(_rule.CpuCapacity));
+            Assert.That(_rule.LastCooldown, Is.Zero);
+            SEntMan.DeleteEntity(cut);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(original!.Removed, Is.True);
+            Assert.That(SEntMan.System<MalfAiRuleSystem>().TryMajorDomain(_rule, apcs[0], out var current, out var sources), Is.True);
+            Assert.That(current, Is.Not.SameAs(original));
+            Assert.That(sources, Is.EquivalentTo(apcs));
+            Assert.That(_rule.LastCooldown, Is.Zero);
+            var window = _rule.Window!;
+            Assert.That(window.PendingStateUpdate, Is.False);
+            Assert.That(window.DeviceSector, Is.Null, "The EUI must clear the scan before a direct state read.");
+            Assert.That(window.OccupationPreviewApc, Is.Null, "The EUI must clear the plan before a direct state read.");
+            var state = DeceptionState();
+            Assert.That(state.DeviceSector, Is.Null);
+            Assert.That(state.DevicePreviewId, Is.EqualTo(Guid.Empty));
+            Assert.That(state.Devices, Is.Empty);
+            Assert.That(state.OccupationPreviewApc, Is.Null);
+            Assert.That(state.OccupationPreviewId, Is.EqualTo(Guid.Empty));
+            Assert.That(state.OccupationDevices, Is.Empty);
         });
     }
 
@@ -114,9 +242,9 @@ public sealed partial class MalfAiTest
         {
             window = new MalfAiWindow();
             window.PreviewOccupation += target => { Assert.That(target, Is.EqualTo(apc)); checkedApc++; };
-            window.UseAbility += (action, target) =>
+            window.StartOccupation += (target, previewId) =>
             {
-                Assert.That(action, Is.EqualTo(MalfAiModule.Occupation));
+                Assert.That(previewId, Is.EqualTo(state.OccupationPreviewId));
                 Assert.That(target, Is.EqualTo(apc));
                 fired++;
             };
@@ -155,13 +283,51 @@ public sealed partial class MalfAiTest
             {
                 Assert.That(checkedApc, Is.EqualTo(1));
                 state.OccupationPreviewApc = apc;
-                state.OccupationTargetReady = true;
+                state.OccupationPreviewId = Guid.NewGuid();
                 state.OccupationSources = [apc];
-                state.OccupationDevices = [new(new NetEntity(41), "Test Industrial Fabricator")];
+                const string name = "[Test] [bold]Industrial Fabricator[/bold] Промышленный автоматический сборщик";
+                state.OccupationDevices = Enumerable.Range(41, 6)
+                    .Select(id => new MalfAiDeviceOption(new NetEntity(id), name)).ToList();
                 window.UpdateState(state);
                 Assert.That(fire.Disabled, Is.False);
-                Assert.That(window.FindControl<RichTextLabel>("MajorHint").Text,
-                    Does.Contain("Test Industrial Fabricator"), "Exact planned machine is shown before charging CPU.");
+                var hint = window.FindControl<RichTextLabel>("MajorHint");
+                Assert.That(hint.Nodes.All(node => node.IsPlainText), Is.True);
+                var plan = hint.GetFormattedMessage()?.ToString();
+                Assert.That(plan, Does.Contain(name).And.Not.Contain("\\"));
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                var warning = window.FindControl<RichTextLabel>("MajorWarning");
+                CheckShopLayout(window, warning);
+                Assert.That(warning.Text, Is.EqualTo(loc.GetString("malf-ai-major-ui-occupation-alert")));
+                Assert.That(warning.GlobalRect.Bottom, Is.LessThanOrEqualTo(fire.GlobalPosition.Y));
+                Assert.That(fire.GlobalRect.Bottom, Is.LessThanOrEqualTo(hint.GlobalPosition.Y));
+                foreach (var device in state.OccupationDevices)
+                    Assert.That(plan, Does.Contain(loc.GetString("malf-ai-major-ui-device-id",
+                        ("name", name), ("id", device.Id.ToString()))));
+
+                state.Cpu = 49;
+                window.UpdateState(state);
+                Assert.That(fire.Disabled, Is.True);
+                CheckShopLayout(window, status);
+                Assert.That(status.GlobalRect.Bottom, Is.LessThanOrEqualTo(hint.GlobalPosition.Y));
+                Assert.That(status.Text, Is.EqualTo(loc.GetString("malf-ai-ui-reason-cpu",
+                    ("missing", 1), ("cpu", 49), ("cost", 50))));
+                var actions = window.FindControl<ScrollContainer>("ActionsTab");
+                actions.VScroll += status.GlobalPosition.Y - actions.GlobalPosition.Y;
+                CheckShopLayout(window, status);
+                Assert.That(actions.VScroll, Is.Positive);
+                Assert.That(status.GlobalPosition.Y, Is.GreaterThanOrEqualTo(actions.GlobalPosition.Y - 1));
+                Assert.That(status.GlobalRect.Bottom, Is.LessThanOrEqualTo(actions.GlobalRect.Bottom + 1));
+
+                state.Cpu = 80;
+                window.UpdateState(state);
+                CheckShopLayout(window, fire);
+                actions.VScroll += warning.GlobalPosition.Y - actions.GlobalPosition.Y;
+                CheckShopLayout(window, fire);
+                Assert.That(warning.GlobalPosition.Y, Is.GreaterThanOrEqualTo(actions.GlobalPosition.Y - 1));
+                Assert.That(fire.GlobalPosition.Y, Is.GreaterThanOrEqualTo(actions.GlobalPosition.Y - 1));
+                Assert.That(fire.GlobalRect.Bottom, Is.LessThanOrEqualTo(actions.GlobalRect.Bottom + 1));
+                Assert.That(fire.Disabled, Is.False);
+                Assert.That(status.Visible, Is.False);
             });
             await ClickButton(fire);
             await Client.WaitAssertion(() =>
@@ -189,6 +355,8 @@ public sealed partial class MalfAiTest
                 window.UpdateState(state);
                 Assert.That(operations.ItemCount, Is.EqualTo(5));
                 Assert.That(operations.SelectedId, Is.EqualTo((int) MalfAiModule.DeviceIsolation));
+                Assert.That(window.FindControl<RichTextLabel>("MajorWarning").Visible, Is.False);
+                Assert.That(operations.ToolTip, Is.EqualTo(loc.GetString("malf-ai-major-ui-device")));
                 Assert.That(fire.Disabled, Is.True);
             });
         }

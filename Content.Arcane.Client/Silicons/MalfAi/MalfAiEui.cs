@@ -50,6 +50,7 @@ public sealed partial class MalfAiEui : BaseEui
         _window.ScanDevices += ScanDevices;
         _window.UseDevice += UseDevice;
         _window.PreviewOccupation += PreviewOccupation;
+        _window.StartOccupation += StartOccupation;
         _window.InviteBorg += InviteBorg;
         _window.CancelBorg += CancelBorg;
         _window.SelectedApcChanged += OnSelectedApcChanged;
@@ -74,10 +75,13 @@ public sealed partial class MalfAiEui : BaseEui
 
     private void PreviewOccupation(NetEntity apc) => SendMessage(new MalfAiOccupationPreviewMessage(apc));
 
+    private void StartOccupation(NetEntity apc, Guid previewId) =>
+        SendMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, apc, occupationPreviewId: previewId));
+
     private void ScanDevices(NetEntity apc) => SendMessage(new MalfAiDeviceListMessage(apc));
 
-    private void UseDevice(NetEntity device, NetEntity source) =>
-        SendMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation, device, source));
+    private void UseDevice(NetEntity device, NetEntity source, Guid previewId) =>
+        SendMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation, device, source, devicePreviewId: previewId));
 
     private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
 
@@ -120,6 +124,7 @@ public sealed partial class MalfAiEui : BaseEui
         _window.ScanDevices -= ScanDevices;
         _window.UseDevice -= UseDevice;
         _window.PreviewOccupation -= PreviewOccupation;
+        _window.StartOccupation -= StartOccupation;
         _window.InviteBorg -= InviteBorg;
         _window.CancelBorg -= CancelBorg;
         _window.SelectedApcChanged -= OnSelectedApcChanged;
