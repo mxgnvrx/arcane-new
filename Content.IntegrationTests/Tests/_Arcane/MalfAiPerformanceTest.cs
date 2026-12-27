@@ -152,11 +152,14 @@ public sealed partial class MalfAiTest
         });
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task OpenShopTracksStockLabelsWithoutExtraction(bool takeover)
+    [TestCase(0f)]
+    [TestCase(0.1f)]
+    [TestCase(30f)]
+    public async Task OpenShopTracksStockLabelsWithoutExtraction(float holdDuration)
     {
         await StartSabotage();
+        var takeover = holdDuration > 0;
+        var completed = holdDuration == 0.1f;
         EntityUid beacon = default;
         var engineering = string.Empty;
         await Server.WaitAssertion(() =>
@@ -165,7 +168,7 @@ public sealed partial class MalfAiTest
             Assert.That(DeceptionState().CanExtract, Is.False);
             if (takeover)
             {
-                _rule.HoldDuration = 0.1f;
+                _rule.HoldDuration = holdDuration;
                 StartFinale();
             }
             engineering = Loc.GetString("station-beacon-engineering");
@@ -190,12 +193,17 @@ public sealed partial class MalfAiTest
         async Task CheckLabel(string area)
         {
             await RunSeconds(1.25f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(_rule.Finalizing, Is.EqualTo(takeover && !completed));
+                Assert.That(_role.Completed, Is.EqualTo(completed));
+            });
             await Client.WaitAssertion(() =>
             {
                 var sectors = RouteWindow.FindControl<OptionButton>("SectorSelection");
                 var label = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
                 var expected = new MalfAiSector(_netApc, area).DisplayName();
-                if (!takeover)
+                if (!completed)
                     expected = Client.ResolveDependency<ILocalizationManager>().GetString("malf-ai-finale-key", ("name", expected));
                 Assert.That(label.Text?.TrimStart(' '), Is.EqualTo(expected));
                 var spoof = RouteWindow.FindControl<Button>("Spoof");
@@ -206,6 +214,25 @@ public sealed partial class MalfAiTest
                 Assert.That(string.IsNullOrWhiteSpace(reason.Text), Is.EqualTo(!missingBeacon));
             });
         }
+    }
+
+    [Test]
+    public async Task FullFragmentSetStillTracksUnusedBeacon()
+    {
+        var (apcs, beacon) = await StartExtractionNetwork(count: 4);
+        await Server.WaitPost(() => _rule.FragmentDuration = 1);
+        await CollectFragments(apcs[3], apcs[1], apcs[2]);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(FragmentSector(_apc).Beacon, Is.EqualTo(Loc.GetString("station-beacon-engineering")));
+            RenameSourceBeacon(beacon);
+        });
+        await RunSeconds(1.25f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Fragments, Has.Count.EqualTo(3));
+            Assert.That(_rule.Sectors[_apc].Beacon, Is.Empty);
+        });
     }
 
     [TestCase(false)]

@@ -821,7 +821,6 @@ public sealed partial class MalfAiTest
             var rename = new NavMapBeaconConfigureBuiMessage(customLabel, true, Color.White) { Actor = _brain };
             SEntMan.EventBus.RaiseLocalEvent(engBeacon1, rename);
             Assert.That(SComp<NavMapBeaconComponent>(engBeacon1).Text, Is.EqualTo(customLabel));
-            Assert.That(FragmentSector(_apc).Beacon, Is.Empty);
         });
         await RunUntilSynced();
         cursor = await GetChatCursorAsync();
@@ -836,6 +835,8 @@ public sealed partial class MalfAiTest
                 Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 1))));
             Assert.That(renamed.Messages[0], Does.Not.Contain(eng).And.Not.Contain(customLabel));
         });
+        await RunSeconds(1.25f);
+        await Server.WaitAssertion(() => Assert.That(_rule.Sectors[_apc].Beacon, Is.Empty));
     }
 
     [TestCase("general")]

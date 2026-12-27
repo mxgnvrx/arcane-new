@@ -11,6 +11,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
 {
     // Used only to avoid resending an unchanged preview. Commands always revalidate on the server.
     internal Dictionary<EntityUid, (string Id, string Name)>? LastSources;
+    internal TimeSpan? NextBeaconCheck;
     internal bool PendingStateUpdate { get; private set; }
 
     internal void MarkDirty()

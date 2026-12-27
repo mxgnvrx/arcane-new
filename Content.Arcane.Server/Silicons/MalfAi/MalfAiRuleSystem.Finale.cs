@@ -61,6 +61,7 @@ public sealed partial class MalfAiRuleSystem
         rule.FinaleStage = 0;
         rule.FinaleLinks.Clear();
         rule.Fragments.Clear();
+        rule.BorgReady = TimeSpan.Zero;
         EndBorg(rule, notify: false);
         rule.Window?.MarkDirty();
 

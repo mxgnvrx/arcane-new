@@ -168,6 +168,68 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task CompletedTakeoverClearsBorgCooldownAndBlocksReinvite()
+    {
+        var player = await StartBorgNetwork();
+        MalfAiBorgEui offer = null!;
+        await Server.WaitAssertion(() =>
+        {
+            offer = InvitePlayerBorg(player);
+            Assert.That(DeceptionState().BorgRemaining, Is.Positive);
+            _rule.HoldDuration = 0.5f;
+            StartFinale();
+            Assert.That(DeceptionState().BorgRemaining, Is.Positive);
+        });
+        await RunSeconds(0.75f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(offer.IsShutDown, Is.True);
+            Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
+            AssertBorgState();
+            var state = DeceptionState();
+            Assert.That(state.Completed, Is.True);
+            Assert.That(state.BorgRemaining, Is.Zero);
+            Assert.That(_rule.BorgReady, Is.EqualTo(TimeSpan.Zero));
+            Assert.That(_rule.LastCooldown, Is.Zero);
+            InviteBorg();
+            AssertBorgState();
+            Assert.That(DeceptionState().BorgRemaining, Is.Zero);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Window!.PendingStateUpdate, Is.False);
+            Assert.That(_rule.LastCooldown, Is.Zero);
+            Assert.That(DeceptionState().BorgRemaining, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task AbortedTakeoverPreservesBorgCooldown()
+    {
+        var player = await StartBorgNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            InvitePlayerBorg(player);
+            Assert.That(DeceptionState().BorgRemaining, Is.Positive);
+            _rule.HoldDuration = 5f;
+            StartFinale();
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_role.Completed, Is.False);
+            Assert.That(_rule.Aborts, Is.EqualTo(1));
+            AssertBorgState();
+            Assert.That(DeceptionState().BorgRemaining, Is.Positive);
+        });
+    }
+
+    [Test]
     public async Task BorgInviteNeedsSpecializationLiveSelectedApcAndPlayerWithinSixTiles()
     {
         var player = await StartBorgNetwork(capture: false);

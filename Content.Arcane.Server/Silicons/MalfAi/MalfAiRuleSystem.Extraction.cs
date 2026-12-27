@@ -36,6 +36,15 @@ public sealed partial class MalfAiRuleSystem
         if (!canCollect && query == SourceQuery.Collect)
             return null;
 
+        if (query != SourceQuery.Collect && rule.Window is { } window)
+        {
+            // Only throttle labels. Collection eligibility always needs a fresh snapshot.
+            if (!canCollect && Timing.CurTime < window.NextBeaconCheck)
+                return null;
+
+            window.NextBeaconCheck = canCollect ? null : Timing.CurTime + TimeSpan.FromSeconds(1);
+        }
+
         // Nearest-beacon lookup scans the map. Share it between labels and collection eligibility.
         var sources = canCollect ? new Dictionary<EntityUid, (string Id, string Name)>(rule.Links.Count) : null;
         foreach (var uid in rule.Links.Keys)
@@ -53,8 +62,10 @@ public sealed partial class MalfAiRuleSystem
 
             if (query == SourceQuery.CheckWindow)
             {
-                rule.Window?.MarkDirty();
-                return null;
+                if (rule.Window is { PendingStateUpdate: false } open)
+                    open.MarkDirty();
+                if (canCollect)
+                    return null;
             }
 
             rule.Sectors[uid] = sector with { Beacon = name };

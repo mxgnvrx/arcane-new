@@ -304,6 +304,10 @@ public sealed partial class MalfAiRuleSystem
         else
             TickExtraction(rule, brain, dt);
 
+        // The finale skips TickExtraction. Pending snapshots check the same deadline in GetNewState.
+        if (rule.Window is { PendingStateUpdate: false, NextBeaconCheck: { } due } && Timing.CurTime >= due)
+            CollectionSources(rule, SourceQuery.CheckWindow);
+
         if (rule.Target is not { } target)
             return;
 
