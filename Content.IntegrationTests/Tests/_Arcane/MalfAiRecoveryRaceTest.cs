@@ -1,5 +1,7 @@
 #nullable enable
 using System.Linq;
+using Content.Arcane.Common.CCVar;
+using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Power.EntitySystems;
 using Content.Shared.DoAfter;
@@ -136,6 +138,46 @@ public sealed partial class MalfAiTest
             Assert.That(first.Cancelled, Is.EqualTo(second.Completed));
             Assert.That(second.Cancelled, Is.EqualTo(first.Completed));
             AssertRecoveryState(apcLinked: false, repaired: true);
+        });
+    }
+
+    [Test]
+    public async Task DisablingDuringFinaleCancelsBothRepairsAndClosesAlliance()
+    {
+        await PrepareRecovery(borg: true);
+        RecoveryAction repair = null!, reset = null!;
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 10;
+            StartFinale();
+            repair = StartRecovery(borg: false);
+            reset = StartRecovery(borg: true);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            AssertRunning(repair);
+            AssertRunning(reset);
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.BorgWindow, Is.Not.Null);
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(repair.Cancelled, Is.True);
+            Assert.That(reset.Cancelled, Is.True);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.BorgWindow, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.False);
+            Assert.That(_rule.Finalizing, Is.False);
+        });
+        await RunSeconds(4);
+        await Server.WaitAssertion(() =>
+        {
+            AssertRecoveryState(apcLinked: false);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Cancelled));
+            Assert.That(_rule.Aborts, Is.Zero);
         });
     }
 
