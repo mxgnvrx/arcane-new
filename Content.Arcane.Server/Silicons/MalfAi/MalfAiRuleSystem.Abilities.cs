@@ -201,7 +201,7 @@ public sealed partial class MalfAiRuleSystem
     private (string Id, string Name)? GetStockArea(EntityUid apc)
     {
         // The nearest beacon can be on a passing shuttle or have a player-supplied label.
-        if (!_nav.TryGetNearestBeacon(apc, out var beacon, out _) || IsRemoving(beacon.Value.Owner) ||
+        if (IsRemoving(apc) || !_nav.TryGetNearestBeacon(apc, out var beacon, out _) || IsRemoving(beacon.Value.Owner) ||
             Transform(beacon.Value.Owner).GridUid != Transform(apc).GridUid ||
             beacon.Value.Comp.DefaultText is not { } label || label.Id == "station-beacon-general" ||
             !Loc.TryGetString(label, out var area) || string.IsNullOrWhiteSpace(area) || area != beacon.Value.Comp.Text)

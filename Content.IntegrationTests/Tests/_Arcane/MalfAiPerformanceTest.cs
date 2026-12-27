@@ -142,6 +142,7 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.System<NavMapSystem>().TryGetNearestBeacon(_apc, out var nearest, out _), Is.True);
             Assert.That(nearest!.Value.Owner, Is.EqualTo(other));
             Assert.That(SComp<TransformComponent>(other).GridUid, Is.Not.EqualTo(_center.EntityId));
+            Assert.That(FragmentSector(_apc).Beacon, Is.Empty);
             Assert.That(DeceptionState().CanExtract, Is.False);
             Collect(_apc);
             Assert.That(_rule.Collecting, Is.Null);
@@ -149,6 +150,89 @@ public sealed partial class MalfAiTest
             SpawnAtCenter("DefaultStationBeaconEngineering");
             Assert.That(DeceptionState().CanExtract, Is.True);
         });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task OpenShopTracksStockLabelsWithoutExtraction(bool takeover)
+    {
+        await StartSabotage();
+        EntityUid beacon = default;
+        var engineering = string.Empty;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            Assert.That(DeceptionState().CanExtract, Is.False);
+            if (takeover)
+            {
+                _rule.HoldDuration = 0.1f;
+                StartFinale();
+            }
+            engineering = Loc.GetString("station-beacon-engineering");
+            beacon = SpawnAtCenter("DefaultStationBeaconEngineering");
+        });
+        await CheckLabel(engineering);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Route, Is.EqualTo(takeover ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+            RenameSourceBeacon(beacon);
+        });
+        await CheckLabel(string.Empty);
+        await Server.WaitAssertion(() =>
+        {
+            SEntMan.DeleteEntity(beacon);
+            beacon = SpawnAtCenter("DefaultStationBeaconEngineering");
+        });
+        await CheckLabel(engineering);
+        await Server.WaitAssertion(() => SEntMan.DeleteEntity(beacon));
+        await CheckLabel(string.Empty);
+
+        async Task CheckLabel(string area)
+        {
+            await RunSeconds(1.25f);
+            await Client.WaitAssertion(() =>
+            {
+                var sectors = RouteWindow.FindControl<OptionButton>("SectorSelection");
+                var label = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
+                var expected = new MalfAiSector(_netApc, area).DisplayName();
+                if (!takeover)
+                    expected = Client.ResolveDependency<ILocalizationManager>().GetString("malf-ai-finale-key", ("name", expected));
+                Assert.That(label.Text?.TrimStart(' '), Is.EqualTo(expected));
+            });
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MonitorUsesNumberOnRenameOrApcDeletion(bool deleteApc)
+    {
+        var (_, beacon) = await StartExtractionNetwork();
+        await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = []);
+        try
+        {
+            var expected = string.Empty;
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(FragmentSector(_apc).Beacon, Is.EqualTo(Loc.GetString("station-beacon-engineering")));
+                _role.Monitor = true;
+                expected = Loc.GetString("malf-ai-lost", ("count", 2),
+                    ("sector", new MalfAiSector(_netApc, string.Empty).DisplayName()));
+                if (deleteApc)
+                    SEntMan.DeleteEntity(_apc);
+                else
+                {
+                    RenameSourceBeacon(beacon);
+                    SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+                }
+            });
+            await RunTicksSync(8);
+            await Client.WaitAssertion(() =>
+                Assert.That(CEntMan.System<MalfAiLurePopupSystem>().Messages, Does.Contain(expected)));
+        }
+        finally
+        {
+            await Client.WaitPost(() => CEntMan.System<MalfAiLurePopupSystem>().Messages = null);
+        }
     }
 
     private sealed record PerfTopology(

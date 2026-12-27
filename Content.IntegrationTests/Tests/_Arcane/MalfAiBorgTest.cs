@@ -15,6 +15,8 @@ using Content.Shared.Mobs.Systems;
 using Content.Shared.NPC;
 using Content.Shared.Silicons.Borgs.Components;
 using Content.Shared.Verbs;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Enums;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
@@ -100,6 +102,69 @@ public sealed partial class MalfAiTest
         AssertBorgState(linked: true);
         Assert.That(BorgRules.TryBorgState(window, _borg, out var linked, out _), Is.True);
         Assert.That(linked, Is.True);
+    }
+
+    [Test]
+    public async Task CompletedTakeoverBlocksBorgInviteOnClientAndServer()
+    {
+        var player = await StartBorgNetwork();
+        await Client.WaitAssertion(() =>
+        {
+            SelectShopTab(RouteWindow, ShopTab.Actions);
+            Assert.That(RouteWindow.FindControl<Button>("BorgInvite").Disabled, Is.False);
+        });
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 0.5f;
+            StartFinale();
+        });
+        await RunSeconds(0.75f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
+            var state = DeceptionState();
+            Assert.That(state.Completed, Is.True);
+            Assert.That(state.Sectors.Single().Apc, Is.EqualTo(_netApc));
+            Assert.That(state.BorgRemaining, Is.Zero);
+            InviteBorg();
+            AssertBorgState();
+            Assert.That(DeceptionState().BorgRemaining, Is.Zero);
+        });
+
+        Button invite = null!;
+        var pressed = false;
+        var sent = false;
+        void OnPressed(BaseButton.ButtonEventArgs _) => pressed = true;
+        void OnInvite(NetEntity _) => sent = true;
+
+        await Client.WaitAssertion(() =>
+        {
+            invite = RouteWindow.FindControl<Button>("BorgInvite");
+            Assert.That(invite.Disabled, Is.True);
+            invite.OnPressed += OnPressed;
+            RouteWindow.InviteBorg += OnInvite;
+            // Exercise the handler even if an input event slips past the disabled button.
+            invite.Disabled = false;
+        });
+        try
+        {
+            await ClickButton(invite);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(pressed, Is.True);
+                Assert.That(sent, Is.False);
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                invite.OnPressed -= OnPressed;
+                RouteWindow.InviteBorg -= OnInvite;
+                invite.Disabled = true;
+            });
+        }
     }
 
     [Test]

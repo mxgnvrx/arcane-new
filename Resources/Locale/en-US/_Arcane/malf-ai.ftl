@@ -38,9 +38,9 @@ malf-ai-finale-button = Start takeover protocol ({ $seconds } s)
 malf-ai-finale-running-button = Takeover in progress · { $seconds } s
 malf-ai-finale-retry = Takeover cooldown · { $seconds } s
 malf-ai-finale-done-button = Takeover complete
-malf-ai-finale-selection = Key APCs selected: { $count } · Need { $required }, max { $max }. Change the selection below. It locks when the takeover starts.
-malf-ai-finale-toggle = Add this APC to the takeover
-malf-ai-finale-remove = Remove this APC from the takeover
+malf-ai-finale-selection = Key APCs selected: { $count } · Need { $required }, max { $max }. You can change the selection until a finale starts.
+malf-ai-finale-toggle = Select this APC as a key
+malf-ai-finale-remove = Remove this APC from key APCs
 malf-ai-finale-key = Key · { $name }
 malf-ai-sector-masked = Masked · { $name }
 malf-ai-idle = Target a powered APC through a working station camera.
@@ -70,7 +70,7 @@ malf-ai-protocol-stealth-hint =
     + Cost per use drops from { $costBefore } to { $costAfter } CPU.
     + Mask link cooldown decreases from { $cooldownBefore } s to { $cooldownAfter } s.
     - Mask link duration decreases from { $durationBefore } s to { $durationAfter } s.
-    Unavailable while linking, when takeover is active or complete, or while Mask link is active or on cooldown.
+    Unavailable while linking, when a finale is active or complete, or while Mask link is active or on cooldown.
 malf-ai-protocol-stealth-hint-unlock =
     Optional permanent upgrade for Stealth.
     + Cost per use drops from { $costBefore } to { $costAfter } CPU.
@@ -79,13 +79,13 @@ malf-ai-protocol-stealth-hint-unlock =
     { $required ->
         [one] Requires { $required } active APC to buy.
        *[other] Requires { $required } active APCs to buy.
-    } Unavailable while linking, when takeover is active or complete, or while Mask link is active or on cooldown.
+    } Unavailable while linking, when a finale is active or complete, or while Mask link is active or on cooldown.
 malf-ai-protocol-stealth-installed-hint = Installed (permanent). Cost per use: { $cost } CPU. Mask link now lasts { $duration } s with a { $cooldown } s cooldown.
 malf-ai-protocol-expansion-hint =
     Optional permanent upgrade for Expansion.
     + Linking shortens from { $normalBefore } s ({ $fastBefore } s accelerated) to { $normalAfter } s ({ $fastAfter } s accelerated).
     - CPU income interval increases from { $intervalBefore } s to { $intervalAfter } s.
-    Unavailable while linking, or when takeover is active or complete.
+    Unavailable while linking, or when a finale is active or complete.
 malf-ai-protocol-expansion-hint-unlock =
     Optional permanent upgrade for Expansion.
     + Linking shortens from { $normalBefore } s ({ $fastBefore } s accelerated) to { $normalAfter } s ({ $fastAfter } s accelerated).
@@ -93,14 +93,14 @@ malf-ai-protocol-expansion-hint-unlock =
     { $required ->
         [one] Requires { $required } active APC to buy.
        *[other] Requires { $required } active APCs to buy.
-    } Unavailable while linking, or when takeover is active or complete.
+    } Unavailable while linking, or when a finale is active or complete.
 malf-ai-protocol-expansion-installed-hint = Installed (permanent). Linking now takes { $normal } s ({ $fast } s accelerated), and CPU income ticks every { $interval } s.
 malf-ai-protocol-control-hint =
     Optional permanent upgrade for Control.
     + Cost per use drops from { $costBefore } to { $costAfter } CPU.
     + Sector airlock lockdown cooldown decreases from { $cooldownBefore } s to { $cooldownAfter } s (other abilities unchanged).
     - Sector airlock lockdown duration decreases from { $durationBefore } s to { $durationAfter } s.
-    Unavailable while linking, when takeover is active or complete, or while Sector airlock lockdown is active or on cooldown.
+    Unavailable while linking, when a finale is active or complete, or while Sector airlock lockdown is active or on cooldown.
 malf-ai-protocol-control-hint-unlock =
     Optional permanent upgrade for Control.
     + Cost per use drops from { $costBefore } to { $costAfter } CPU.
@@ -109,7 +109,7 @@ malf-ai-protocol-control-hint-unlock =
     { $required ->
         [one] Requires { $required } active APC to buy.
        *[other] Requires { $required } active APCs to buy.
-    } Unavailable while linking, when takeover is active or complete, or while Sector airlock lockdown is active or on cooldown.
+    } Unavailable while linking, when a finale is active or complete, or while Sector airlock lockdown is active or on cooldown.
 malf-ai-protocol-control-installed-hint = Installed (permanent). Cost per use: { $cost } CPU. Sector airlock lockdown now lasts { $duration } s with a { $cooldown } s cooldown. Other sector abilities are unchanged.
 malf-ai-abilities-header = Sector abilities
 malf-ai-sector-label = Target APC
@@ -134,7 +134,7 @@ malf-ai-decoy-cooldown = False load · { $seconds } s
 malf-ai-decoy-hint = For { $duration } s, the power console shows an extra 2500 W on a random working, unlinked APC on this grid. Another area is preferred. Only you receive the target APC number. Cooldown { $cooldown } s.
 malf-ai-mask = Mask link · { $cost } CPU
 malf-ai-mask-cooldown = Mask link · { $seconds } s
-malf-ai-mask-hint = Hide the indicator and extra load for { $duration } s. The link still counts but earns no CPU and is visible up close. Key APCs lose masking during takeover. Cooldown { $cooldown } s.
+malf-ai-mask-hint = Hide the indicator and extra load for { $duration } s. The link still counts but earns no CPU and is visible up close. Key APCs lose masking and cannot be masked during a finale. Cooldown { $cooldown } s.
 malf-ai-spoof = False fault report · { $cost } CPU
 malf-ai-spoof-cooldown = False fault report · { $seconds } s
 malf-ai-spoof-hint = Report a false fault in another area on this grid. Both areas need distinct stock beacon names. Only you receive the target APC number. Close inspection of that unlinked APC reveals the lie for { $duration } s. Cooldown { $cooldown } s.
@@ -267,7 +267,7 @@ malf-ai-route-ui-complete-extraction = Directive fulfilled. Data transmission co
 malf-ai-route-ui-network-transmitting = Transmission · APCs { $count } / { $required } · { $seconds } s left
 malf-ai-route-ui-network-extraction-ready = APCs { $count } / { $required } · Fragments { $fragments } / 3 · Ready ({ $seconds } s)
 malf-ai-route-ui-network-extraction = APCs { $count } / { $required } · Fragments { $fragments } / 3 · Hold { $seconds } s
-malf-ai-route-ui-selection-undecided = Key APCs selected: { $count } · Need { $required }, max { $max }. Change selection below; it locks on finale start. Transmission requires all 3 fragment APCs to be selected as keys.
+malf-ai-route-ui-selection-undecided = Key APCs selected: { $count } · Need { $required }, max { $max }. You can change the selection until a finale starts. Transmission requires all 3 fragment APCs to be selected as keys.
 malf-ai-route-ui-selection-extraction = Key APCs selected: { $count } · Need { $required }, max { $max }. Include all 3 fragment source APCs before starting transmission.
 malf-ai-route-ui-status-done-takeover = Route locked: Power grid takeover · Completed.
 malf-ai-route-ui-status-done-extraction = Route locked: Data transmission · Completed.
@@ -291,12 +291,12 @@ malf-ai-route-ui-reason-areas-extraction = To resume collection, restore links, 
 malf-ai-route-ui-reason-retry = Finale cooldown active: wait { $seconds } s before starting again.
 malf-ai-route-ui-reason-collecting = Finish or cancel the active fragment collection ({ $seconds } s left) before starting transmission.
 malf-ai-route-ui-reason-capturing = Finish or cancel the active APC link ({ $seconds } s left) before starting transmission.
-malf-ai-route-ui-reason-fragments-undecided = Transmission needs 3 / 3 fragments ({ $count } / 3 ready, { $duration } s each from distinct stock areas below). First successful finale start locks the route; takeover discards fragments.
-malf-ai-route-ui-reason-fragments-extraction = Collect replacement fragments below: { $count } / 3 ready ({ $duration } s each from distinct stock areas).
+malf-ai-route-ui-reason-fragments-undecided = Transmission needs 3 / 3 fragments ({ $count } / 3 ready, { $duration } s each from distinct stock areas). First successful finale start locks the route; takeover discards fragments.
+malf-ai-route-ui-reason-fragments-extraction = Collect replacement fragments: { $count } / 3 ready ({ $duration } s each from distinct stock areas).
 malf-ai-route-ui-reason-keys = Select at least { $required } key APCs ({ $count } / { $required } selected) to start transmission.
-malf-ai-route-ui-reason-fragment-keys = All 3 fragment source APCs must be selected as key APCs below ({ $count } / 3 included).
+malf-ai-route-ui-reason-fragment-keys = All 3 fragment source APCs must be selected as key APCs ({ $count } / 3 included).
 malf-ai-route-ui-reason-unavailable = Transmission unavailable: ensure 3 active fragment sources in distinct stock areas are selected as key APCs and the quota is met.
-malf-ai-route-ui-collecting-status = Collecting data fragment from { $sector } ({ $seconds } s left). Cancel below if needed.
+malf-ai-route-ui-collecting-status = Collecting data fragment from { $sector } ({ $seconds } s left). Cancel in the Finale tab if needed.
 malf-ai-route-ui-collecting-status-unknown = Collecting data fragment ({ $seconds } s left). APC linking is unavailable during collection.
 malf-ai-route-ui-collect-button = Collect data fragment ({ $seconds } s · { $count } / 3)
 malf-ai-route-ui-collect-cancel = Cancel fragment collection · { $seconds } s
@@ -310,7 +310,7 @@ malf-ai-route-ui-collect-hint-running = Fragment collection in progress ({ $seco
 malf-ai-route-ui-collect-reason-no-sector = Link an APC in a stock beacon area first to collect a data fragment.
 malf-ai-route-ui-collect-hint-collected-key = Fragment collected. This APC is selected as a key. Losing the link discards its fragment.
 malf-ai-route-ui-collect-hint-collected-not-key = Fragment collected. Select this APC as a key before transmission.
-malf-ai-route-ui-collect-hint-full = All 3 fragments collected. Ensure all 3 source APCs are selected as keys, then start transmission above.
+malf-ai-route-ui-collect-hint-full = All 3 fragments collected. Ensure all 3 source APCs are selected as keys, then start transmission.
 malf-ai-route-ui-collect-reason-capturing = Cannot collect while linking an APC ({ $seconds } s left).
 malf-ai-route-ui-collect-reason-no-beacon = Unavailable for this APC: no stock area beacon detected for this sector.
 malf-ai-route-ui-collect-reason-duplicate-area = Unavailable for this APC: a fragment has already been collected from { $area }. Choose a different stock area.

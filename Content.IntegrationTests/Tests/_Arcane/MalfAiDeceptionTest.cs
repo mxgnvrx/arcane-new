@@ -175,9 +175,10 @@ public sealed partial class MalfAiTest
             Assert.That((state.DecoyCooldown, state.MaskCooldown, state.SpoofCooldown), Is.EqualTo((48d, 72d, 96d)));
             var area = Loc.GetString("station-beacon-medical");
             var target = new MalfAiSector(SEntMan.GetNetEntity(other), area).DisplayName();
-            Assert.That(state.Sectors.Single().Beacon, Is.EqualTo(Loc.GetString("station-beacon-engineering")));
+            var sourceArea = Loc.GetString("station-beacon-engineering");
+            Assert.That(state.Sectors.Single().Beacon, Is.EqualTo(sourceArea));
             message = Loc.GetString("malf-ai-spoof-message", ("sector", area));
-            Assert.That(message, Does.Contain(area).And.Not.Contain(state.Sectors.Single().Beacon)
+            Assert.That(message, Does.Contain(area).And.Not.Contain(sourceArea)
                 .And.Not.Contain(_netApc.ToString()).And.Not.Contain(SEntMan.GetNetEntity(other).ToString()));
             sender = Loc.GetString("malf-ai-spoof-sender");
             decoyFeedback = Loc.GetString("malf-ai-decoy-used", ("cost", 10), ("sector", target));

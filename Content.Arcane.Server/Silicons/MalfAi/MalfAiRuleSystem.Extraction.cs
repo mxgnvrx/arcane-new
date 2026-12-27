@@ -22,26 +22,59 @@ public sealed partial class MalfAiRuleSystem
         return (access, keys);
     }
 
-    private Dictionary<EntityUid, (string Id, string Name)>? CollectionSources(MalfAiRuleComponent rule)
+    private enum SourceQuery
     {
-        if (!CanPrepareExtraction(rule) || rule.Brain is not { } brain ||
-            rule.Fragments.Count >= MalfAiRuleComponent.RequiredFragments)
+        Collect,
+        CheckWindow,
+        BuildWindow,
+    }
+
+    private Dictionary<EntityUid, (string Id, string Name)>? CollectionSources(MalfAiRuleComponent rule, SourceQuery query)
+    {
+        var canCollect = CanPrepareExtraction(rule) && rule.Brain != null &&
+            rule.Fragments.Count < MalfAiRuleComponent.RequiredFragments;
+        if (!canCollect && query == SourceQuery.Collect)
+            return null;
+
+        // Nearest-beacon lookup scans the map. Share it between labels and collection eligibility.
+        var sources = canCollect ? new Dictionary<EntityUid, (string Id, string Name)>(rule.Links.Count) : null;
+        foreach (var uid in rule.Links.Keys)
+        {
+            var area = GetStockArea(uid);
+            if (area is { } stock && sources != null && IsLiveLink(rule, uid))
+                sources.Add(uid, stock);
+
+            if (query == SourceQuery.Collect || !rule.Sectors.TryGetValue(uid, out var sector))
+                continue;
+
+            var name = area?.Name ?? string.Empty;
+            if (sector.Beacon == name)
+                continue;
+
+            if (query == SourceQuery.CheckWindow)
+            {
+                rule.Window?.MarkDirty();
+                return null;
+            }
+
+            rule.Sectors[uid] = sector with { Beacon = name };
+        }
+
+        if (sources == null || sources.Count < MalfAiRuleComponent.RequiredFragments || rule.Brain is not { } brain)
             return null;
 
         var (access, keys) = CollectionAccess(brain);
-        var sources = new Dictionary<EntityUid, (string Id, string Name)>(rule.Links.Count);
         var districts = new HashSet<string>();
-        foreach (var uid in rule.Links.Keys)
+        foreach (var (uid, area) in sources)
         {
-            if (!IsLiveLink(rule, uid) || GetStockArea(uid) is not { } area)
-                continue;
-
             // A finished read needs only its original district and a live APC until launch.
             if (rule.Fragments.GetValueOrDefault(uid) != area.Id &&
                 TryComp<AccessReaderComponent>(uid, out var reader) && !_access.IsAllowed(access, keys, uid, reader))
+            {
+                sources.Remove(uid);
                 continue;
+            }
 
-            sources.Add(uid, area);
             districts.Add(area.Id);
         }
 
@@ -78,7 +111,7 @@ public sealed partial class MalfAiRuleSystem
 
         if (rule.Target != null || rule.Collecting != null || rule.Fragments.ContainsKey(uid) ||
             rule.Fragments.Count >= MalfAiRuleComponent.RequiredFragments ||
-            CollectionSources(rule) is not { } sources || !sources.TryGetValue(uid, out var area) ||
+            CollectionSources(rule, SourceQuery.Collect) is not { } sources || !sources.TryGetValue(uid, out var area) ||
             !CanCollect(rule, uid, area.Id) || !_access.IsAllowed(brain, uid))
             return;
 
@@ -113,11 +146,14 @@ public sealed partial class MalfAiRuleSystem
             rule.Window?.MarkDirty();
         }
 
-        if (rule.Window is not { } window || window.PendingStateUpdate || !CanPrepareExtraction(rule))
+        if (rule.Window is not { } window || window.PendingStateUpdate)
             return;
 
         var previous = window.LastSources;
-        var current = CollectionSources(rule);
+        var current = CollectionSources(rule, SourceQuery.CheckWindow);
+        if (window.PendingStateUpdate)
+            return;
+
         if (current?.Count != previous?.Count)
         {
             window.MarkDirty();
@@ -139,9 +175,6 @@ public sealed partial class MalfAiRuleSystem
 
     private void TickExtraction(MalfAiRuleComponent rule, EntityUid brain, float dt)
     {
-        if (rule.Route == MalfAiRoute.Takeover || rule.Outcome != MalfAiOutcome.Pending)
-            return;
-
         rule.SourceCheckDelay -= dt;
         if (rule.SourceCheckDelay <= 0)
         {
@@ -215,7 +248,7 @@ public sealed partial class MalfAiRuleSystem
             state.FragmentRemaining = (int) MathF.Ceiling(rule.FragmentRemaining);
         }
 
-        var sources = CollectionSources(rule);
+        var sources = CollectionSources(rule, SourceQuery.BuildWindow);
         if (rule.Window is { } window)
             window.LastSources = sources;
 
@@ -228,21 +261,12 @@ public sealed partial class MalfAiRuleSystem
             if (IsRemoving(uid))
                 continue;
 
-            var beacon = sector.Beacon;
-            var canCollect = false;
-            if (sources != null && sources.TryGetValue(uid, out var area))
-            {
-                beacon = area.Name;
-                canCollect = CanCollect(rule, uid, area.Id);
-            }
-
             state.Sectors.Add(sector with
             {
-                Beacon = beacon,
                 Selected = rule.FinaleLinks.Contains(uid),
                 Masked = rule.Mask?.Apc == uid,
                 Fragment = rule.Fragments.ContainsKey(uid),
-                CanCollect = canCollect,
+                CanCollect = sources != null && sources.TryGetValue(uid, out var area) && CanCollect(rule, uid, area.Id),
             });
         }
     }

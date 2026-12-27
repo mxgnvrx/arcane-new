@@ -1,6 +1,7 @@
 #nullable enable
 using System.Linq;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Pinpointer;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Silicons.StationAi;
 using Content.Server.Wires;
@@ -813,13 +814,14 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(1));
             Assert.That(_rule.FinaleLinks.Contains(_apc), Is.True);
-            Assert.That(_rule.Sectors[_apc].Beacon, Is.EqualTo(eng));
+            OpenShop();
+            Assert.That(FragmentSector(_apc).Beacon, Is.EqualTo(eng));
 
             _rule.Required = 1;
             var rename = new NavMapBeaconConfigureBuiMessage(customLabel, true, Color.White) { Actor = _brain };
             SEntMan.EventBus.RaiseLocalEvent(engBeacon1, rename);
             Assert.That(SComp<NavMapBeaconComponent>(engBeacon1).Text, Is.EqualTo(customLabel));
-            Assert.That(_rule.Sectors[_apc].Beacon, Is.EqualTo(eng));
+            Assert.That(FragmentSector(_apc).Beacon, Is.Empty);
         });
         await RunUntilSynced();
         cursor = await GetChatCursorAsync();
@@ -888,7 +890,12 @@ public sealed partial class MalfAiTest
                 "foreign-grid" => Loc.GetString("station-beacon-engineering"),
                 _ => string.Empty
             };
-            Assert.That(_rule.Sectors[_apc].Beacon, Is.EqualTo(expectedRawBeacon));
+            var found = SEntMan.System<NavMapSystem>().TryGetNearestBeacon(_apc, out var nearest, out _);
+            Assert.That(found, Is.EqualTo(mode != "none"));
+            if (found)
+                Assert.That(nearest!.Value.Comp.Text, Is.EqualTo(expectedRawBeacon));
+            OpenShop();
+            Assert.That(FragmentSector(_apc).Beacon, Is.Empty);
         });
         await RunUntilSynced();
         var cursor = await GetChatCursorAsync();

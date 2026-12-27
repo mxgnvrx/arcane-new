@@ -338,8 +338,7 @@ public sealed partial class MalfAiRuleSystem
         rule.Captures++;
         if (!rule.Finalizing && !role.Completed && rule.FinaleLinks.Count < rule.FinaleLimit)
             rule.FinaleLinks.Add(target);
-        var name = _nav.TryGetNearestBeacon(target, out var beacon, out _) ? beacon.Value.Comp.Text : null;
-        rule.Sectors[target] = new MalfAiSector(GetNetEntity(target), name ?? string.Empty);
+        rule.Sectors[target] = new MalfAiSector(GetNetEntity(target), StockArea(target) ?? string.Empty);
         EnsureComp<MalfAiLinkedComponent>(target);
         rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-linked", ("count", rule.Links.Count)), brain);
@@ -354,6 +353,8 @@ public sealed partial class MalfAiRuleSystem
             StopCollection(rule);
         rule.Fragments.Remove(uid);
         rule.Sectors.Remove(uid, out var sector);
+        // Keep the captured network number even when the APC itself has already gone.
+        sector = sector with { Beacon = StockArea(uid) ?? string.Empty };
         OnBorgLinkLost(rule, uid, sector);
         ClearEffects(rule, uid);
         if (!TerminatingOrDeleted(uid))

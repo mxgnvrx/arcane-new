@@ -102,7 +102,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         Overload.OnPressed += _ => InvokeAbility(MalfAiModule.Overload);
         BorgInvite.OnPressed += _ =>
         {
-            if (IsSpecialized() && _state is { BorgPending: false, BorgLinked: false, BorgRemaining: <= 0 } &&
+            if (IsSpecialized() &&
+                _state is { Completed: false, BorgPending: false, BorgLinked: false, BorgRemaining: <= 0 } &&
                 _selectedApc is { } apc)
                 InviteBorg?.Invoke(apc);
         };
@@ -864,25 +865,27 @@ public sealed partial class MalfAiWindow : FancyWindow
         SetReason(OverloadReason, GetAbilityReason(specialized && hasSelection, state.OverloadRemaining, state.Cpu,
             state.OverloadCost));
 
+        var hasBorg = state.BorgPending || state.BorgLinked;
         SetRichText(BorgStatus, state.BorgLinked
             ? Loc.GetString("malf-ai-borg-status-linked")
             : state.BorgPending
                 ? Loc.GetString("malf-ai-borg-status-pending")
-                : state.BorgRemaining > 0
-                    ? Loc.GetString("malf-ai-borg-status-cooldown", ("seconds", state.BorgRemaining))
-                    : Loc.GetString("malf-ai-borg-status-idle"));
+                : state.Completed
+                    ? Loc.GetString("malf-ai-ui-reason-protocol-completed")
+                    : state.BorgRemaining > 0
+                        ? Loc.GetString("malf-ai-borg-status-cooldown", ("seconds", state.BorgRemaining))
+                        : Loc.GetString("malf-ai-borg-status-idle"));
         BorgInvite.Text = state.BorgLinked
             ? Loc.GetString("malf-ai-borg-invite-linked")
             : state.BorgPending
                 ? Loc.GetString("malf-ai-borg-invite-pending")
-                : state.BorgRemaining > 0
+                : !state.Completed && state.BorgRemaining > 0
                     ? Loc.GetString("malf-ai-borg-invite-cooldown", ("seconds", state.BorgRemaining))
                     : Loc.GetString("malf-ai-borg-invite");
-        BorgInvite.Disabled = !specialized || !hasSelection || state.BorgPending || state.BorgLinked ||
-                              state.BorgRemaining > 0;
-        BorgCancel.Visible = specialized && (state.BorgPending || state.BorgLinked);
+        BorgInvite.Disabled = !specialized || state.Completed || !hasSelection || hasBorg || state.BorgRemaining > 0;
+        BorgCancel.Visible = specialized && hasBorg;
         BorgCancel.Text = Loc.GetString(state.BorgLinked ? "malf-ai-borg-break" : "malf-ai-borg-cancel");
-        BorgCancel.Disabled = !specialized || !(state.BorgPending || state.BorgLinked);
+        BorgCancel.Disabled = !specialized || !hasBorg;
     }
 
     private void RefreshCollection(MalfAiState state, bool specialized, bool hasSelection, MalfAiSector sector)
@@ -986,14 +989,15 @@ public sealed partial class MalfAiWindow : FancyWindow
             ("duration", state.FragmentDuration), ("count", state.Fragments)));
     }
 
-    // Assigning Text reparses markup even when only an unrelated countdown changed.
+    // Replacing the message rebuilds the rich text entry even when only an unrelated countdown changed.
+    // Use plain text so dynamic sector or beacon names cannot be parsed as markup.
     private void SetRichText(RichTextLabel label, string text)
     {
         if (_richText.TryGetValue(label, out var previous) && previous == text)
             return;
 
         _richText[label] = text;
-        label.Text = text;
+        label.SetMessage(text);
     }
 
     private void SetReason(RichTextLabel label, string? text)
