@@ -83,5 +83,10 @@ public sealed partial class SecretPlusComponent : Component
     // Added during preload, started by this scheduler only.
     public readonly List<EntityUid> PreparedRules = new();
 
+    // The inactive primary still participates in normal pre-selection before jobs.
+    public EntityUid? ReservedPrimary;
+    public EntityUid? MalfAttempt;
+    public bool StationAiSpawned;
+
     public readonly HashSet<NetUserId> CreditedSecurityOfficers = new();
 }

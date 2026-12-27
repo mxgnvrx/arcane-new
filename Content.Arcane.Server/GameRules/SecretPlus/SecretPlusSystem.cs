@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Arcane.Common.CCVar;
+using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Goobstation.Server.StationEvents.Components;
 using Content.Goobstation.Shared.StationEvents;
 using Content.Server._Arcane.GameTicking;
@@ -14,6 +15,7 @@ using Content.Shared.Database;
 using Content.Shared.GameTicking;
 using Content.Shared.GameTicking.Components;
 using Content.Shared.GameTicking.Rules;
+using Content.Shared.GameTicking.Rules.Components;
 using Content.Shared.Ghost.Components;
 using Content.Shared.Humanoid;
 using Content.Shared.Mobs.Systems;
@@ -31,6 +33,10 @@ namespace Content.Arcane.Server.GameRules.SecretPlus;
 public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponent>
 {
     private const int RoundstartPickAttempts = 50;
+    private static readonly EntProtoId MalfRule = "MalfAi";
+
+    private bool CanTryMalf => _cfg.GetCVar(ArcaneCVars.MalfAiSecretPlusEnabled) &&
+        _cfg.GetCVar(ArcaneCVars.MalfAiEnabled) && !GameTicker.IsIgnored(MalfRule);
 
     [Dependency] private AntagSelectionSystem _antags = default!;
     [Dependency] private SharedMapSystem _maps = default!;
@@ -76,8 +82,22 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
     protected override void Started(Entity<SecretPlusComponent, GameRuleComponent> ent, ref GameRuleStartedEvent args)
     {
         base.Started(ent, ref args);
+        var scheduler = ent.Comp1;
+        if (scheduler.PreparedRules.Count != 1 || !CanTryMalf ||
+            GameTicker.RunLevel != GameRunLevel.PreRoundLobby ||
+            scheduler.ReservedPrimary is not { } primary ||
+            !TryComp<SecretPlusRulePopulationComponent>(primary, out var population) ||
+            _ticker.GetSecretPlusEffectiveReadyPlayerCount() < population.MinimumPlayers)
+            scheduler.ReservedPrimary = null;
+        else
+            // Admission was checked at the usual point. Lobby readiness is gone after jobs.
+            population.MinimumPlayers = 0;
+
         foreach (var child in ent.Comp1.PreparedRules)
-            GameTicker.StartGameRule(child);
+        {
+            if (child != scheduler.ReservedPrimary)
+                GameTicker.StartGameRule(child);
+        }
 
         ent.Comp1.PreparedRules.Clear();
     }
@@ -85,6 +105,11 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
     protected override void Ended(Entity<SecretPlusComponent> ent, ref GameRuleEndedEvent args)
     {
         base.Ended(ent, ref args);
+        if (ent.Comp.ReservedPrimary is { } primary && !ent.Comp.PreparedRules.Contains(primary))
+            GameTicker.EndGameRule(primary);
+        if (ent.Comp.MalfAttempt is { } attempt)
+            GameTicker.EndGameRule(attempt);
+
         foreach (var child in ent.Comp.PreparedRules)
             GameTicker.EndGameRule(child);
 
@@ -99,6 +124,9 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
         foreach (var rule in GameTicker.GetAddedGameRules<SecretPlusComponent>())
         {
             var scheduler = rule.Comp;
+            if (scheduler.ReservedPrimary != null && !ev.LateJoin && job == "StationAi")
+                scheduler.StationAiSpawned = true;
+
             if (ev.LateJoin != scheduler.SecurityBudgetApplied || !scheduler.SecurityBudgetJobs.Contains(job) ||
                 !scheduler.CreditedSecurityOfficers.Add(ev.Player.UserId))
                 continue;
@@ -121,11 +149,42 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
 
             scheduler.ChaosScore = -scheduler.CreditedSecurityOfficers.Count * scheduler.ChaosPerSecurityOfficer;
             scheduler.SecurityBudgetApplied = true;
+            if (scheduler.ReservedPrimary == null || !GameTicker.IsGameRuleActive(rule.Owner))
+                continue;
+
+            if (scheduler.StationAiSpawned && CanTryMalf &&
+                !GameTicker.GetAddedGameRules<AntagSelectionComponent>().Any(other => other.Owner != scheduler.ReservedPrimary) &&
+                GameTicker.StartGameRule(MalfRule, out var attempt))
+                scheduler.MalfAttempt = attempt.Value.Owner;
+            else
+                ResolvePrimary(scheduler, false);
         }
+    }
+
+    private void ResolvePrimary(SecretPlusComponent scheduler, bool selected)
+    {
+        if (scheduler.ReservedPrimary is not { } primary)
+            return;
+
+        scheduler.ReservedPrimary = null;
+        scheduler.MalfAttempt = null;
+        if (selected)
+            GameTicker.EndGameRule(primary);
+        else
+            GameTicker.StartGameRule(primary);
     }
 
     protected override void ActiveTick(EntityUid uid, SecretPlusComponent scheduler, GameRuleComponent rule, float frameTime)
     {
+        // Malf selects on its first in-round tick. A started rule alone is not a successful assignment.
+        if (GameTicker.RunLevel == GameRunLevel.InRound && scheduler.MalfAttempt is { } attempt)
+        {
+            if (!HasComp<GameRuleComponent>(attempt))
+                ResolvePrimary(scheduler, false);
+            else if (TryComp<MalfAiRuleComponent>(attempt, out var malf) && malf.Mind != null)
+                ResolvePrimary(scheduler, true);
+        }
+
         if (GameTicker.RunLevel != GameRunLevel.InRound || !float.IsFinite(_events.EventSpeedup) || _events.EventSpeedup <= 0f)
             return;
 
@@ -264,6 +323,11 @@ public sealed partial class SecretPlusSystem : GameRuleSystem<SecretPlusComponen
             requirement.MinimumPlayers = added.Comp.MinPlayers;
             requirement.UseEffectiveReadiness = GameTicker.RunLevel == GameRunLevel.PreRoundLobby;
             scheduler.PreparedRules.Add(added);
+            // Only PrePlayerSpawn reserves volunteers for an inactive rule without assigning them.
+            if (attempt == 0 && CanTryMalf && HasComp<TraitorRuleComponent>(added) &&
+                fixedSlots is [{ Count: > 0 }] && added.Comp.Delay == null &&
+                Comp<AntagSelectionComponent>(added).SelectionTime == AntagSelectionTime.PrePlayerSpawn)
+                scheduler.ReservedPrimary = added.Owner;
 
             scheduler.ChaosScore += spent.Value;
             _adminLogs.Add(LogType.SecretPlusObsolete, $"Secret+ roundstart rule: {id}, cost {spent}, balance {scheduler.ChaosScore}.");

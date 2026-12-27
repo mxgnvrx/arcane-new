@@ -70,6 +70,11 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         InitializeSabotage();
         InitializeDiagnostics();
         InitializeBorgRecovery();
+        InitializeInvestigation();
+        InitializeCure();
+        InitializeSnapshot();
+        InitializeBlackout();
+        InitializeSignal();
     }
 
     private void OnEnabledChanged(bool enabled)
@@ -113,6 +118,11 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             Release(rule, cleanup: true);
             return;
         }
+
+        // A completed incident belongs to the station even when the AI is no longer installed.
+        TickIncident(rule);
+        if (rule.Cured)
+            return;
 
         // A manual start gets exactly one selection attempt, after job assignment.
         if (rule.Mind == null ? !TrySelect(uid, rule) : IsRemoving(rule.Role))
@@ -164,6 +174,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         {
             rule.Brain = brain;
             rule.Core = core;
+            EnsureComp<MalfAiSnapshotCoreComponent>(core);
             if (rule.BackupActions is { } actions)
             {
                 rule.Shop = actions.Shop;
@@ -261,7 +272,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         var previous = AllEntityQuery<MalfAiRuleComponent>();
         while (previous.MoveNext(out _, out var other))
         {
-            if (other.Outcome == MalfAiOutcome.Won)
+            if (other.Outcome == MalfAiOutcome.Won || other.Cured)
                 return false;
         }
 
@@ -380,8 +391,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void OnProgress(Entity<MalfAiHoldConditionComponent> ent, ref ObjectiveGetProgressEvent args)
     {
-        args.Progress = _roles.MindHasRole<MalfAiRoleComponent>(args.MindId, out var role) &&
-                        role.Value.Comp2.Completed ? 1f : 0f;
+        args.Progress = ent.Comp.Completed ? 1f : 0f;
     }
 
     private void OnRemoved(Entity<StationAiHeldComponent> ent, ref ComponentShutdown args) =>
@@ -423,6 +433,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             return;
 
         Suspend(rule, cleanup);
+        if (!IsRemoving(rule.Core))
+            RemComp<MalfAiSnapshotCoreComponent>(rule.Core);
         rule.Brain = null;
         rule.BackupUntil = null;
         foreach (var target in rule.Links.Keys)
@@ -443,6 +455,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void ClearRule(MalfAiRuleComponent rule)
     {
+        ClearIncident(rule);
+        ClearRecovery(rule);
         TryResolveOutcome(rule, GameTicker.RunLevel == GameRunLevel.PostRound
             ? MalfAiOutcome.Defended
             : MalfAiOutcome.Cancelled);
@@ -466,5 +480,25 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             _minds.TryRemoveObjective(mind, data, index);
         if (_roles.MindHasRole<MalfAiRoleComponent>(mind, out var role) && role.Value.Owner == rule.Role)
             _roles.MindRemoveRole<MalfAiRoleComponent>(mind);
+    }
+
+    private void ClearRecovery(MalfAiRuleComponent rule)
+    {
+        ClearSnapshot(rule);
+        ClearCure(rule);
+        ClearInvestigation(rule);
+    }
+
+    private void FinishCure(MalfAiRuleComponent rule)
+    {
+        if (rule.Cured || !rule.PatchReady || rule.Mind is not { } mind ||
+            !_roles.MindHasRole<MalfAiRoleComponent>(mind, out var role) || role.Value.Owner != rule.Role)
+            return;
+
+        rule.Cured = true;
+        TryResolveOutcome(rule, MalfAiOutcome.Defended);
+        Release(rule, cleanup: true);
+        ClearRecovery(rule);
+        _roles.MindRemoveRole<MalfAiRoleComponent>(mind);
     }
 }

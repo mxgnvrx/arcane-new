@@ -59,7 +59,8 @@ public sealed partial class MalfAiRuleSystem
 
         bool TryAttach(EntityUid target)
         {
-            if (HasComp<MalfAiInterferenceComponent>(target) || !ValidTarget(apc, target, module))
+            if (HasComp<MalfAiInterferenceComponent>(target) || !ValidTarget(apc, target, module) ||
+                module == MalfAiModule.Overload && Comp<VendingMachineEjectComponent>(target).SuppressOrderPrediction)
                 return false;
 
             var effect = AddComp<MalfAiInterferenceComponent>(target);

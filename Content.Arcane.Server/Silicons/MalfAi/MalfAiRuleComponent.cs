@@ -126,6 +126,13 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public MalfAiOutcome Outcome;
     [ViewVariables] public MalfAiRoute Route;
     [ViewVariables] public bool BorgAssisted;
+    internal readonly HashSet<EntityUid> Samples = new();
+    internal bool PatchReady;
+    internal bool MaskedSample;
+    internal bool Cured;
+    internal EntityUid? SnapshotServer;
+    internal bool SnapshotUsed;
+    internal TimeSpan? NextIncidentTick;
     [ViewVariables] public EntityUid? Mind;
     [ViewVariables] public NetUserId User;
     [ViewVariables] public EntityUid Role;

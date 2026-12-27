@@ -1,6 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.GameTicking;
+using Content.Shared.Mind;
+using Content.Shared.Mobs.Components;
+using Robust.Shared.Enums;
+using Robust.Shared.Player;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
@@ -17,6 +21,8 @@ public sealed partial class MalfAiRuleSystem
         while (rules.MoveNext(out _, out var rule, out _, out _))
         {
             TryResolveOutcome(rule, MalfAiOutcome.Defended);
+            ClearIncident(rule);
+            ClearRecovery(rule);
             Release(rule, cleanup: true);
         }
     }
@@ -57,19 +63,107 @@ public sealed partial class MalfAiRuleSystem
         rule.BorgAssisted = rule.Borg is { Linked: true } link &&
             BorgControllerValid(rule, link) && BorgStillValid(rule, link);
         role.Completed = true;
+        if (rule.Mind is { } mind && TryComp<MindComponent>(mind, out var data) &&
+            _minds.TryGetObjectiveComp<MalfAiHoldConditionComponent>(mind, out var condition, data))
+            condition.Completed = true;
         rule.Finalizing = false;
         rule.FinaleStage = 0;
-        rule.FinaleLinks.Clear();
-        rule.Fragments.Clear();
         rule.BorgReady = TimeSpan.Zero;
         EndBorg(rule, notify: false);
         rule.Window?.MarkDirty();
 
         var transmitted = rule.Route == MalfAiRoute.Extraction;
-        _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString(transmitted
-            ? "malf-ai-transmission-success"
-            : "malf-ai-finale-success"));
+        if (transmitted)
+            _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-transmission-success"));
+        StartIncident(rule);
+        if (!transmitted)
+        {
+            var announcement = Loc.GetString("malf-ai-finale-success");
+            var areas = new List<string>();
+            foreach (var key in rule.FinaleLinks)
+            {
+                if (HasComp<MalfAiBlackoutComponent>(key) && StockArea(key) is { } area && !areas.Contains(area))
+                    areas.Add(area);
+            }
+            if (areas.Count > 0)
+                announcement += " " + Loc.GetString("malf-ai-finale-areas", ("areas", string.Join(", ", areas)));
+            _chat.DispatchStationAnnouncement(rule.Station, announcement);
+        }
         _popup.PopupCursor(Loc.GetString(transmitted ? "malf-ai-transmission-complete" : "malf-ai-complete"), brain);
+        rule.FinaleLinks.Clear();
+        rule.Fragments.Clear();
+    }
+
+    private void StartIncident(MalfAiRuleComponent rule)
+    {
+        var crew = 0;
+        var players = EntityQueryEnumerator<ActorComponent, MobStateComponent>();
+        while (players.MoveNext(out var uid, out var actor, out var mob))
+        {
+            var session = actor.PlayerSession;
+            if (session.UserId != rule.User && session.Status == SessionStatus.InGame &&
+                _mobs.IsAlive(uid, mob) && _stations.GetOwningStation(uid) == rule.Station &&
+                _assignments.TryGetPlayerJobs(rule.Station, session.UserId, out var jobs) && jobs.Count > 0)
+                crew++;
+        }
+
+        var limit = IncidentLimit(crew);
+        rule.NextIncidentTick = Timing.CurTime + TimeSpan.FromSeconds(1);
+        if (rule.Route == MalfAiRoute.Takeover)
+        {
+            StartBlackout(rule, new List<EntityUid>(rule.FinaleLinks), limit);
+            return;
+        }
+
+        // A transmission can finish on reserves. Never target a repaired source.
+        var sources = new List<EntityUid>(rule.Fragments.Keys);
+        foreach (var key in rule.FinaleLinks)
+        {
+            if (sources.Count >= MalfAiRuleComponent.RequiredFragments)
+                break;
+            if (!rule.Fragments.ContainsKey(key))
+                sources.Add(key);
+        }
+        StartSignal(rule, sources, limit);
+    }
+
+    internal static int IncidentLimit(int crew) => crew switch
+    {
+        < 15 => 1,
+        < 30 => 2,
+        _ => 3,
+    };
+
+    private void TickIncident(MalfAiRuleComponent rule)
+    {
+        if (rule.NextIncidentTick is not { } next || Timing.CurTime < next)
+            return;
+        if (IsRemoving(rule.Station))
+        {
+            ClearIncident(rule);
+            return;
+        }
+
+        // Keep the cadence anchored to victory. Rounding each interval to a whole tick drifts over a minute.
+        rule.NextIncidentTick = next + TimeSpan.FromSeconds(1);
+        if (rule.NextIncidentTick <= Timing.CurTime)
+            rule.NextIncidentTick = Timing.CurTime + TimeSpan.FromSeconds(1);
+        if (rule.Route == MalfAiRoute.Takeover)
+            TickBlackout(rule);
+        else
+            TickSignal(rule);
+    }
+
+    private void ClearIncident(MalfAiRuleComponent rule)
+    {
+        if (rule.NextIncidentTick == null)
+            return;
+
+        rule.NextIncidentTick = null;
+        if (rule.Route == MalfAiRoute.Takeover)
+            ClearBlackout(rule);
+        else
+            ClearSignal(rule);
     }
 
     private void TickFinaleHints(MalfAiRuleComponent rule)
@@ -146,6 +240,8 @@ public sealed partial class MalfAiRuleSystem
             _ => Loc.GetString("malf-ai-round-undecided"),
         };
         args.AddLine(Loc.GetString("malf-ai-round-result", ("result", result), ("route", route)));
+        if (rule.Comp.Cured)
+            args.AddLine(Loc.GetString("malf-ai-round-cured"));
         if (rule.Comp.BorgAssisted)
             args.AddLine(Loc.GetString("malf-ai-round-borg-assisted"));
         args.AddLine(Loc.GetString("malf-ai-round-stats",

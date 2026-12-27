@@ -193,6 +193,8 @@ public sealed class SecretPlusPrototypeTest
             Assert.That(ticker.PublicPreset, Is.SameAs(ticker.Preset));
 
             ticker.RestartRound();
+            // A reused test server can retain a paused lobby. Preloading requires a running countdown.
+            ticker.PauseStart(false);
             ticker.SetGamePreset("SecretGreenshift", resetDelay: 1);
             Assert.That(ticker.DelayStart(timing.CurTime + TimeSpan.FromSeconds(15) - ticker.LobbyRoundStartTime!.Value), Is.True);
         });

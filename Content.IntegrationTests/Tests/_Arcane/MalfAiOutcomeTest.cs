@@ -10,6 +10,17 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
+    [TestCase(0, 1)]
+    [TestCase(14, 1)]
+    [TestCase(15, 2)]
+    [TestCase(29, 2)]
+    [TestCase(30, 3)]
+    [TestCase(100, 3)]
+    public void IncidentSizeIsBoundedByLivingCrew(int crew, int expected)
+    {
+        Assert.That(MalfAiRuleSystem.IncidentLimit(crew), Is.EqualTo(expected));
+    }
+
     private void AssertObjectiveProgress(float expected)
     {
         var mind = SComp<MindComponent>(_mind);
@@ -262,8 +273,12 @@ public sealed partial class MalfAiTest
         {
             Assert.That(SEntMan.Deleted(_core), Is.True);
             Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.NextIncidentTick, Is.Not.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
             AssertVictory(MalfAiRoute.Takeover);
             EndRoundWithReport();
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
         });
         await RunTicksSync(5);
         await Server.WaitAssertion(() =>

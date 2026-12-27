@@ -24,4 +24,8 @@ public sealed partial class MalfAiRoleComponent : Component
 }
 
 [RegisterComponent]
-public sealed partial class MalfAiHoldConditionComponent : Component;
+public sealed partial class MalfAiHoldConditionComponent : Component
+{
+    // The objective outlives the antagonist role after successful treatment.
+    public bool Completed;
+}

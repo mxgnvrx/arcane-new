@@ -16,7 +16,7 @@ public sealed partial class MalfAiRuleSystem
     [Dependency] private SharedDoAfterSystem _diagnosticDoAfter = default!;
 
     private static readonly TimeSpan DiagnosticDuration = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan SignalDuration = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SignalDiagnosticDuration = TimeSpan.FromSeconds(2);
 
     private readonly Dictionary<EntityUid, ToolAttempt> _toolAttempts = new();
     private int _diagnosticToken;
@@ -68,7 +68,7 @@ public sealed partial class MalfAiRuleSystem
                     return;
 
                 StartToolAttempt(user, new ToolAttempt(ent.Owner, tool, ent.Comp, diagnostic.Rule,
-                    new MalfAiDiagnosticEvent(++_diagnosticToken), diagnostic), signal ? SignalDuration : DiagnosticDuration);
+                    new MalfAiDiagnosticEvent(++_diagnosticToken), diagnostic), signal ? SignalDiagnosticDuration : DiagnosticDuration);
             },
         });
     }
@@ -212,7 +212,11 @@ public sealed partial class MalfAiRuleSystem
     private void OnToolUserIdle(Entity<ActiveDoAfterComponent> ent, ref ComponentShutdown args) =>
         _toolAttempts.Remove(ent.Owner);
 
-    private void OnDiagnosticRoundRestart(RoundRestartCleanupEvent args) => CancelToolAttempts(null);
+    private void OnDiagnosticRoundRestart(RoundRestartCleanupEvent args)
+    {
+        CancelToolAttempts(null);
+        OnSignalRoundRestart(args);
+    }
 
     private void CancelToolAttempts(Component? marker)
     {
