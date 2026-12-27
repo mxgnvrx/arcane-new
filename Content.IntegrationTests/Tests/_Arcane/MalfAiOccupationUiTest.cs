@@ -2,7 +2,9 @@
 using System.Linq;
 using Content.Arcane.Client.Silicons.MalfAi;
 using Content.Arcane.Common.CCVar;
+using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Shared.Power.EntitySystems;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
@@ -45,6 +47,47 @@ public sealed partial class MalfAiTest
             Config.SetCVar(ArcaneCVars.MalfAiOccupationEnabled, false);
             Assert.That(_rule.Window, Is.SameAs(window));
             Assert.That(DeceptionState().Operations, Is.EqualTo(baseline), "Only the experimental operation is disabled.");
+        });
+    }
+
+    [Test]
+    public async Task OccupationRejectsChangedMachinePlanBeforeSpendingCpu()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        NetEntity target = default;
+        EntityUid additional = default;
+
+        await Server.WaitAssertion(() =>
+        {
+            target = SEntMan.GetNetEntity(apc);
+            _rule.Window!.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            var state = DeceptionState();
+            Assert.That(state.OccupationTargetReady, Is.True);
+            Assert.That(SEntMan.System<MalfAiRuleSystem>().TryMajorDomain(_rule, apc, out _, out var sources), Is.True);
+            Assert.That(state.OccupationSources, Is.EqualTo(sources.Select(source => SEntMan.GetNetEntity(source)).ToArray()));
+            Assert.That(state.OccupationDevices.Select(option => option.Id), Is.EqualTo(new[] { SEntMan.GetNetEntity(machine) }));
+
+            // Install another eligible, working device on the same captured circuit after the
+            // confirmed preview. The UI must not silently expand the purchased operation to it.
+            additional = SEntMan.SpawnAttachedTo("Autolathe", SComp<TransformComponent>(machine).Coordinates);
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(additional, false);
+        });
+        await RunSeconds(0.7f);
+        await Server.WaitAssertion(() =>
+        {
+            var balance = (_role.Cpu, _rule.CpuSpent);
+            _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target));
+            Assert.That((_role.Cpu, _rule.CpuSpent), Is.EqualTo(balance));
+            Assert.That(_rule.Occupation, Is.Null, "A stale, smaller plan must not authorize a larger operation.");
+            Assert.That(DeceptionState().OccupationPreviewApc, Is.Null);
+
+            _rule.Window.HandleMessage(new MalfAiOccupationPreviewMessage(target));
+            Assert.That(DeceptionState().OccupationDevices.Select(option => option.Id),
+                Is.EquivalentTo(new[] { SEntMan.GetNetEntity(machine), SEntMan.GetNetEntity(additional) }));
+            _rule.Window.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, target));
+            Assert.That(_rule.Occupation, Is.Not.Null);
+            Assert.That((_role.Cpu, _rule.CpuSpent),
+                Is.EqualTo((balance.Cpu - 50, balance.CpuSpent + 50)), "The newly confirmed plan spends CPU once.");
         });
     }
 
@@ -113,8 +156,12 @@ public sealed partial class MalfAiTest
                 Assert.That(checkedApc, Is.EqualTo(1));
                 state.OccupationPreviewApc = apc;
                 state.OccupationTargetReady = true;
+                state.OccupationSources = [apc];
+                state.OccupationDevices = [new(new NetEntity(41), "Test Industrial Fabricator")];
                 window.UpdateState(state);
                 Assert.That(fire.Disabled, Is.False);
+                Assert.That(window.FindControl<RichTextLabel>("MajorHint").Text,
+                    Does.Contain("Test Industrial Fabricator"), "Exact planned machine is shown before charging CPU.");
             });
             await ClickButton(fire);
             await Client.WaitAssertion(() =>

@@ -22,8 +22,9 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
-    private void UseMajorDevice(EntityUid target) =>
-        _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation, SEntMan.GetNetEntity(target)));
+    private void UseMajorDevice(EntityUid target, EntityUid? source = null) =>
+        _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation,
+            SEntMan.GetNetEntity(target), SEntMan.GetNetEntity(source ?? _apc)));
 
     [Test]
     public async Task MajorIsolationAffectsTheChosenMachineAndHonorsItsLocalSwitchAfterRecovery()
@@ -107,7 +108,7 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.MajorIsolations, Is.Empty, "A machine moved after inspection is not the selected circuit's target.");
             Assert.That(_role.Cpu, Is.EqualTo(80));
             _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(SEntMan.GetNetEntity(other)));
-            UseMajorDevice(machine);
+            UseMajorDevice(machine, other);
             Assert.That(_role.Cpu, Is.EqualTo(80 - MalfAiRuleComponent.DeviceIsolationCost));
         });
     }
@@ -165,8 +166,9 @@ public sealed partial class MalfAiTest
             Assert.That(SComp<ApcPowerReceiverComponent>(chem).Powered, Is.True);
             Assert.That(SComp<LatheComponent>(lathe).CurrentRecipe, Is.Not.Null, "The paid queue restarts on restoration.");
             var before = _role.Cpu;
-            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(SEntMan.GetNetEntity(SComp<ApcPowerReceiverComponent>(chem).Provider!.Owner)));
-            UseMajorDevice(chem);
+            var source = SComp<ApcPowerReceiverComponent>(chem).Provider!.Owner;
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(SEntMan.GetNetEntity(source)));
+            UseMajorDevice(chem, source);
             UseDeception(MalfAiModule.SectorIsolation);
             Assert.That(_role.Cpu, Is.EqualTo(before), "There is a real recovery window shared by both isolation commands.");
             Assert.That(_rule.MajorIsolations, Is.Empty);

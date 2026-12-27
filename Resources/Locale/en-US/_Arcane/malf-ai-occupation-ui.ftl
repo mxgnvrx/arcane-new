@@ -1,9 +1,9 @@
 malf-ai-major-ui-occupation = Territorial occupation
-malf-ai-major-ui-occupation-hint = Establish a visible hostile node near the selected APC; up to six eligible local machines stop working. The crew can destroy the node, reset it with a multitool, or retake its APC.
+malf-ai-major-ui-occupation-hint = Establish a visible hostile node near the selected APC; up to six machines on its actual low-voltage circuit stop working. Link every APC source on that circuit, then preview the exact devices. The crew can destroy the node, reset it with a multitool, or retake any required APC.
 malf-ai-major-ui-occupation-warmup = Deployment warning: { $seconds } s before occupation begins.
 malf-ai-major-ui-occupation-check = Check this APC
 malf-ai-major-ui-occupation-check-first = Check that the selected APC has working equipment and a safe deployment tile.
-malf-ai-major-ui-occupation-target-invalid = This APC has no available production equipment, no safe deployment tile, or no live link. Check again or choose another APC.
+malf-ai-major-ui-occupation-target-invalid = This APC has no available production equipment or no safe deployment tile, or its entire low-voltage circuit is not captured. Check again or choose another APC.
 malf-ai-major-ui-occupation-unavailable = Occupation unavailable in the current state. Recheck your network and the control core.
 malf-ai-major-ui-occupation-finale = Cannot start a new occupation during the finale.
 malf-ai-major-ui-occupation-preparing = Occupation of { $sector } deploying: { $seconds } s remaining.

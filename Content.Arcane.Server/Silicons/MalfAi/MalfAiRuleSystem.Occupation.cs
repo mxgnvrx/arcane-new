@@ -1,8 +1,11 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Cargo.Components;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Server.Power.NodeGroups;
 using Content.Server.Research.Components;
 using Content.Shared.Cargo.Components;
 using Content.Shared.Doors.Components;
@@ -56,13 +59,42 @@ public sealed partial class MalfAiRuleSystem
         ActiveLinks(rule) >= MalfAiRuleComponent.OccupationLinks;
 
     internal bool CanStartOccupation(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid apc) =>
-        CanStartOccupation(rule, role) && IsLiveLink(rule, apc) && OccupationCandidates(apc).Count > 0 &&
-        TryOccupationPlacement(rule.Station, apc, out _, out _);
+        TryGetOccupationPreview(rule, role, apc, out _, out _);
+
+    internal bool TryGetOccupationPreview(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid apc,
+        out EntityUid[] machineIds, out EntityUid[] sourceApcs)
+    {
+        machineIds = [];
+        sourceApcs = [];
+        if (!TryPlanOccupation(rule, role, apc, out _, out var sources, out var plan, out _, out _))
+            return false;
+        machineIds = plan.Select(device => device.Uid).ToArray();
+        sourceApcs = sources;
+        return true;
+    }
+
+    private bool TryPlanOccupation(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid apc,
+        [NotNullWhen(true)] out ApcNet? domain, out EntityUid[] sourceApcs,
+        out List<(EntityUid Uid, ApcPowerReceiverComponent Receiver)> plan, out EntityCoordinates coords, out EntityUid grid)
+    {
+        domain = default!;
+        sourceApcs = [];
+        plan = [];
+        coords = default;
+        grid = default;
+        if (!CanStartOccupation(rule, role) ||
+            !TryMajorDomain(rule, apc, out domain, out sourceApcs) ||
+            sourceApcs.Any(source => HasComp<MalfAiOccupiedApcComponent>(source)) ||
+            !TryOccupationPlacement(rule.Station, apc, out coords, out grid))
+            return false;
+
+        plan = OccupationCandidates(apc, domain);
+        return plan.Count > 0;
+    }
 
     private bool TryStartOccupation(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid apc)
     {
-        if (!CanStartOccupation(rule, role) || !IsLiveLink(rule, apc) ||
-            OccupationCandidates(apc).Count == 0 || !TryOccupationPlacement(rule.Station, apc, out var coords, out var grid))
+        if (!TryPlanOccupation(rule, role, apc, out var domain, out var sourceApcs, out var plan, out var coords, out var grid))
             return false;
 
         var now = Timing.CurTime;
@@ -78,13 +110,14 @@ public sealed partial class MalfAiRuleSystem
         var occupation = new MalfAiOccupation(rule, node, apc, grid,
             new MalfAiSector(GetNetEntity(apc), StockArea(apc) ?? string.Empty).DisplayName(),
             warmupUntil,
-            warmupUntil + TimeSpan.FromSeconds(MalfAiRuleComponent.OccupationDuration))
+            warmupUntil + TimeSpan.FromSeconds(MalfAiRuleComponent.OccupationDuration), domain, sourceApcs, plan)
         {
             Position = Transform(node).LocalPosition,
         };
         rule.Occupation = occupation;
         marker.Occupation = occupation;
-        EnsureComp<MalfAiOccupiedApcComponent>(apc).Occupation = occupation;
+        foreach (var source in occupation.SourceApcs)
+            EnsureComp<MalfAiOccupiedApcComponent>(source).Occupation = occupation;
         rule.OccupationReady = now + TimeSpan.FromSeconds(MalfAiRuleComponent.OccupationCooldown);
         rule.Window?.MarkDirty();
 
@@ -113,10 +146,10 @@ public sealed partial class MalfAiRuleSystem
             "SecurityTechFab" or "AmmoTechFab" or "OreProcessor" or "Sheetifier" or "CutterMachine" or "UniformPrinter";
     }
 
-    private List<(EntityUid Uid, ApcPowerReceiverComponent Receiver)> OccupationCandidates(EntityUid apc)
+    private List<(EntityUid Uid, ApcPowerReceiverComponent Receiver)> OccupationCandidates(EntityUid apc, ApcNet domain)
     {
         var devices = new List<(EntityUid, ApcPowerReceiverComponent)>();
-        foreach (var device in MajorCandidates(apc, overlap: true))
+        foreach (var device in MajorCandidates(apc, domain, overlap: true))
         {
             if (IsOccupationMachine(device.Uid))
                 devices.Add((device.Uid, device.Receiver));
@@ -168,13 +201,20 @@ public sealed partial class MalfAiRuleSystem
         if (!_config.GetCVar(ArcaneCVars.MalfAiOccupationEnabled) || !ReferenceEquals(rule.Occupation, occupation) ||
             rule.Cured || rule.Outcome != MalfAiOutcome.Pending || rule.Brain is not { } brain ||
             !TryActive(brain, out var current, out var role) || current != rule || role.Completed ||
-            Timing.CurTime >= occupation.ActiveUntil || !IsLiveLink(rule, occupation.Apc) ||
+            Timing.CurTime >= occupation.ActiveUntil ||
+            !TryMajorDomain(rule, occupation.Apc, out var domain, out var sources) ||
+            !ReferenceEquals(occupation.Domain, domain) || !occupation.SourceApcs.SequenceEqual(sources) ||
             IsRemoving(occupation.Node) || Paused(occupation.Node) || IsRemoving(occupation.Grid) ||
             !TryComp<MalfAiOccupationNodeComponent>(occupation.Node, out var marker) ||
-            !ReferenceEquals(marker.Occupation, occupation) ||
-            !TryComp<MalfAiOccupiedApcComponent>(occupation.Apc, out var anchor) ||
-            !ReferenceEquals(anchor.Occupation, occupation))
+            !ReferenceEquals(marker.Occupation, occupation))
             return false;
+
+        foreach (var source in occupation.SourceApcs)
+        {
+            if (!TryComp<MalfAiOccupiedApcComponent>(source, out var anchor) ||
+                !ReferenceEquals(anchor.Occupation, occupation))
+                return false;
+        }
 
         var node = Transform(occupation.Node);
         return node.Anchored && node.ParentUid == occupation.Grid && node.GridUid == occupation.Grid &&
@@ -196,18 +236,23 @@ public sealed partial class MalfAiRuleSystem
 
         if (!occupation.Active && Timing.CurTime >= occupation.WarmupUntil)
         {
-            // Revalidate at commissioning. A moved or disconnected machine was never seized.
-            var targets = OccupationCandidates(occupation.Apc);
-            if (targets.Count == 0)
+            // The preview/commit selected these exact machines. Newly wired equipment is not a
+            // replacement for a moved or disconnected target, even on the same captured feeder.
+            foreach (var (uid, receiver) in occupation.Plan)
+            {
+                if (!OccupationReceiverInDomain(occupation, uid, receiver) ||
+                    (!receiver.Powered || !_power.IsPoweredCalculate(receiver)) &&
+                    !HasComp<MalfAiMachineIsolationComponent>(uid))
+                    continue;
+
+                AcquireMajorIsolation(uid, receiver, occupation);
+                occupation.Machines.Add(uid, receiver);
+            }
+
+            if (occupation.Machines.Count == 0)
             {
                 ClearOccupation(rule);
                 return;
-            }
-
-            foreach (var (uid, receiver) in targets)
-            {
-                AcquireMajorIsolation(uid, receiver, occupation);
-                occupation.Machines.Add(uid, receiver);
             }
 
             occupation.Active = true;
@@ -227,7 +272,7 @@ public sealed partial class MalfAiRuleSystem
             // different machine never carries the old lease along, and no new target replaces it.
             foreach (var (uid, receiver) in occupation.Machines)
             {
-                if (MajorReceiverInSector(uid, occupation.Apc, receiver) && IsOccupationMachine(uid))
+                if (OccupationReceiverInDomain(occupation, uid, receiver))
                     continue;
 
                 ReleaseMajorIsolation(uid, receiver, occupation);
@@ -251,9 +296,13 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
+    private bool OccupationReceiverInDomain(MalfAiOccupation occupation, EntityUid uid, ApcPowerReceiverComponent receiver) =>
+        MajorReceiverInSector(occupation.Rule, uid, occupation.Apc, receiver, occupation.SourceApcs, occupation.Domain) &&
+        IsOccupationMachine(uid);
+
     private void ClearOccupation(MalfAiRuleComponent rule, EntityUid? apc = null)
     {
-        if (rule.Occupation is not { } occupation || apc != null && occupation.Apc != apc)
+        if (rule.Occupation is not { } occupation || apc is { } source && !occupation.SourceApcs.Contains(source))
             return;
 
         // Sever the owner reference first: removal of either marker can synchronously re-enter here.
@@ -274,10 +323,13 @@ public sealed partial class MalfAiRuleSystem
                 QueueDel(occupation.Node);
         }
 
-        if (!TerminatingOrDeleted(occupation.Apc) &&
-            TryComp<MalfAiOccupiedApcComponent>(occupation.Apc, out var anchor) &&
-            ReferenceEquals(anchor.Occupation, occupation))
-            RemComp<MalfAiOccupiedApcComponent>(occupation.Apc);
+        foreach (var sourceApc in occupation.SourceApcs)
+        {
+            if (!TerminatingOrDeleted(sourceApc) &&
+                TryComp<MalfAiOccupiedApcComponent>(sourceApc, out var anchor) &&
+                ReferenceEquals(anchor.Occupation, occupation))
+                RemComp<MalfAiOccupiedApcComponent>(sourceApc);
+        }
 
         rule.Window?.MarkDirty();
         if (GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown &&

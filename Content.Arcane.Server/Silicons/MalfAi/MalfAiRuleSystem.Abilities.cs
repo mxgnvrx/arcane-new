@@ -109,7 +109,7 @@ public sealed partial class MalfAiRuleSystem
         FillExtractionState(rule, state);
     }
 
-    internal void TryUseAbility(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity apc)
+    internal void TryUseAbility(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity apc, EntityUid? deviceSource = null)
     {
         if (!TryActive(brain, out var current, out var role) || current != rule ||
             role.Specialization == MalfAiSpecialization.None)
@@ -117,7 +117,7 @@ public sealed partial class MalfAiRuleSystem
 
         if (module is MalfAiModule.DeviceIsolation or MalfAiModule.SectorIsolation or MalfAiModule.SectorSilence)
         {
-            TryMajorSabotage(rule, brain, module, apc);
+            TryMajorSabotage(rule, brain, module, apc, deviceSource);
             return;
         }
 

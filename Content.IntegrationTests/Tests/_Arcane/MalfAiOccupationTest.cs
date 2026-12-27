@@ -5,6 +5,7 @@ using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Server.Power.NodeGroups;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Systems;
 using Content.Shared.Hands.EntitySystems;
@@ -56,6 +57,39 @@ public sealed partial class MalfAiTest
             Assert.That(receiver.Powered, Is.True);
         });
         return (anchor, machine, medical);
+    }
+
+    private async Task<(EntityUid[] Apcs, EntityUid First, EntityUid Second, EntityUid Medical, EntityUid Cut)> StartLvOccupationNetwork()
+    {
+        var (apcs, _) = await StartExtractionNetwork();
+        EntityUid first = default, second = default, medical = default, cut = default;
+        await Server.WaitAssertion(() =>
+        {
+            Config.SetCVar(ArcaneCVars.MalfAiOccupationEnabled, true);
+            _role.Cpu = 120;
+            cut = BuildMajorLvLine()[4];
+            first = SpawnMajorLv("Autolathe", 7);
+            second = SpawnMajorLv("Protolathe", 6);
+            medical = SpawnMajorLv("MedicalTechFab", 5);
+            // Do not mock receiver.Provider or NeedsPower. The real LV load is supplied by three
+            // captured physical stations' APC batteries. Reserve avoids incidental drain.
+            var batteries = SEntMan.System<SharedBatterySystem>();
+            foreach (var apc in apcs)
+            {
+                batteries.SetMaxCharge(apc, 1_000_000);
+                batteries.SetCharge(apc, 1_000_000);
+            }
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            AssertMajorLvReceiver(first, apcs[0]);
+            AssertMajorLvReceiver(second, apcs[0]);
+            AssertMajorLvReceiver(medical, apcs[0]);
+            Assert.That(((ApcNet) SComp<ApcComponent>(apcs[0]).Net!).Apcs.Select(apc => apc.Owner),
+                Is.EquivalentTo(apcs));
+        });
+        return (apcs, first, second, medical, cut);
     }
 
     private void RequestOccupation(EntityUid apc)
@@ -240,6 +274,143 @@ public sealed partial class MalfAiTest
             Assert.That(blackout.MajorMachines.ContainsKey(machine), Is.True);
             Assert.That(SComp<MalfAiMachineIsolationComponent>(machine).Owners, Is.EquivalentTo(new object[] { blackout }));
             Assert.That(SComp<ApcPowerReceiverComponent>(machine).Powered, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task OccupationPreviewSeizesActualLvMachinesAndNeverRetargetsAfterCommit()
+    {
+        var (apcs, first, second, medical, cut) = await StartLvOccupationNetwork();
+        MalfAiOccupation? occupation = null;
+        EntityUid lateMachine = default;
+        await Server.WaitAssertion(() =>
+        {
+            var sys = SEntMan.System<MalfAiRuleSystem>();
+            Assert.That(sys.TryGetOccupationPreview(_rule, _role, apcs[0], out var machines, out var sources), Is.True);
+            Assert.That(machines, Is.EquivalentTo(new[] { first, second }));
+            Assert.That(sources, Is.EquivalentTo(apcs));
+            RequestOccupation(apcs[0]);
+            occupation = _rule.Occupation;
+            Assert.That(occupation, Is.Not.Null);
+            Assert.That(occupation!.Plan.Select(x => x.Uid), Is.EquivalentTo(machines));
+            lateMachine = SpawnMajorLv("CircuitImprinter", 8);
+        });
+        await RunSeconds(MalfAiRuleComponent.OccupationWarmup + 1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Occupation, Is.SameAs(occupation));
+            Assert.That(occupation!.Active, Is.True);
+            Assert.That(occupation.Machines.Keys, Is.EquivalentTo(new[] { first, second }));
+            foreach (var uid in new[] { first, second })
+            {
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.False);
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).ExternalCircuitIsolated, Is.True);
+            }
+            foreach (var uid in new[] { medical, lateMachine })
+            {
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).ExternalCircuitIsolated, Is.False);
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.True);
+            }
+            SEntMan.DeleteEntity(cut);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(SEntMan.Deleted(occupation!.Node), Is.True);
+            foreach (var uid in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).ExternalCircuitIsolated, Is.False);
+            foreach (var apc in apcs)
+                Assert.That(SEntMan.HasComponent<MalfAiOccupiedApcComponent>(apc), Is.False);
+            // Physical wiring, not the departed attack, determines whether power is available.
+            SpawnMajorLv("CableApcExtension", 4);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(first).Powered, Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(second).Powered, Is.True);
+            Assert.That(_rule.Occupation, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task OccupationLvWarmupStopsWhenAnotherFeederIsRepaired()
+    {
+        var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
+        TimeSpan delay = default;
+        await Server.WaitAssertion(() =>
+        {
+            RequestOccupation(apcs[0]);
+            Assert.That(_rule.Occupation, Is.Not.Null);
+            var (engineer, tool) = StartRepairAt(apcs[1]);
+            delay = RunningToolAction(engineer, tool, apcs[1]).Args.Delay;
+        });
+        await RunSeconds((float) delay.TotalSeconds + 0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(_rule.Links.ContainsKey(apcs[1]), Is.False);
+            Assert.That(_rule.Links.ContainsKey(apcs[0]), Is.True);
+            foreach (var uid in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).ExternalCircuitIsolated, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task OccupationLvLeaseTransfersToCommittedFinaleAndSurvivesLossOfAiController()
+    {
+        var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
+        var occupation = await ActivateOccupation(apcs[0]);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.HoldDuration = 1;
+            StartFinale();
+            Assert.That(_rule.Finalizing, Is.True);
+        });
+        await RunSeconds(2);
+        MalfAiBlackoutComponent? blackout = null;
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(_rule.Occupation, Is.Null);
+            var primary = apcs.Single(uid => SEntMan.HasComponent<MalfAiBlackoutComponent>(uid));
+            blackout = SComp<MalfAiBlackoutComponent>(primary);
+            Assert.That(blackout.FullDomain, Is.True);
+            Assert.That(blackout.SourceApcs, Is.EquivalentTo(apcs));
+            foreach (var uid in new[] { first, second })
+            {
+                Assert.That(blackout.MajorMachines.ContainsKey(uid), Is.True);
+                Assert.That(SComp<MalfAiMachineIsolationComponent>(uid).Owners, Is.EquivalentTo(new object[] { blackout }));
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.False);
+            }
+
+            // The committed incident belongs to the station; losing the installed AI is not a reset.
+            Remove(_brain);
+            Insert(SpawnAtCenter("Intellicard"));
+            SEntMan.QueueDeleteEntity(_core);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(_core), Is.True);
+            foreach (var uid in new[] { first, second })
+            {
+                Assert.That(SComp<MalfAiMachineIsolationComponent>(uid).Owners, Is.EquivalentTo(new object[] { blackout! }));
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.False);
+            }
+            // Even the other feeder in this shared domain is a valid physical containment route.
+            var secondary = apcs.First(uid => uid != blackout!.Owner);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(secondary);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            foreach (var uid in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(uid).ExternalCircuitIsolated, Is.False);
+            Assert.That(apcs.Any(uid => SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(uid)), Is.False);
         });
     }
 

@@ -1,3 +1,4 @@
+using System.Linq;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Power.Components;
@@ -33,14 +34,15 @@ public sealed partial class MalfAiRuleSystem
         FillOccupationState(rule, role, state, window);
 
         if (window.DeviceSector is not { } sector || !TryGetEntity(sector, out var uid) ||
-            uid is not { } apc || !IsLiveLink(rule, apc))
+            uid is not { } apc || !IsLiveLink(rule, apc) ||
+            window.DeviceSources.Any(source => !IsLiveLink(rule, source)))
         {
-            window.DeviceSector = null;
-            window.Devices.Clear();
+            window.ResetDevicePreview();
             return;
         }
         state.DeviceSector = sector;
         state.Devices = new(window.Devices);
+        state.DeviceSources = window.DeviceSources.Select(uid => GetNetEntity(uid)).ToArray();
     }
 
     private void FillOccupationState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state, MalfAiEui window)
@@ -57,10 +59,17 @@ public sealed partial class MalfAiRuleSystem
         state.OccupationAnchor = OccupationApc(rule) is { } anchor ? GetNetEntity(anchor) : null;
         state.OccupationCanStart = CanStartOccupation(rule, role);
         if (window.OccupationPreviewApc is { } sector && TryGetEntity(sector, out var uid) &&
-            uid is { } apc && IsLiveLink(rule, apc))
+            uid is { } apc && IsLiveLink(rule, apc) &&
+            window.OccupationSources.All(source => IsLiveLink(rule, source)))
         {
             state.OccupationPreviewApc = sector;
             state.OccupationTargetReady = window.OccupationTargetReady;
+            state.OccupationSources = window.OccupationSources.Select(uid => GetNetEntity(uid)).ToArray();
+            state.OccupationDevices = new(window.OccupationDevices);
+        }
+        else
+        {
+            window.ResetOccupationPreview();
         }
     }
 
@@ -71,12 +80,21 @@ public sealed partial class MalfAiRuleSystem
         if (!_config.GetCVar(ArcaneCVars.MalfAiOccupationEnabled) || Timing.CurTime < window.NextOccupationScan)
             return;
         window.NextOccupationScan = Timing.CurTime + TimeSpan.FromSeconds(0.5);
-        window.OccupationPreviewApc = null;
-        window.OccupationTargetReady = false;
+        window.ResetOccupationPreview();
         if (TryGetEntity(sector, out var uid) && uid is { } apc && IsLiveLink(rule, apc))
         {
             window.OccupationPreviewApc = sector;
-            window.OccupationTargetReady = CanStartOccupation(rule, role, apc);
+            if (TryGetOccupationPreview(rule, role, apc, out var machines, out var sources) &&
+                TryMajorDomain(rule, apc, out var net, out var currentSources) &&
+                sources.SequenceEqual(currentSources))
+            {
+                window.OccupationTargetReady = true;
+                window.OccupationMachineIds = machines;
+                window.OccupationSources = sources;
+                window.OccupationNetwork = net;
+                foreach (var machine in machines)
+                    window.OccupationDevices.Add(new(GetNetEntity(machine), MetaData(machine).EntityName));
+            }
         }
         window.MarkDirty();
     }
@@ -87,12 +105,18 @@ public sealed partial class MalfAiRuleSystem
         if (Timing.CurTime < window.NextDeviceScan)
             return;
         window.NextDeviceScan = Timing.CurTime + TimeSpan.FromSeconds(0.5);
-        window.DeviceSector = null;
-        window.Devices.Clear();
+        window.ResetDevicePreview();
         if (rule.Outcome == MalfAiOutcome.Pending && TryGetEntity(sector, out var uid) &&
             uid is { } apc && IsLiveLink(rule, apc))
         {
             window.DeviceSector = sector;
+            if (!TryMajorDomain(rule, apc, out var net, out var sources))
+            {
+                window.MarkDirty();
+                return;
+            }
+            window.DeviceNetwork = net;
+            window.DeviceSources = sources;
             foreach (var (id, name) in MajorDeviceTargets(rule, apc))
             {
                 window.Devices.Add(new(id, name));
@@ -103,12 +127,39 @@ public sealed partial class MalfAiRuleSystem
         window.MarkDirty();
     }
 
-    // A receiver moved to a different linked APC after the scan is not the selected sector's target.
-    internal bool MatchesMajorDevicePreview(MalfAiRuleComponent rule, MalfAiEui window, NetEntity device) =>
-        window.DeviceSector is { } sector && TryGetEntity(sector, out var owner) && owner is { } apc &&
-        IsLiveLink(rule, apc) && window.Devices.Exists(x => x.Id == device) &&
-        TryGetEntity(device, out var uid) && uid is { } receiver &&
-        TryComp<ApcPowerReceiverComponent>(receiver, out var power) && power.Provider?.Owner == apc;
+    // A receiver is in the preview only while its exact LV network and owned source set still match.
+    internal bool MatchesMajorDevicePreview(MalfAiRuleComponent rule, MalfAiEui window, NetEntity device,
+        NetEntity? selectedSource, out EntityUid source)
+    {
+        source = default;
+        // A delayed click from another APC, even on this same physical network, is not
+        // authorized by the newer scan. Keep the newer preview available.
+        if (selectedSource == null || selectedSource != window.DeviceSector || !window.Devices.Exists(x => x.Id == device))
+            return false;
+
+        if (window.DeviceSector is { } sector && TryGetEntity(sector, out var owner) && owner is { } apc &&
+            window.DeviceNetwork is { } network &&
+            TryGetEntity(device, out var uid) && uid is { } receiver &&
+            TryComp<ApcPowerReceiverComponent>(receiver, out var power) &&
+            MajorReceiverInSector(rule, receiver, apc, power, window.DeviceSources, network))
+        {
+            source = apc;
+            return true;
+        }
+
+        window.ResetDevicePreview();
+        window.MarkDirty();
+        return false;
+    }
+
+    internal bool MatchesOccupationPreview(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiEui window, NetEntity source) =>
+        window.OccupationTargetReady && window.OccupationPreviewApc == source &&
+        window.OccupationNetwork is { } previous &&
+        TryGetEntity(source, out var uid) && uid is { } apc &&
+        TryMajorDomain(rule, apc, out var current, out var sourceApcs) &&
+        ReferenceEquals(previous, current) && sourceApcs.SequenceEqual(window.OccupationSources) &&
+        TryGetOccupationPreview(rule, role, apc, out var machines, out var sources) &&
+        sources.SequenceEqual(window.OccupationSources) && machines.SequenceEqual(window.OccupationMachineIds);
 
     internal void RejectMajorPreview(EntityUid brain) =>
         _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);

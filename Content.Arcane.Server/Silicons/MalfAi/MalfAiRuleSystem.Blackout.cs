@@ -1,8 +1,13 @@
+using System.Linq;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Light.Components;
 using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Power.NodeGroups;
 using Content.Server.SurveillanceCamera;
+using Content.Shared.APC;
 using Content.Shared.DeviceNetwork.Events;
+using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.Light;
 using Content.Shared.Light.Components;
@@ -28,6 +33,12 @@ public sealed partial class MalfAiRuleSystem
         InitializeCrisisFuses();
         SubscribeLocalEvent<MalfAiBlackoutComponent, ExaminedEvent>(OnBlackoutExamine);
         SubscribeLocalEvent<MalfAiBlackoutComponent, ComponentShutdown>(OnBlackoutShutdown);
+        SubscribeLocalEvent<MalfAiBlackoutSourceComponent, ExaminedEvent>(OnBlackoutSourceExamine);
+        SubscribeLocalEvent<MalfAiBlackoutSourceComponent, ComponentShutdown>(OnBlackoutSourceShutdown);
+        SubscribeLocalEvent<MalfAiBlackoutSourceComponent, ApcToggleMainBreakerMessage>(OnBlackoutSourceBreaker,
+            after: [typeof(ApcSystem)]);
+        SubscribeLocalEvent<MalfAiBlackoutSourceComponent, ApcToggleMainBreakerAttemptEvent>(OnBlackoutSourceAttempt);
+        SubscribeLocalEvent<MalfAiBlackoutSourceComponent, EmpPulseEvent>(OnBlackoutSourceEmp, after: [typeof(ApcSystem)]);
         SubscribeLocalEvent<SurveillanceCameraComponent, BeforePacketSentEvent>(OnBlackoutCameraPacket);
         SubscribeLocalEvent<VendingMachineEjectComponent, ActivatableUIOpenAttemptEvent>(OnBlackoutOpen);
         SubscribeLocalEvent<VendingMachineEjectComponent, BoundUserInterfaceMessageAttempt>(OnBlackoutOrder);
@@ -35,24 +46,41 @@ public sealed partial class MalfAiRuleSystem
 
     private void StartBlackout(MalfAiRuleComponent rule, List<EntityUid> keys, int limit)
     {
-        // Consider only the locked network. Rank once, not every frame: prioritize actual
-        // production/medical equipment and spread the loss across distinct departments.
-        var candidates = new List<(EntityUid Node, string? Area, int Score)>();
+        // Full LV service denial is authorized only if EVERY feeder was committed to this finale.
+        // On a mixed or oversized network, retain the original direct-provider-only consequence.
+        // A shared feeder consumes its actual number of APC slots, never an inflated extra budget.
+        var candidates = new List<(EntityUid Node, string? Area, int Score, ApcNet Net, EntityUid[] Sources, bool FullDomain)>();
+        var committed = keys.ToHashSet();
+        var seenDomains = new HashSet<ApcNet>();
         foreach (var key in keys)
         {
-            if (IsRemoving(key) || !TryComp<ApcPowerProviderComponent>(key, out var provider))
+            if (IsRemoving(key) || !TryComp<ApcComponent>(key, out var apc) || apc.Net is not ApcNet net ||
+                !TryComp<ApcPowerProviderComponent>(key, out var provider))
                 continue;
-            var score = 0;
+
+            EntityUid[] sources = [key];
+            var fullDomain = TryCommittedMajorDomain(rule.Station, key, committed, out var actual, out var allSources) &&
+                             allSources.Length <= limit;
+            if (fullDomain)
+            {
+                if (!seenDomains.Add(actual!))
+                    continue;
+                sources = allSources;
+                net = actual!;
+            }
+
+            var score = fullDomain
+                ? MajorCandidates(key, net, overlap: true).Count * 12
+                : DirectFinaleCandidates(rule.Station, key, provider).Count * 12;
+
+            // Keep the V5 visual pulses on the direct provider; only working machines use the LV snapshot.
             foreach (var receiver in provider.LinkedReceivers)
             {
-                if (!MajorReceiverInSector(receiver.Owner, key, receiver))
-                    continue;
-                if (MajorMachinePriority(receiver.Owner) >= 0)
-                    score += 12;
-                else if (HasComp<PoweredLightComponent>(receiver.Owner) || HasComp<VendingMachineEjectComponent>(receiver.Owner))
+                if (DirectFinaleReceiverInSector(rule.Station, receiver.Owner, key, receiver) &&
+                    (HasComp<PoweredLightComponent>(receiver.Owner) || HasComp<VendingMachineEjectComponent>(receiver.Owner)))
                     score++;
             }
-            candidates.Add((key, StockArea(key), Math.Min(score, 25)));
+            candidates.Add((key, StockArea(key), Math.Min(score, 25), net, sources, fullDomain));
         }
 
         rule.CrisisDeadline = Timing.CurTime + CrisisContainmentWindow;
@@ -70,14 +98,24 @@ public sealed partial class MalfAiRuleSystem
                 best = i;
                 bestScore = score;
             }
-            var (uid, selected, _) = candidates[best];
+            var (uid, selected, _, domain, sources, fullDomain) = candidates[best];
             candidates.RemoveAt(best);
-            if (IsRemoving(uid) || HasComp<MalfAiBlackoutComponent>(uid) ||
-                !TryComp<ApcPowerProviderComponent>(uid, out var provider))
+            if (sources.Length > limit || sources.Any(source => HasComp<MalfAiBlackoutComponent>(source) ||
+                                                                HasComp<MalfAiBlackoutSourceComponent>(source)) ||
+                IsRemoving(uid) || !TryComp<ApcPowerProviderComponent>(uid, out var provider))
                 continue;
 
             var effect = AddComp<MalfAiBlackoutComponent>(uid);
             effect.Rule = rule;
+            effect.Domain = domain;
+            effect.FullDomain = fullDomain;
+            effect.SourceApcs = sources;
+            effect.PhysicalSources = domain.Apcs.Select(apc => apc.Owner).OrderBy(uid => uid).ToArray();
+            foreach (var source in sources)
+            {
+                if (source != uid)
+                    EnsureComp<MalfAiBlackoutSourceComponent>(source).Effect = effect;
+            }
             effect.Until = Timing.CurTime + BlackoutDuration;
             effect.NextPulse = Timing.CurTime;
             PulseBlackout(uid, effect, provider);
@@ -85,7 +123,7 @@ public sealed partial class MalfAiRuleSystem
                 areas.Add(selected);
 
             StartFinaleCircuitIsolation(uid, effect);
-            limit--;
+            limit -= sources.Length;
         }
     }
 
@@ -93,17 +131,17 @@ public sealed partial class MalfAiRuleSystem
     {
         var active = false;
         List<EntityUid>? failed = null;
+        List<EntityUid>? failedEffects = null;
         var query = AllEntityQuery<MalfAiBlackoutComponent>();
         while (query.MoveNext(out var uid, out var effect))
         {
             if (effect.Rule != rule || IsRemoving(uid))
                 continue;
 
-            // Only a completed repair sets protection. Losing the controller also unlinks the APC.
-            if (rule.ProtectedUntil.ContainsKey(uid) ||
-                !TryComp<ApcComponent>(uid, out var apc) || !apc.MainBreakerEnabled ||
-                !TryComp<ApcPowerProviderComponent>(uid, out var provider) || !Transform(uid).Anchored ||
-                _stations.GetOwningStation(uid) != rule.Station)
+            // It is a committed station incident, independent of the AI's current installation.
+            // A reset of ANY feeder, or a rebuilt/split/merged domain, forgives that contour.
+            if (!FinaleDomainStillIntact(uid, effect) ||
+                !TryComp<ApcPowerProviderComponent>(uid, out var provider))
             {
                 RemComp<MalfAiBlackoutComponent>(uid);
                 continue;
@@ -119,7 +157,8 @@ public sealed partial class MalfAiRuleSystem
             }
             if (Timing.CurTime >= rule.CrisisDeadline)
             {
-                (failed ??= []).Add(uid);
+                (failed ??= []).AddRange(effect.SourceApcs);
+                (failedEffects ??= []).Add(uid);
                 continue;
             }
 
@@ -129,9 +168,9 @@ public sealed partial class MalfAiRuleSystem
                 PulseBlackout(uid, effect, provider);
         }
 
-        if (failed != null)
+        if (failed != null && failedEffects != null)
         {
-            foreach (var uid in failed)
+            foreach (var uid in failedEffects)
                 RemComp<MalfAiBlackoutComponent>(uid);
             BreachStation(rule, failed);
             rule.NextIncidentTick = null;
@@ -266,6 +305,133 @@ public sealed partial class MalfAiRuleSystem
     {
         EndFinaleCircuitIsolation(ent.Comp);
         UpdateBlackoutTargets(ent.Comp);
+        foreach (var source in ent.Comp.SourceApcs)
+        {
+            if (source == ent.Owner || TerminatingOrDeleted(source) ||
+                !TryComp<MalfAiBlackoutSourceComponent>(source, out var marker) ||
+                !ReferenceEquals(marker.Effect, ent.Comp))
+                continue;
+            marker.Effect = null;
+            RemComp<MalfAiBlackoutSourceComponent>(source);
+        }
+    }
+
+    private void OnBlackoutSourceExamine(Entity<MalfAiBlackoutSourceComponent> ent, ref ExaminedEvent args)
+    {
+        if (ent.Comp.Effect != null)
+            args.PushText(Loc.GetString("malf-ai-blackout-examine"));
+    }
+
+    private void OnBlackoutSourceShutdown(Entity<MalfAiBlackoutSourceComponent> ent, ref ComponentShutdown args) =>
+        EndSharedBlackout(ent.Comp);
+
+    private void OnBlackoutSourceBreaker(EntityUid uid, MalfAiBlackoutSourceComponent marker, ApcToggleMainBreakerMessage args) =>
+        CheckSharedBlackoutBreaker(uid, marker);
+
+    private void OnBlackoutSourceAttempt(Entity<MalfAiBlackoutSourceComponent> ent, ref ApcToggleMainBreakerAttemptEvent args) =>
+        CheckSharedBlackoutBreaker(ent.Owner, ent.Comp);
+
+    private void OnBlackoutSourceEmp(Entity<MalfAiBlackoutSourceComponent> ent, ref EmpPulseEvent args) =>
+        CheckSharedBlackoutBreaker(ent.Owner, ent.Comp);
+
+    // An engineer can turn off and reset another feeder between two incident ticks; the trip is
+    // sufficient to contain this domain even if ordinary power has already been restored.
+    private void CheckSharedBlackoutBreaker(EntityUid uid, MalfAiBlackoutSourceComponent marker)
+    {
+        if (TryComp<ApcComponent>(uid, out var apc) && !apc.MainBreakerEnabled)
+            EndSharedBlackout(marker);
+    }
+
+    private void EndSharedBlackout(MalfAiBlackoutSourceComponent marker)
+    {
+        if (marker.Effect is { } effect && !TerminatingOrDeleted(effect.Owner) &&
+            TryComp<MalfAiBlackoutComponent>(effect.Owner, out var current) && ReferenceEquals(effect, current))
+            RemComp<MalfAiBlackoutComponent>(effect.Owner);
+    }
+
+    private bool FinaleDomainStillIntact(EntityUid source, MalfAiBlackoutComponent effect)
+    {
+        if (effect.Domain == null || effect.Domain.Removed || effect.SourceApcs.Length == 0 ||
+            !effect.PhysicalSources.SequenceEqual(effect.Domain.Apcs.Select(apc => apc.Owner).OrderBy(uid => uid)))
+            return false;
+
+        foreach (var apcUid in effect.SourceApcs)
+        {
+            if (IsRemoving(apcUid) || Paused(apcUid) || effect.Rule.ProtectedUntil.ContainsKey(apcUid) ||
+                !TryComp<ApcComponent>(apcUid, out var apc) ||
+                !ReferenceEquals(apc.Net, effect.Domain) || !apc.MainBreakerEnabled ||
+                !Transform(apcUid).Anchored || _stations.GetOwningStation(apcUid) != effect.Rule.Station)
+                return false;
+        }
+
+        return !effect.FullDomain ||
+               TryCommittedMajorDomain(effect.Rule.Station, source, effect.SourceApcs.ToHashSet(), out var domain, out var sources) &&
+               ReferenceEquals(effect.Domain, domain) && effect.SourceApcs.SequenceEqual(sources);
+    }
+
+    private bool DirectFinaleReceiverInSector(EntityUid station, EntityUid uid, EntityUid source, ApcPowerReceiverComponent receiver)
+    {
+        if (IsRemoving(uid) || Paused(uid) || receiver.Deleted ||
+            !TryComp<ApcPowerReceiverComponent>(uid, out var current) || !ReferenceEquals(receiver, current) ||
+            receiver.Provider?.Owner != source || !Transform(uid).Anchored)
+            return false;
+
+        var grid = Transform(source).GridUid;
+        return grid != null && Transform(uid).ParentUid == grid &&
+               _stations.GetOwningStation(uid) == station;
+    }
+
+    private List<(EntityUid Uid, ApcPowerReceiverComponent Receiver, int Priority)> DirectFinaleCandidates(
+        EntityUid station, EntityUid source, ApcPowerProviderComponent provider)
+    {
+        var devices = new List<(EntityUid, ApcPowerReceiverComponent, int)>();
+        foreach (var receiver in provider.LinkedReceivers)
+        {
+            var uid = receiver.Owner;
+            if (DirectFinaleReceiverInSector(station, uid, source, receiver) &&
+                MajorMachinePriority(uid) is var priority && priority >= 0 &&
+                (receiver.Powered && _power.IsPoweredCalculate(receiver) || HasComp<MalfAiMachineIsolationComponent>(uid)))
+                devices.Add((uid, receiver, priority));
+        }
+        devices.Sort((a, b) => a.Item3 != b.Item3 ? a.Item3.CompareTo(b.Item3) : a.Item1.CompareTo(b.Item1));
+        return devices;
+    }
+
+    private void StartFinaleCircuitIsolation(EntityUid apc, MalfAiBlackoutComponent effect)
+    {
+        if (effect.Domain == null || !TryComp<ApcPowerProviderComponent>(apc, out var provider))
+            return;
+        var devices = effect.FullDomain
+            ? MajorCandidates(apc, effect.Domain, overlap: true)
+            : DirectFinaleCandidates(effect.Rule.Station, apc, provider);
+        foreach (var device in devices)
+        {
+            AcquireMajorIsolation(device.Uid, device.Receiver, effect);
+            effect.MajorMachines.Add(device.Uid, device.Receiver);
+            if (effect.MajorMachines.Count == MalfAiRuleComponent.SectorIsolationDevices)
+                break;
+        }
+    }
+
+    private void TickFinaleCircuitIsolation(EntityUid apc, MalfAiBlackoutComponent effect)
+    {
+        foreach (var (uid, receiver) in effect.MajorMachines)
+        {
+            var sameCircuit = effect.FullDomain
+                ? CommittedMajorReceiverInSector(effect.Rule.Station, uid, apc, receiver, effect.SourceApcs, effect.Domain)
+                : DirectFinaleReceiverInSector(effect.Rule.Station, uid, apc, receiver);
+            if (sameCircuit)
+                continue;
+            effect.MajorMachines.Remove(uid);
+            ReleaseMajorIsolation(uid, receiver, effect);
+        }
+    }
+
+    private void EndFinaleCircuitIsolation(MalfAiBlackoutComponent effect)
+    {
+        foreach (var (uid, receiver) in effect.MajorMachines)
+            ReleaseMajorIsolation(uid, receiver, effect);
+        effect.MajorMachines.Clear();
     }
 
     // Drop only surveillance router requests. Never force cameras back on after a wire cut or EMP.

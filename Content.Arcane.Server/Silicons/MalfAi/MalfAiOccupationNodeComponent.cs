@@ -1,4 +1,5 @@
 using Content.Server.Power.Components;
+using Content.Server.Power.NodeGroups;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
@@ -17,12 +18,16 @@ public sealed partial class MalfAiOccupiedApcComponent : Component
 }
 
 internal sealed class MalfAiOccupation(MalfAiRuleComponent rule, EntityUid node, EntityUid apc, EntityUid grid,
-    string sector, TimeSpan warmupUntil, TimeSpan activeUntil)
+    string sector, TimeSpan warmupUntil, TimeSpan activeUntil, ApcNet domain,
+    EntityUid[] sourceApcs, IReadOnlyList<(EntityUid Uid, ApcPowerReceiverComponent Receiver)> plan)
 {
     public readonly MalfAiRuleComponent Rule = rule;
     public readonly EntityUid Node = node;
     public readonly EntityUid Apc = apc;
     public readonly EntityUid Grid = grid;
+    public readonly ApcNet Domain = domain;
+    public readonly EntityUid[] SourceApcs = sourceApcs;
+    public readonly IReadOnlyList<(EntityUid Uid, ApcPowerReceiverComponent Receiver)> Plan = plan;
     public Vector2 Position;
     public readonly string Sector = sector;
     public readonly TimeSpan WarmupUntil = warmupUntil;

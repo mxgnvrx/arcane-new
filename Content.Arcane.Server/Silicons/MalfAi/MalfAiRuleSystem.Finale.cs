@@ -96,7 +96,7 @@ public sealed partial class MalfAiRuleSystem
             var areas = new List<string>();
             foreach (var key in rule.FinaleLinks)
             {
-                if (!HasComp<MalfAiBlackoutComponent>(key))
+                if (!HasComp<MalfAiBlackoutComponent>(key) && !HasComp<MalfAiBlackoutSourceComponent>(key))
                     continue;
                 var area = StockArea(key) ?? new MalfAiSector(GetNetEntity(key), string.Empty).DisplayName();
                 if (!areas.Contains(area))

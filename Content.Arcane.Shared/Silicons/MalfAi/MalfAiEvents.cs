@@ -95,10 +95,11 @@ public sealed class MalfAiSelectMessage(NetEntity apc, bool selected) : EuiMessa
 }
 
 [Serializable, NetSerializable]
-public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc) : EuiMessageBase
+public sealed class MalfAiAbilityMessage(MalfAiModule module, NetEntity apc, NetEntity? source = null) : EuiMessageBase
 {
     public readonly MalfAiModule Module = module;
     public readonly NetEntity Apc = apc;
+    public readonly NetEntity? Source = source;
 }
 
 [Serializable, NetSerializable]
@@ -176,6 +177,7 @@ public sealed class MalfAiState : EuiStateBase
     public List<MalfAiOperation> Operations = new();
     public NetEntity? DeviceSector;
     public List<MalfAiDeviceOption> Devices = new();
+    public NetEntity[] DeviceSources = [];
     public int BastionRemaining;
     public int OccupationStage;
     public int OccupationSeconds;
@@ -184,6 +186,8 @@ public sealed class MalfAiState : EuiStateBase
     public NetEntity? OccupationPreviewApc;
     public bool OccupationCanStart;
     public bool OccupationTargetReady;
+    public NetEntity[] OccupationSources = [];
+    public List<MalfAiDeviceOption> OccupationDevices = new();
     public int BorgHackStage;
     public int BorgHackSeconds;
     public int Links;

@@ -31,9 +31,9 @@ public sealed partial class MalfAiTest
         {
             window = new MalfAiWindow();
             window.ScanDevices += target => { Assert.That(target, Is.EqualTo(apc)); scanned++; };
-            window.UseAbility += (action, target) =>
+            window.UseDevice += (target, source) =>
             {
-                Assert.That(action, Is.EqualTo(MalfAiModule.DeviceIsolation));
+                Assert.That(source, Is.EqualTo(apc), "The action includes the selected source APC.");
                 Assert.That(target, Is.EqualTo(original));
                 fired++;
             };
@@ -57,6 +57,7 @@ public sealed partial class MalfAiTest
             {
                 Assert.That(scanned, Is.EqualTo(1));
                 state.DeviceSector = apc;
+                state.DeviceSources = [apc];
                 state.Devices = [new(original, "Fabricator")];
                 window.UpdateState(state);
                 Assert.That(fire.Disabled, Is.True, "Scanning must not implicitly choose the first result.");

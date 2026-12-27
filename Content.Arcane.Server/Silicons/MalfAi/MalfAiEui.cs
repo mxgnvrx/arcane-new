@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.EUI;
+using Content.Server.Power.NodeGroups;
 using Content.Shared.Eui;
 using Content.Shared.Silicons.StationAi;
 using Robust.Shared.Player;
@@ -16,8 +17,33 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
     internal TimeSpan NextOccupationScan;
     internal NetEntity? OccupationPreviewApc;
     internal bool OccupationTargetReady;
+    internal ApcNet? OccupationNetwork;
+    internal EntityUid[] OccupationSources = [];
+    internal EntityUid[] OccupationMachineIds = [];
+    internal List<MalfAiDeviceOption> OccupationDevices = new();
     internal NetEntity? DeviceSector;
+    internal ApcNet? DeviceNetwork;
+    internal EntityUid[] DeviceSources = [];
     internal List<MalfAiDeviceOption> Devices = new();
+
+    internal void ResetOccupationPreview()
+    {
+        OccupationPreviewApc = null;
+        OccupationTargetReady = false;
+        OccupationNetwork = null;
+        OccupationSources = [];
+        OccupationMachineIds = [];
+        OccupationDevices.Clear();
+    }
+
+    internal void ResetDevicePreview()
+    {
+        DeviceSector = null;
+        DeviceNetwork = null;
+        DeviceSources = [];
+        Devices.Clear();
+    }
+
     internal bool PendingStateUpdate { get; private set; }
 
     internal void MarkDirty()
@@ -136,21 +162,20 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
                 system.PreviewOccupation(rule, role, this, preview.Apc);
                 return;
             case MalfAiAbilityMessage { Module: MalfAiModule.Occupation } occupation:
-                if (OccupationPreviewApc == occupation.Apc && OccupationTargetReady)
+                if (system.MatchesOccupationPreview(rule, role, this, occupation.Apc))
                     system.TryUseAbility(rule, brain, occupation.Module, occupation.Apc);
                 else
                     system.RejectMajorPreview(brain);
                 // Recheck the target after a stale or completed attempt; a preview is never trusted.
-                OccupationPreviewApc = null;
-                OccupationTargetReady = false;
+                ResetOccupationPreview();
                 MarkDirty();
                 return;
             case MalfAiDeviceListMessage scan:
                 system.ScanMajorDevices(rule, this, scan.Apc);
                 return;
             case MalfAiAbilityMessage { Module: MalfAiModule.DeviceIsolation } device:
-                if (system.MatchesMajorDevicePreview(rule, this, device.Apc))
-                    system.TryUseAbility(rule, brain, device.Module, device.Apc);
+                if (system.MatchesMajorDevicePreview(rule, this, device.Apc, device.Source, out var source))
+                    system.TryUseAbility(rule, brain, device.Module, device.Apc, source);
                 else
                     system.RejectMajorPreview(brain);
                 return;

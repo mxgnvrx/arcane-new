@@ -1,11 +1,13 @@
 using System.Linq;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Robust.Shared.Utility;
 
 namespace Content.Arcane.Client.Silicons.MalfAi;
 
 public sealed partial class MalfAiWindow
 {
     public event Action<NetEntity>? ScanDevices;
+    public event Action<NetEntity, NetEntity>? UseDevice;
     public event Action<NetEntity>? PreviewOccupation;
     private bool _occupationListed;
 
@@ -44,7 +46,7 @@ public sealed partial class MalfAiWindow
             if (_majorModule == MalfAiModule.DeviceIsolation)
             {
                 if (_majorDevice is { } device && _state?.DeviceSector == apc)
-                    UseAbility?.Invoke(_majorModule, device);
+                    UseDevice?.Invoke(device, apc);
             }
             else
                 UseAbility?.Invoke(_majorModule, apc);
@@ -122,7 +124,7 @@ public sealed partial class MalfAiWindow
             Loc.GetString("malf-ai-major-ui-stats", ("links", operation.Links), ("seconds", operation.Duration),
                 ("cooldown", operation.Cooldown)) + (isOccupation
                 ? "\n" + Loc.GetString("malf-ai-major-ui-occupation-warmup", ("seconds", state.OccupationWarmup))
-                : string.Empty));
+                : string.Empty) + MajorPreviewDetails(state, hasScan, isDevice, isOccupation));
         MajorExecute.Text = Loc.GetString("malf-ai-major-ui-activate", ("cost", operation.Cpu));
         string? reason = isOccupation && state.OccupationStage > 0
             ? Loc.GetString(state.OccupationStage == 1
@@ -144,12 +146,34 @@ public sealed partial class MalfAiWindow
             : isOccupation && !state.OccupationCanStart ? Loc.GetString("malf-ai-major-ui-occupation-unavailable")
             : isOccupation && state.OccupationPreviewApc != _selectedApc
                 ? Loc.GetString("malf-ai-major-ui-occupation-check-first")
-            : isOccupation && !state.OccupationTargetReady ? Loc.GetString("malf-ai-major-ui-occupation-target-invalid")
+            : isOccupation && (!state.OccupationTargetReady || state.OccupationDevices.Count == 0 || state.OccupationSources.Length == 0)
+                ? Loc.GetString("malf-ai-major-ui-occupation-target-invalid")
             : isDevice && !hasScan ? Loc.GetString("malf-ai-major-ui-scan-first")
+            : isDevice && state.DeviceSources.Length == 0 ? Loc.GetString("malf-ai-major-ui-domain-unavailable")
             : isDevice && _majorDevices.Count == 0 ? Loc.GetString("malf-ai-major-ui-no-devices")
             : isDevice && _majorDevice == null ? Loc.GetString("malf-ai-major-ui-select-device")
             : null;
         MajorExecute.Disabled = reason != null || operation.Module != _majorModule;
         SetReason(MajorStatus, reason);
     }
+
+    private string MajorPreviewDetails(MalfAiState state, bool hasScan, bool isDevice, bool isOccupation)
+    {
+        if (isDevice && hasScan && state.DeviceSources.Length > 0)
+            return "\n" + MajorSourceDescription(state.DeviceSources);
+
+        if (!isOccupation || state.OccupationPreviewApc != _selectedApc ||
+            !state.OccupationTargetReady || state.OccupationStage > 0)
+            return string.Empty;
+
+        var devices = string.Join("\n", state.OccupationDevices.Select(device =>
+            Loc.GetString("malf-ai-major-ui-device-id", ("name", FormattedMessage.EscapeText(device.Name)),
+                ("id", device.Id.ToString()))));
+        return "\n" + MajorSourceDescription(state.OccupationSources) + "\n" +
+               Loc.GetString("malf-ai-major-ui-occupation-plan", ("count", state.OccupationDevices.Count)) + "\n" + devices;
+    }
+
+    private static string MajorSourceDescription(NetEntity[] sources) =>
+        Loc.GetString("malf-ai-major-ui-sources", ("count", sources.Length),
+            ("ids", string.Join(", ", sources.Select(id => "#" + id))));
 }

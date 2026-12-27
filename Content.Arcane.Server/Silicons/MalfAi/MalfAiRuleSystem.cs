@@ -92,8 +92,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
                 ClearOccupation(rule);
             if (rule.Window is not { } window)
                 continue;
-            window.OccupationPreviewApc = null;
-            window.OccupationTargetReady = false;
+            window.ResetOccupationPreview();
             window.MarkDirty();
         }
     }

@@ -6,6 +6,7 @@ using Content.Server.Cloning.Components;
 using Content.Server.Medical.Components;
 using Content.Server.Medical.CrewMonitoring;
 using Content.Server.Power.Components;
+using Content.Server.Power.NodeGroups;
 using Content.Server.Research.Components;
 using Content.Server.SurveillanceCamera;
 using Content.Shared.Cargo.Components;
@@ -58,38 +59,12 @@ public sealed partial class MalfAiRuleSystem
         return -1;
     }
 
-    private bool MajorReceiverInSector(EntityUid uid, EntityUid apc, ApcPowerReceiverComponent receiver)
-    {
-        if (IsRemoving(uid) || Paused(uid) || receiver.Deleted || receiver.Provider?.Owner != apc)
-            return false;
-        var source = Transform(apc);
-        var target = Transform(uid);
-        return target.Anchored && source.GridUid != null && target.ParentUid == source.GridUid;
-    }
-
-    private List<(EntityUid Uid, ApcPowerReceiverComponent Receiver, int Priority)> MajorCandidates(EntityUid apc,
-        bool overlap = false)
-    {
-        var devices = new List<(EntityUid Uid, ApcPowerReceiverComponent Receiver, int Priority)>();
-        if (!TryComp<ApcPowerProviderComponent>(apc, out var provider))
-            return devices;
-        foreach (var receiver in provider.LinkedReceivers)
-        {
-            var uid = receiver.Owner;
-            if (MajorReceiverInSector(uid, apc, receiver) && MajorMachinePriority(uid) is var priority && priority >= 0 &&
-                (receiver.Powered && _power.IsPoweredCalculate(receiver) || overlap && HasComp<MalfAiMachineIsolationComponent>(uid)))
-                devices.Add((uid, receiver, priority));
-        }
-        devices.Sort((a, b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Uid.CompareTo(b.Uid));
-        return devices;
-    }
-
     internal List<(NetEntity Id, string Name)> MajorDeviceTargets(MalfAiRuleComponent rule, EntityUid apc)
     {
         var result = new List<(NetEntity, string)>();
-        if (!IsLiveLink(rule, apc))
+        if (!TryMajorDomain(rule, apc, out var net, out _))
             return result;
-        foreach (var device in MajorCandidates(apc))
+        foreach (var device in MajorCandidates(apc, net))
         {
             result.Add((GetNetEntity(device.Uid), MetaData(device.Uid).EntityName));
             if (result.Count == MalfAiRuleComponent.SectorIsolationDevices)
@@ -98,36 +73,54 @@ public sealed partial class MalfAiRuleSystem
         return result;
     }
 
-    private List<EntityUid> MajorSectors(MalfAiRuleComponent rule, EntityUid apc)
+    private List<(EntityUid Source, ApcNet Net, EntityUid[] SourceApcs)> MajorSectors(MalfAiRuleComponent rule, EntityUid apc)
     {
-        var sectors = new List<EntityUid> { apc };
-        if (GetStockArea(apc) is not { } area)
-            return sectors;
+        var domains = new List<(EntityUid, ApcNet, EntityUid[])>();
+        if (!TryMajorDomain(rule, apc, out var first, out var firstSources))
+            return domains;
 
-        // A mapped navigation beacon localizes the strike. A crew-renamed sign or a duplicate beacon across
-        // the station must not bridge to another department. An unlabelled APC can still strike its own circuit.
+        domains.Add((apc, first, firstSources));
+        var selected = new HashSet<EntityUid>(firstSources);
+        if (selected.Count >= MalfAiRuleComponent.SectorIsolationApcs || GetStockArea(apc) is not { } area)
+            return domains;
+
+        // The extra sectors still require a matching map beacon and the existing radius.
+        // Unlike the original code, each selected district is a deduplicated LV circuit.
         var origin = Transform(apc);
         var neighbors = new List<(EntityUid Apc, float Distance)>();
         foreach (var linked in rule.Links.Keys)
         {
-            if (linked == apc || !IsLiveLink(rule, linked))
+            if (selected.Contains(linked) || !IsLiveLink(rule, linked))
                 continue;
             var other = Transform(linked);
             var distance = (origin.LocalPosition - other.LocalPosition).LengthSquared();
-            if (other.GridUid == origin.GridUid && distance <= 24f * 24f && GetStockArea(linked)?.Id == area.Id)
+            if (other.GridUid == origin.GridUid && distance <= MajorDomainSourceRadius * MajorDomainSourceRadius &&
+                GetStockArea(linked)?.Id == area.Id)
                 neighbors.Add((linked, distance));
         }
         neighbors.Sort((a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Apc.CompareTo(b.Apc));
         foreach (var neighbor in neighbors)
         {
-            sectors.Add(neighbor.Apc);
-            if (sectors.Count == MalfAiRuleComponent.SectorIsolationApcs)
+            if (selected.Contains(neighbor.Apc) || !TryMajorDomain(rule, neighbor.Apc, out var net, out var sources) ||
+                selected.Count + sources.Length > MalfAiRuleComponent.SectorIsolationApcs)
+                continue;
+
+            // A shared circuit must fit inside the original footprint of the initiating APC too.
+            if (sources.Any(source => selected.Contains(source) ||
+                    Vector2.DistanceSquared(origin.LocalPosition, Transform(source).LocalPosition) >
+                    MajorDomainSourceRadius * MajorDomainSourceRadius))
+                continue;
+
+            domains.Add((neighbor.Apc, net, sources));
+            selected.UnionWith(sources);
+            if (selected.Count >= MalfAiRuleComponent.SectorIsolationApcs)
                 break;
         }
-        return sectors;
+        return domains;
     }
 
-    internal void TryMajorSabotage(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity targetNet)
+    internal void TryMajorSabotage(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity targetNet,
+        EntityUid? deviceSource = null)
     {
         if (!TryActive(brain, out var current, out var role) || current != rule || role.Completed ||
             role.Specialization == MalfAiSpecialization.None)
@@ -146,15 +139,16 @@ public sealed partial class MalfAiRuleSystem
             case MalfAiModule.DeviceIsolation:
                 cost = MalfAiRuleComponent.DeviceIsolationCost;
                 if (role.Cpu < cost || now < rule.MajorIsolationReady ||
-                    !TryComp<ApcPowerReceiverComponent>(target, out var receiver) || receiver.Provider?.Owner is not { } apc ||
-                    !IsLiveLink(rule, apc) || !MajorReceiverInSector(target, apc, receiver) || !receiver.Powered ||
+                    deviceSource is not { } apc || !TryMajorDomain(rule, apc, out var deviceNet, out var deviceApcs) ||
+                    !TryComp<ApcPowerReceiverComponent>(target, out var receiver) ||
+                    !MajorReceiverOnDomain(target, apc, receiver, deviceNet) || !receiver.Powered ||
                     !_power.IsPoweredCalculate(receiver) || MajorMachinePriority(target) < 0)
                 {
                     Reject();
                     return;
                 }
                 AcquireMajorIsolation(target, receiver, rule);
-                rule.MajorIsolations[target] = (apc, receiver, now + TimeSpan.FromSeconds(MalfAiRuleComponent.DeviceIsolationSeconds));
+                rule.MajorIsolations[target] = (apc, receiver, now + TimeSpan.FromSeconds(MalfAiRuleComponent.DeviceIsolationSeconds), deviceNet, deviceApcs);
                 rule.MajorIsolationReady = now + TimeSpan.FromSeconds(MalfAiRuleComponent.DeviceIsolationCooldown);
                 count++;
                 break;
@@ -171,10 +165,12 @@ public sealed partial class MalfAiRuleSystem
                 var end = now + TimeSpan.FromSeconds(MalfAiRuleComponent.SectorIsolationSeconds);
                 foreach (var sector in MajorSectors(rule, target))
                 {
-                    foreach (var device in MajorCandidates(sector))
+                    foreach (var device in MajorCandidates(sector.Source, sector.Net))
                     {
+                        if (rule.MajorIsolations.ContainsKey(device.Uid))
+                            continue;
                         AcquireMajorIsolation(device.Uid, device.Receiver, rule);
-                        rule.MajorIsolations[device.Uid] = (sector, device.Receiver, end);
+                        rule.MajorIsolations[device.Uid] = (sector.Source, device.Receiver, end, sector.Net, sector.SourceApcs);
                         if (++count == MalfAiRuleComponent.SectorIsolationDevices)
                             break;
                     }
@@ -191,7 +187,7 @@ public sealed partial class MalfAiRuleSystem
 
             case MalfAiModule.SectorSilence:
                 cost = MalfAiRuleComponent.SectorSilenceCost;
-                if (role.Cpu < cost || now < rule.MajorSilenceReady || !IsLiveLink(rule, target) ||
+                if (role.Cpu < cost || now < rule.MajorSilenceReady || !TryMajorDomain(rule, target, out var silenceNet, out var silenceSources) ||
                     HasComp<MalfAiSectorSilenceComponent>(target) || rule.MajorSilencer != null)
                 {
                     Reject();
@@ -199,11 +195,18 @@ public sealed partial class MalfAiRuleSystem
                 }
                 var field = AddComp<MalfAiSectorSilenceComponent>(target);
                 field.Rule = rule;
+                field.Network = silenceNet;
+                field.SourceApcs = silenceSources;
+                foreach (var cameraReceiver in MajorDomainReceivers(target, silenceNet))
+                {
+                    if (TryComp<SurveillanceCameraComponent>(cameraReceiver.Owner, out var camera) && !camera.Mobile)
+                        field.Cameras.TryAdd(cameraReceiver.Owner, cameraReceiver);
+                }
                 field.Until = now + TimeSpan.FromSeconds(MalfAiRuleComponent.SectorSilenceSeconds);
                 rule.MajorSilencer = target;
                 rule.MajorSilenceReady = now + TimeSpan.FromSeconds(MalfAiRuleComponent.SectorSilenceCooldown);
                 _activeSectorSilencers.Add(target);
-                DropMajorCameraFeeds(target);
+                DropMajorCameraFeeds(target, field);
                 break;
 
             default:
@@ -264,7 +267,8 @@ public sealed partial class MalfAiRuleSystem
     }
 
     private bool MajorFieldActive(EntityUid apc, MalfAiSectorSilenceComponent effect) =>
-        !effect.Deleted && !IsRemoving(apc) && effect.Until > Timing.CurTime && IsLiveLink(effect.Rule, apc);
+        !effect.Deleted && !IsRemoving(apc) && effect.Until > Timing.CurTime &&
+        TryResolveMajorDomain(effect.Rule, apc, out _, effect.SourceApcs, effect.Network);
 
     private bool MajorRadioJammed(EntityUid uid)
     {
@@ -300,20 +304,27 @@ public sealed partial class MalfAiRuleSystem
             args.Cancelled = true;
     }
 
-    private bool MajorCameraJammed(Entity<SurveillanceCameraComponent> ent) =>
-        !ent.Comp.Mobile && _activeSectorSilencers.Count != 0 && Transform(ent).Anchored &&
-        TryComp<ApcPowerReceiverComponent>(ent.Owner, out var receiver) && receiver.Provider is { } provider &&
-        _activeSectorSilencers.Contains(provider.Owner) && Transform(ent).GridUid == Transform(provider.Owner).GridUid &&
-        TryComp<MalfAiSectorSilenceComponent>(provider.Owner, out var field) && MajorFieldActive(provider.Owner, field);
-
-    private void DropMajorCameraFeeds(EntityUid apc)
+    private bool MajorCameraJammed(Entity<SurveillanceCameraComponent> ent)
     {
-        if (!TryComp<ApcPowerProviderComponent>(apc, out var provider))
-            return;
-        foreach (var receiver in provider.LinkedReceivers)
+        if (ent.Comp.Mobile || _activeSectorSilencers.Count == 0)
+            return false;
+
+        foreach (var apc in _activeSectorSilencers)
         {
-            var uid = receiver.Owner;
-            if (!TryComp<SurveillanceCameraComponent>(uid, out var camera) || !MajorCameraJammed((uid, camera)))
+            if (TryComp<MalfAiSectorSilenceComponent>(apc, out var field) &&
+                field.Cameras.TryGetValue(ent.Owner, out var receiver) && MajorFieldActive(apc, field) &&
+                MajorReceiverOnDomain(ent.Owner, apc, receiver, field.Network))
+                return true;
+        }
+        return false;
+    }
+
+    private void DropMajorCameraFeeds(EntityUid apc, MalfAiSectorSilenceComponent field)
+    {
+        foreach (var (uid, receiver) in field.Cameras)
+        {
+            if (!TryComp<SurveillanceCameraComponent>(uid, out var camera) ||
+                !MajorReceiverOnDomain(uid, apc, receiver, field.Network))
                 continue;
             // Do not turn off cameras, cut their wires, alter station-AI visibility or remove unrelated eye subscribers.
             foreach (var monitor in camera.ActiveMonitors.ToArray())
@@ -337,59 +348,41 @@ public sealed partial class MalfAiRuleSystem
     {
         foreach (var (uid, effect) in rule.MajorIsolations)
         {
-            if (Timing.CurTime < effect.Until && IsLiveLink(rule, effect.Apc) &&
-                MajorReceiverInSector(uid, effect.Apc, effect.Receiver))
+            if (Timing.CurTime < effect.Until &&
+                MajorReceiverInSector(rule, uid, effect.Apc, effect.Receiver, effect.SourceApcs, effect.Net))
                 continue;
             rule.MajorIsolations.Remove(uid);
             ReleaseMajorIsolation(uid, effect.Receiver, rule);
             rule.Window?.MarkDirty();
         }
-        if (rule.MajorSilencer is { } apc && TryComp<MalfAiSectorSilenceComponent>(apc, out var field) &&
-            !MajorFieldActive(apc, field))
-            RemComp<MalfAiSectorSilenceComponent>(apc);
+        if (rule.MajorSilencer is { } apc && TryComp<MalfAiSectorSilenceComponent>(apc, out var field))
+        {
+            if (!MajorFieldActive(apc, field))
+                RemComp<MalfAiSectorSilenceComponent>(apc);
+            else
+            {
+                foreach (var (camera, receiver) in field.Cameras)
+                {
+                    if (!MajorReceiverOnDomain(camera, apc, receiver, field.Network))
+                        field.Cameras.Remove(camera);
+                }
+            }
+        }
     }
 
     private void ClearMajorSabotage(MalfAiRuleComponent rule, EntityUid? apc = null)
     {
         foreach (var (uid, effect) in rule.MajorIsolations)
         {
-            if (apc != null && effect.Apc != apc)
+            if (apc is { } source && !effect.SourceApcs.Contains(source))
                 continue;
             rule.MajorIsolations.Remove(uid);
             ReleaseMajorIsolation(uid, effect.Receiver, rule);
         }
-        if (rule.MajorSilencer is { } field && (apc == null || field == apc) && !TerminatingOrDeleted(field))
+        if (rule.MajorSilencer is { } field && !TerminatingOrDeleted(field) &&
+            TryComp<MalfAiSectorSilenceComponent>(field, out var silence) &&
+            (apc is not { } sourceApc || silence.SourceApcs.Contains(sourceApc)))
             RemComp<MalfAiSectorSilenceComponent>(field);
     }
 
-    // The takeover aftermath belongs to the station, not the current AI installation. Independent lease:
-    // an APC repair, ordinary power switch or a second expiring cause must never restore somebody else's power.
-    private void StartFinaleCircuitIsolation(EntityUid apc, MalfAiBlackoutComponent effect)
-    {
-        foreach (var device in MajorCandidates(apc, overlap: true))
-        {
-            AcquireMajorIsolation(device.Uid, device.Receiver, effect);
-            effect.MajorMachines.Add(device.Uid, device.Receiver);
-            if (effect.MajorMachines.Count == MalfAiRuleComponent.SectorIsolationDevices)
-                break;
-        }
-    }
-
-    private void TickFinaleCircuitIsolation(EntityUid apc, MalfAiBlackoutComponent effect)
-    {
-        foreach (var (uid, receiver) in effect.MajorMachines)
-        {
-            if (MajorReceiverInSector(uid, apc, receiver))
-                continue;
-            effect.MajorMachines.Remove(uid);
-            ReleaseMajorIsolation(uid, receiver, effect);
-        }
-    }
-
-    private void EndFinaleCircuitIsolation(MalfAiBlackoutComponent effect)
-    {
-        foreach (var (uid, receiver) in effect.MajorMachines)
-            ReleaseMajorIsolation(uid, receiver, effect);
-        effect.MajorMachines.Clear();
-    }
 }
