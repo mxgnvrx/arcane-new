@@ -504,13 +504,13 @@ public sealed partial class MalfAiWindow : FancyWindow
         }
         else if (state.Route == MalfAiRoute.Extraction)
         {
-            Network.Text = state.CanTransmit
+            Network.Text = state.RetryRemaining <= 0 && state.CanTransmit
                 ? Loc.GetString("malf-ai-route-ui-network-extraction-ready", ("count", state.Links),
                     ("required", state.Required), ("fragments", state.Fragments), ("seconds", transmitSeconds))
                 : Loc.GetString("malf-ai-route-ui-network-extraction", ("count", state.Links),
                     ("required", state.Required), ("fragments", state.Fragments), ("seconds", transmitSeconds));
         }
-        else if (state.FinaleCount >= state.Required)
+        else if (state.RetryRemaining <= 0 && state.FinaleCount >= state.Required)
         {
             Network.Text = Loc.GetString("malf-ai-network-ready", ("count", state.Links),
                 ("required", state.Required), ("seconds", state.HoldRemaining));
@@ -626,7 +626,7 @@ public sealed partial class MalfAiWindow : FancyWindow
             return;
         }
 
-        if (state.CaptureRemaining > 0)
+        if (state.Fragments < RequiredFragments && state.CaptureRemaining > 0)
         {
             SetRichText(RouteHint, Loc.GetString("malf-ai-route-ui-reason-capturing", ("seconds", state.CaptureRemaining)));
             return;
@@ -837,12 +837,17 @@ public sealed partial class MalfAiWindow : FancyWindow
                     ? Loc.GetString("malf-ai-ui-reason-mask-finale")
                     : GetAbilityReason(true, 0, state.Cpu, state.MaskCost));
 
+        var spoofMissingBeacon = hasSelection && string.IsNullOrWhiteSpace(sector.Beacon);
         Spoof.Text = state.SpoofRemaining > 0
             ? Loc.GetString("malf-ai-spoof-cooldown", ("seconds", state.SpoofRemaining))
             : Loc.GetString("malf-ai-spoof", ("cost", state.SpoofCost));
-        Spoof.Disabled = !specialized || !hasSelection || state.SpoofRemaining > 0 || state.Cpu < state.SpoofCost;
-        SetReason(SpoofReason, GetAbilityReason(specialized && hasSelection, state.SpoofRemaining, state.Cpu,
-            state.SpoofCost));
+        Spoof.Disabled = !specialized || !hasSelection || state.SpoofRemaining > 0 || spoofMissingBeacon ||
+                         state.Cpu < state.SpoofCost;
+        SetReason(SpoofReason, !specialized || !hasSelection || state.SpoofRemaining > 0
+            ? null
+            : spoofMissingBeacon
+                ? Loc.GetString("malf-ai-ui-reason-spoof-no-beacon")
+                : GetAbilityReason(true, 0, state.Cpu, state.SpoofCost));
 
         Scout.Text = state.ScoutRemaining > 0
             ? Loc.GetString("malf-ai-scout-cooldown", ("seconds", state.ScoutRemaining))

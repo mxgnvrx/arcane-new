@@ -145,17 +145,47 @@ public sealed partial class MalfAiTest
         });
         await ClickButton(collect);
         await RunTicksSync(5);
+        EntityUid extra = default;
         await Server.WaitAssertion(() =>
         {
             Assert.That(DeceptionState().Collecting, Is.Null);
             Assert.That(DeceptionState().Fragments, Is.Zero);
             _rule.FragmentDuration = 1;
             SelectKey(_apc, false);
+
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (_center.EntityId, SComp<MapGridComponent>(_center.EntityId));
+            maps.SetTile(grid, new Vector2i(4, 0), maps.GetTileRef(grid, _center).Tile);
+            extra = SpawnInSector("APCBasic", 4);
         });
         await CollectFragments(_apc, apcs[1], apcs[2]);
-        await Client.WaitAssertion(() => Assert.That(transmit.Disabled, Is.True));
+        var remaining = 0;
         await Server.WaitAssertion(() =>
         {
+            _rule.CaptureDuration = 15;
+            Capture(extra);
+            var state = DeceptionState();
+            Assert.That(_rule.Target, Is.EqualTo(extra));
+            Assert.That(state.Fragments, Is.EqualTo(3));
+            Assert.That(state.FinaleCount, Is.EqualTo(state.Required));
+            Assert.That(FragmentSector(_apc).Selected, Is.False);
+            remaining = state.CaptureRemaining;
+            Assert.That(remaining, Is.Positive);
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+        {
+            var loc = Client.ResolveDependency<ILocalizationManager>();
+            Assert.That(RouteWindow.FindControl<RichTextLabel>("Capture").Text,
+                Is.EqualTo(loc.GetString("malf-ai-capturing", ("seconds", remaining))));
+            Assert.That(transmit.Disabled, Is.True);
+            Assert.That(RouteWindow.FindControl<RichTextLabel>("RouteHint").Text,
+                Is.EqualTo(loc.GetString("malf-ai-route-ui-reason-fragment-keys", ("count", 2))));
+        });
+        await Server.WaitAssertion(() =>
+        {
+            Capture(extra);
+            Assert.That(_rule.Target, Is.Null);
             Assert.That(DeceptionState().CanTransmit, Is.False);
             SEntMan.System<SharedPowerReceiverSystem>().SetPowerDisabled(_camera, true);
             SelectKey(_apc, true);

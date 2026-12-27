@@ -325,6 +325,7 @@ malf-ai-ui-reason-cpu = Unavailable: need { $missing } more CPU ({ $cpu } / { $c
 malf-ai-ui-reason-links = Unavailable: requires { $required } active APC links ({ $count } / { $required }).
 malf-ai-ui-reason-mask-active = Unavailable: the selected APC is already masked.
 malf-ai-ui-reason-mask-finale = Unavailable: key APCs cannot be masked while a finale is active.
+malf-ai-ui-reason-spoof-no-beacon = Unavailable: the selected APC has no stock area beacon.
 malf-ai-ui-protocol-risk = Permanent choice: installing this protocol locks its tradeoff for the rest of the round.
 malf-ai-ui-reason-protocol-completed = Unavailable: directive already fulfilled.
 malf-ai-ui-reason-protocol-finale = Unavailable while a finale is active.

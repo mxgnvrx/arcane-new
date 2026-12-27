@@ -329,6 +329,7 @@ malf-ai-ui-reason-cpu = Недоступно: не хватает { $missing } C
 malf-ai-ui-reason-links = Недоступно: нужно { $required } активных ЛКП ({ $count } / { $required }).
 malf-ai-ui-reason-mask-active = Недоступно: выбранный ЛКП уже замаскирован.
 malf-ai-ui-reason-mask-finale = Недоступно: ключевые ЛКП нельзя маскировать во время активного финала.
+malf-ai-ui-reason-spoof-no-beacon = Недоступно: у выбранного ЛКП нет штатного маяка района.
 malf-ai-ui-protocol-risk = Необратимый выбор: после установки компромисс протокола останется до конца раунда.
 malf-ai-ui-reason-protocol-completed = Недоступно: директива уже выполнена.
 malf-ai-ui-reason-protocol-finale = Недоступно во время активного финала.

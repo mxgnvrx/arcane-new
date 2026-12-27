@@ -470,7 +470,13 @@ public sealed partial class MalfAiTest
                 Assert.That(toggle.Visible, Is.True);
                 Assert.That(toggle.Disabled, Is.False);
 
+                state.Route = MalfAiRoute.Takeover;
                 state.RetryRemaining = 30;
+                state.FinaleCount = 1;
+                state.Sectors = [med, engKey];
+                window.UpdateState(state);
+                state.FinaleCount = 2;
+                state.Sectors = [medKey, engKey];
                 window.UpdateState(state);
                 Assert.That(start.Disabled, Is.True, "Retry cooldown must block a ready selection.");
                 Assert.That(start.Text, Does.Contain("30"));
@@ -491,6 +497,8 @@ public sealed partial class MalfAiTest
                     Assert.That(toggle.Text, Is.EqualTo(loc.GetString("malf-ai-finale-remove")));
                     Assert.That(toggle.Text, Does.Contain(language == "ru-RU" ? "Исключить" : "Remove"));
                     Assert.That(start.Text, Is.EqualTo(loc.GetString("malf-ai-finale-retry", ("seconds", 30))));
+                    Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network",
+                        ("count", state.Links), ("required", state.Required), ("seconds", state.HoldRemaining))));
                     Assert.That(start.Text, Does.Contain("30"));
                     foreach (var needed in new[] { 1, 2, 3 })
                     {
@@ -501,6 +509,10 @@ public sealed partial class MalfAiTest
                 }
 
                 state.RetryRemaining = 0;
+                window.UpdateState(state);
+                Assert.That(start.Disabled, Is.False);
+                Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network-ready",
+                    ("count", state.Links), ("required", state.Required), ("seconds", state.HoldRemaining))));
                 state.Finalizing = true;
                 state.HoldRemaining = 175;
                 state.Links = 3;

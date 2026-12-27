@@ -198,6 +198,12 @@ public sealed partial class MalfAiTest
                 if (!takeover)
                     expected = Client.ResolveDependency<ILocalizationManager>().GetString("malf-ai-finale-key", ("name", expected));
                 Assert.That(label.Text?.TrimStart(' '), Is.EqualTo(expected));
+                var spoof = RouteWindow.FindControl<Button>("Spoof");
+                var reason = RouteWindow.FindControl<RichTextLabel>("SpoofReason");
+                var missingBeacon = string.IsNullOrEmpty(area);
+                Assert.That(spoof.Disabled, Is.EqualTo(missingBeacon));
+                Assert.That(reason.Visible, Is.EqualTo(missingBeacon));
+                Assert.That(string.IsNullOrWhiteSpace(reason.Text), Is.EqualTo(!missingBeacon));
             });
         }
     }
