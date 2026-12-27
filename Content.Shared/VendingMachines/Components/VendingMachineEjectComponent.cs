@@ -45,6 +45,9 @@ public sealed partial class VendingMachineEjectComponent : Component
     /// </summary>
     [DataField(customTypeSerializer: typeof(TimeOffsetSerializer)), AutoPausedField]
     public TimeSpan? DispenseEnd;
+
+    [AutoNetworkedField]
+    public bool SuppressOrderPrediction;
     // Arcane-End
 
     [ViewVariables]

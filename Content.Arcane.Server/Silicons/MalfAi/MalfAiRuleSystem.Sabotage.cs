@@ -15,6 +15,8 @@ namespace Content.Arcane.Server.Silicons.MalfAi;
 
 public sealed partial class MalfAiRuleSystem
 {
+    [Dependency] private SharedVendingMachineSystem _vending = default!;
+
     private const float ScoutRadius = 10f;
     private const float ReportRadius = 6f;
     private static readonly EntProtoId CleanBot = "MobCleanBot";
@@ -66,6 +68,9 @@ public sealed partial class MalfAiRuleSystem
             effect.Brain = brain;
             effect.Until = Timing.CurTime + duration;
             rule.Interference[target] = effect;
+            if (module == MalfAiModule.Overload)
+                _vending.SetOrderPredictionSuppressed(target, true);
+
             if (module == MalfAiModule.Scout)
                 _popup.PopupEntity(Loc.GetString("malf-ai-scout-pulse"), target);
             return true;
@@ -149,7 +154,12 @@ public sealed partial class MalfAiRuleSystem
     {
         if (rule.Interference.Remove(target, out var effect) && !TerminatingOrDeleted(target) &&
             TryComp<MalfAiInterferenceComponent>(target, out var current) && current == effect)
+        {
+            if (effect.Module == MalfAiModule.Overload)
+                _vending.SetOrderPredictionSuppressed(target, false);
+
             RemComp<MalfAiInterferenceComponent>(target);
+        }
     }
 
     private bool Overloaded(Entity<MalfAiInterferenceComponent> ent) =>

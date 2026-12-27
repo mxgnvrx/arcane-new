@@ -5,7 +5,6 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Atmos.Monitor.Components;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
-using Content.Server.VendingMachines;
 using Content.Shared.Atmos.Monitor;
 using Content.Shared.Atmos.Monitor.Components;
 using Content.Shared.DoAfter;
@@ -351,26 +350,25 @@ public sealed partial class MalfAiTest
         var ui = SEntMan.System<SharedUserInterfaceSystem>();
         EntityUid vendor = default, user = default;
         NetEntity netVendor = default;
-        var product = string.Empty;
+        const string product = "DrinkColaCan";
         var blocked = string.Empty;
         var stock = new Dictionary<string, uint>();
         await Server.WaitAssertion(() =>
         {
             vendor = SpawnInSector("VendingMachineCola", 2);
             netVendor = SEntMan.GetNetEntity(vendor);
-            // The production machine randomizes its starting stock.
-            SEntMan.System<VendingMachineSystem>().RestockInventoryFromPrototype(vendor);
+            var machine = SComp<VendingMachineComponent>(vendor);
+            machine.Inventory[product].Amount = 3;
+            SEntMan.Dirty(vendor, machine);
             user = SpawnInSector("MobHuman");
             blocked = Loc.GetString("malf-ai-overload-blocked");
-            // The default expiry is covered separately alongside both other abilities.
-            _rule.OverloadDuration = TimeSpan.FromSeconds(5);
         });
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
             AssertPowered();
             stock = Inventory();
-            product = stock.First(pair => pair.Value > 0).Key;
+            Assert.That(stock[product], Is.EqualTo(3));
             Assert.That(Dispensed(), Is.Zero);
             Assert.That(ui.TryOpenUi(vendor, key, _brain), Is.True);
         });
@@ -384,10 +382,14 @@ public sealed partial class MalfAiTest
             Assert.That(OpenVendor(vendor, user), Is.False);
             AssertPowered();
         });
+        await RunSeconds(4.384f);
         await Client.WaitAssertion(() =>
         {
             CEntMan.System<MalfAiDevicePopupSystem>().Messages = [];
+            Assert.That(ClientStock(), Is.EqualTo(3));
             Order();
+            Assert.That(ClientStock(), Is.EqualTo(3));
+            Assert.That(CComp<VendingMachineEjectComponent>(CEntMan.GetEntity(netVendor)).Ejecting, Is.False);
         });
         await RunSeconds(3);
         await Client.WaitAssertion(() =>
@@ -395,6 +397,7 @@ public sealed partial class MalfAiTest
             var popups = CEntMan.System<MalfAiDevicePopupSystem>();
             Assert.That(popups.Messages, Does.Contain((netVendor, blocked)));
             popups.Messages = null;
+            Assert.That(ClientStock(), Is.EqualTo(3));
         });
         await Server.WaitAssertion(() =>
         {
@@ -405,17 +408,25 @@ public sealed partial class MalfAiTest
             Assert.That(ui.IsUiOpen(vendor, key, _brain), Is.True);
             AssertPowered();
         });
-        await RunSeconds(3);
+        await RunSeconds(18);
         await Server.WaitAssertion(() =>
         {
             AssertClear(vendor);
             AssertPowered();
             Assert.That(Inventory(), Is.EquivalentTo(stock));
             Assert.That(Dispensed(), Is.Zero);
-            Assert.That(OpenVendor(vendor, user), Is.True);
+            // Use a fresh bystander after 25 seconds on the airless test grid.
+            Assert.That(OpenVendor(vendor, SpawnInSector("MobHuman")), Is.True);
         });
-        await Client.WaitAssertion(Order);
+        await RunUntilSynced();
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(ClientStock(), Is.EqualTo(3));
+            Order();
+            Assert.That(ClientStock(), Is.EqualTo(2));
+        });
         await RunSeconds(3);
+        await Client.WaitAssertion(() => Assert.That(ClientStock(), Is.EqualTo(2)));
         await Server.WaitAssertion(() =>
         {
             stock[product]--;
@@ -433,8 +444,10 @@ public sealed partial class MalfAiTest
 
         UserInterfaceComponent ClientUi() => CComp<UserInterfaceComponent>(CEntMan.GetEntity(netVendor));
 
+        uint ClientStock() => CComp<VendingMachineComponent>(CEntMan.GetEntity(netVendor)).Inventory[product].Amount;
+
         void Order() => ClientUi().ClientOpenInterfaces[key]
-            .SendMessage(new VendingMachineEjectMessage(InventoryType.Regular, product));
+            .SendPredictedMessage(new VendingMachineEjectMessage(InventoryType.Regular, product));
 
         void AssertPowered()
         {

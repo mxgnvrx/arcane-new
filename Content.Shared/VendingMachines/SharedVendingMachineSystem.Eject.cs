@@ -15,6 +15,17 @@ public abstract partial class SharedVendingMachineSystem
     [Dependency] private AccessReaderSystem _accessReader = default!;
     [Dependency] private SharedSpeakOnUIClosedSystem _speakOn = default!;
 
+    // Arcane-Start
+    public void SetOrderPredictionSuppressed(EntityUid uid, bool suppressed)
+    {
+        if (!TryComp<VendingMachineEjectComponent>(uid, out var eject) || eject.SuppressOrderPrediction == suppressed)
+            return;
+
+        eject.SuppressOrderPrediction = suppressed;
+        Dirty(uid, eject);
+    }
+    // Arcane-End
+
     private void OnInventoryEjectMessage(Entity<VendingMachineComponent> entity, ref VendingMachineEjectMessage args)
     {
         if (!_receiver.IsPowered(entity.Owner) || Deleted(entity))
@@ -22,6 +33,12 @@ public abstract partial class SharedVendingMachineSystem
 
         if (args.Actor is not { Valid: true } actor)
             return;
+
+        // Arcane-Start
+        // The server still receives the order and validates it against the current machine state.
+        if (Timing.InPrediction && TryComp<VendingMachineEjectComponent>(entity.Owner, out var eject) && eject.SuppressOrderPrediction)
+            return;
+        // Arcane-End
 
         AuthorizedVend(entity.Owner, actor, args.Type, args.ID, entity.Comp);
     }
