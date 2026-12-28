@@ -24,7 +24,7 @@ public sealed partial class MalfAiRuleSystem
     private bool CameraJammed(Entity<SurveillanceCameraComponent> ent) =>
         MajorCameraJammed(ent) || !ent.Comp.Mobile && TryComp<ApcPowerReceiverComponent>(ent.Owner, out var receiver) &&
         receiver.Provider is { } provider && TryComp<MalfAiBlackoutComponent>(provider.Owner, out var effect) &&
-        Timing.CurTime < effect.PulseEnd && Timing.CurTime < effect.Until &&
+        Timing.CurTime < effect.PulseEnd && ActiveBlackoutSource(provider.Owner, effect) &&
         Transform(ent).Anchored && Transform(ent).GridUid == Transform(provider.Owner).GridUid;
 
     private bool TryInterfereWithSensor(MalfAiRuleComponent rule, EntityUid apc)

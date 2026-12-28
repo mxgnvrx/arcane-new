@@ -24,6 +24,7 @@ internal enum MalfAiCrisisOutcome : byte
     Pending,
     Contained,
     Breached,
+    Interrupted,
 }
 
 public sealed partial class MalfAiRuleComponent

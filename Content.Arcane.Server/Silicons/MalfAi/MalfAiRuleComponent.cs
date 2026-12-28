@@ -16,6 +16,16 @@ public sealed partial class MalfAiRuleComponent : Component
 {
     public const int RequiredFragments = 3;
 
+    // Fixed at assignment; crew actions never lower the objective or its fragment requirement.
+    [ViewVariables] public int RequiredFragmentCount = RequiredFragments;
+    [ViewVariables] public bool PhysicalFragmentSources;
+    internal readonly Dictionary<EntityUid, (string Id, string Name)> FragmentDistricts = new();
+    [DataField] public TimeSpan SignalWaveInterval = TimeSpan.FromSeconds(60);
+    [DataField] public int SignalDroneCapSmall = 2;
+    [DataField] public int SignalDroneCapMedium = 6;
+    [DataField] public int SignalDroneCapLarge = 9;
+    [ViewVariables] public int SignalWaves;
+
     [DataField] public EntProtoId ShopAction = "ActionMalfAiShop";
     [DataField] public EntProtoId CaptureAction = "ActionMalfAiCapture";
     [DataField] public int CpuCapacity = 120;
@@ -139,7 +149,7 @@ public sealed partial class MalfAiRuleComponent : Component
     [ViewVariables] public float Held;
     [ViewVariables] public bool Finalizing;
     [ViewVariables] public TimeSpan FinaleReady;
-    public float FinaleDuration => Route == MalfAiRoute.Extraction ? TransmissionDuration : HoldDuration;
+    public float FinaleDuration => TransmissionDuration;
     public int FinaleLimit => Required + FinaleReserves;
     public int AcceleratorUnlock => Math.Min(3, Required);
     public int ProtocolUnlock => Math.Min(2, Required);

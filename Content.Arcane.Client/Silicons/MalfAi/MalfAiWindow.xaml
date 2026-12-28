@@ -218,8 +218,6 @@
                         </PanelContainer>
                         <PanelContainer Name="LaunchControls" StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
-                                <Button Name="StartFinaleButton" Disabled="True" HorizontalExpand="True"/>
-                                <RichTextLabel Name="TakeoverReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                                 <Button Name="StartTransmissionButton" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="RouteHint" HorizontalExpand="True"/>
                             </BoxContainer>

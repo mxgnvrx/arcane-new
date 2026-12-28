@@ -1,4 +1,5 @@
 using Content.Server.Power.NodeGroups;
+using Content.Server.Power.Components;
 using Content.Shared.Light.Components;
 using Content.Shared.VendingMachines.Components;
 
@@ -12,7 +13,9 @@ public sealed partial class MalfAiBlackoutComponent : Component
     internal bool FullDomain;
     internal EntityUid[] SourceApcs = [];
     internal EntityUid[] PhysicalSources = [];
-    public TimeSpan Until;
+    internal TimeSpan DarkAfter;
+    internal readonly Dictionary<EntityUid, ApcPowerReceiverComponent> LightingTargets = new();
+    internal readonly HashSet<EntityUid> DarkLights = new();
     public TimeSpan PulseEnd;
     public TimeSpan NextPulse;
     public readonly Dictionary<EntityUid, BlinkingPoweredLightComponent> Lights = new();

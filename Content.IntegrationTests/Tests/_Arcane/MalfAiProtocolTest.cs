@@ -36,14 +36,14 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task ProtocolRequiresSpecializationAndFundsBeforeTakeover()
+    public async Task ProtocolRequiresSpecializationAndFundsBeforeTransmission()
     {
         await StartNetwork();
         await Server.WaitAssertion(() =>
         {
             OpenShop();
             _role.Cpu = 10;
-            _rule.HoldDuration = 0.3f;
+            _rule.TransmissionDuration = 0.3f;
             _rule.IncomeInterval = 100;
             AssertProtocolRejected();
             _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Stealth));
@@ -70,7 +70,8 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.Finalizing, Is.False);
             var completed = DeceptionState();
             Assert.That((completed.Completed, completed.Links, completed.LiveLinks), Is.EqualTo((true, 1, 1)));
-            Assert.That(completed.Operations, Is.Empty);
+            Assert.That(completed.CrisisActive, Is.True);
+            Assert.That(completed.Operations.Select(operation => operation.Module), Is.EqualTo(new[] { MalfAiModule.Bastion }));
             AssertProtocolRejected();
         });
     }

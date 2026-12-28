@@ -10,16 +10,13 @@ using Content.Server.Station.Systems;
 using Content.Shared.APC;
 using Content.Shared.DeviceNetwork.Events;
 using Content.Shared.Emp;
-using Content.Shared.Examine;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Light;
 using Content.Shared.Light.Components;
 using Content.Shared.Light.EntitySystems;
 using Content.Shared.Power.EntitySystems;
-using Content.Shared.Silicons.StationAi;
 using Content.Shared.Station.Components;
 using Content.Shared.SurveillanceCamera.Components;
-using Content.Shared.Tools;
 using Content.Shared.VendingMachines;
 using Content.Shared.VendingMachines.Components;
 using Content.Shared.Verbs;
@@ -34,28 +31,21 @@ namespace Content.IntegrationTests.Tests._Arcane;
 public sealed partial class MalfAiTest
 {
     [Test]
-    public async Task SmallCrewTakeoverSpreadsToThreeKeyCircuits()
+    public async Task SmallCrewTransmissionProtectsThreeKeyCircuitsBeforeVictory()
     {
         var (apcs, _) = await StartExtractionNetwork(count: 5);
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 1f;
+            _rule.TransmissionDuration = 120f;
             StartFinale();
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
+            Assert.That(apcs.Count(apc => SEntMan.HasComponent<MalfAiBlackoutComponent>(apc)), Is.EqualTo(3));
         });
         await RunSeconds(1.5f);
-        await Server.WaitAssertion(() =>
-        {
-            var affected = 0;
-            foreach (var apc in apcs)
-            {
-                if (SEntMan.HasComponent<MalfAiBlackoutComponent>(apc))
-                    affected++;
-            }
-            Assert.That(affected, Is.EqualTo(3));
-        });
+        await Server.WaitAssertion(() => Assert.That(_rule.Finalizing, Is.True));
     }
 
-    private async Task<EntityUid> WinWithBlackout()
+    private async Task<EntityUid> StartWithBlackout(float duration = 120f, TimeSpan? signalDelay = null)
     {
         await StartSabotage();
         EntityUid vendor = default;
@@ -63,17 +53,23 @@ public sealed partial class MalfAiTest
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 0.001f;
-            StartFinale();
+            _rule.TransmissionDuration = duration;
+            if (signalDelay is { } delay)
+                SEntMan.System<MalfAiRuleSystem>().SignalDelay = delay;
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
-        });
-        await RunTicksSync(3);
-        await Server.WaitAssertion(() =>
-        {
-            AssertVictory(MalfAiRoute.Takeover);
+            StartFinale();
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.True);
         });
+        return vendor;
+    }
+
+    private async Task<EntityUid> WinWithBlackout(TimeSpan? signalDelay = null)
+    {
+        var vendor = await StartWithBlackout(0.001f, signalDelay);
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Extraction));
         return vendor;
     }
 
@@ -97,11 +93,11 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(SEntMan.System<SharedUserInterfaceSystem>().TryOpenUi(vendor, key, _brain), Is.True);
-            _rule.HoldDuration = 2;
+            _rule.TransmissionDuration = 120f;
             StartFinale();
         });
         await RunSeconds(6);
-        await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Takeover));
+        await Server.WaitAssertion(() => Assert.That(_rule.Finalizing, Is.True));
         await CheckOrder(true, 3);
         await RunSeconds(4);
         await CheckOrder(false, 2);
@@ -139,13 +135,13 @@ public sealed partial class MalfAiTest
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 0.001f;
+            _rule.TransmissionDuration = 120f;
             StartFinale();
         });
         await RunTicksSync(3);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
             Assert.That(OpenVendor(manual, SpawnInSector("MobHuman", 4)), Is.False);
             StartRepairAt(_apc);
         });
@@ -161,124 +157,137 @@ public sealed partial class MalfAiTest
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task BlackoutAllowsLocalResetOnEitherFeederAfterCoreLoss(bool secondary)
+    public async Task BlackoutAllowsPhysicalRepairOnEitherFeederAndCancelsStaleRepairOnCoreLoss(bool secondary)
     {
         var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 1;
+            _rule.TransmissionDuration = 120f;
             StartFinale();
         });
         await RunSeconds(2);
         EntityUid target = default;
-        await Server.WaitAssertion(() =>
-        {
-            AssertVictory(MalfAiRoute.Takeover);
-            var primary = apcs.Single(uid => SEntMan.HasComponent<MalfAiBlackoutComponent>(uid));
-            Assert.That(SComp<MalfAiBlackoutComponent>(primary).SourceApcs, Is.EquivalentTo(apcs));
-            target = secondary ? apcs.First(uid => SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(uid)) : primary;
-        });
-
-        await CheckLocalResetAfterCoreLoss(target);
-        await Server.WaitAssertion(() =>
-        {
-            foreach (var apc in apcs)
-            {
-                Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(apc), Is.False);
-                Assert.That(SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(apc), Is.False);
-            }
-            foreach (var machine in new[] { first, second })
-                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
-        });
-    }
-
-    private async Task CheckLocalResetAfterCoreLoss(EntityUid target)
-    {
-        var verbs = SEntMan.System<SharedVerbSystem>();
-        var wires = SEntMan.System<SharedWiresSystem>();
-        const string resetKey = "malf-ai-crisis-reset";
         EntityUid user = default, tool = default;
         RecoveryAction action = null!;
         await Server.WaitAssertion(() =>
         {
+            var primary = apcs.Single(uid => SEntMan.HasComponent<MalfAiBlackoutComponent>(uid));
+            Assert.That(SComp<MalfAiBlackoutComponent>(primary).SourceApcs, Is.EquivalentTo(apcs));
+            target = secondary ? apcs.First(uid => SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(uid)) : primary;
+            foreach (var machine in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.True);
+
             (user, tool) = StartRepairAt(target);
             action = RunningToolAction(user, tool, target);
-            Assert.That(ResetVerb(), Is.Null, "A linked APC already offers the normal repair.");
-            Remove(_brain);
-            Insert(SpawnAtCenter("Intellicard"));
-            SEntMan.QueueDeleteEntity(_core);
-        });
-
-        await RunSeconds(1.5f);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(SEntMan.Deleted(_core), Is.True);
-            Assert.That(action.Cancelled, Is.True);
-            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(target), Is.False);
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
-            AssertBreakerDenied();
-            var text = SEntMan.System<ExamineSystemShared>().GetExamineText(target, user).ToString();
-            Assert.That(text, Does.Contain(Loc.GetString(resetKey)).And.Not.Contain(Loc.GetString("malf-ai-examine-details")));
-            Assert.That(verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb)).Select(v => v.Text),
-                Does.Not.Contain(Loc.GetString("malf-ai-repair")));
-            var reset = ResetVerb();
-            Assert.That(reset, Is.Not.Null);
-            verbs.ExecuteVerb(reset!, user, target);
-            action = RunningToolAction(user, tool, target);
-        });
-        await RunSeconds(0.5f);
-        await Server.WaitAssertion(() =>
-        {
-            AssertRunning(action);
             Assert.That(SEntMan.System<SharedHandsSystem>().TryDrop(user, tool), Is.True);
         });
         await RunSeconds(1);
         await Server.WaitAssertion(() =>
         {
             Assert.That(action.Cancelled, Is.True);
-            (user, tool) = StartRepairAt(target, verbKey: resetKey);
+            (user, tool) = StartRepairAt(target);
             action = RunningToolAction(user, tool, target);
-            Assert.That(wires.TogglePanel(target, SComp<WiresPanelComponent>(target), false), Is.True);
-            Assert.That(ResetVerb(), Is.Null);
+            Assert.That(SEntMan.System<SharedWiresSystem>().TogglePanel(target, SComp<WiresPanelComponent>(target), false), Is.True);
         });
-        await RunSeconds((float) action.Args.Delay.TotalSeconds + 1.5f);
+        await RunSeconds((float)action.Args.Delay.TotalSeconds + 1.5f);
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
-            (user, tool) = StartRepairAt(target, verbKey: resetKey);
+            Assert.That(_rule.Finalizing, Is.True, "Closing the panel must not repair a link.");
+            Assert.That(_rule.Repairs, Is.Zero);
+            (user, tool) = StartRepairAt(target);
             action = RunningToolAction(user, tool, target);
-            var expected = new GetToolUseDelayEvent(tool, TimeSpan.FromSeconds(4));
-            SEntMan.EventBus.RaiseLocalEvent(user, ref expected);
-            Assert.That(action.Args.Delay, Is.EqualTo(expected.Delay));
+            // Physical removal must cancel the attempt and any effects rather than leave a
+            // standalone post-victory reset verb from the retired incident.
+            Remove(_brain);
+            Insert(SpawnAtCenter("Intellicard"));
+            SEntMan.QueueDeleteEntity(_core);
         });
-        await RunSeconds((float) action.Args.Delay.TotalSeconds + 1.5f);
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(_core), Is.True);
+            Assert.That(action.Cancelled, Is.True);
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.Outcome, Is.Not.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.Repairs, Is.Zero);
+            Assert.That(SEntMan.System<SharedVerbSystem>().GetLocalVerbs(target, user, typeof(AlternativeVerb))
+                .Select(v => v.Text), Does.Not.Contain(Loc.GetString("malf-ai-repair")));
+            foreach (var apc in apcs)
+            {
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(apc), Is.False);
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(apc), Is.False);
+                Assert.That(SComp<ApcComponent>(apc).MainBreakerEnabled, Is.True);
+            }
+            foreach (var machine in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+        });
+    }
+
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TransmissionRepairOfEitherSharedFeederReleasesTheWholeDomain(bool secondary)
+    {
+        var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
+        RecoveryAction action = null!;
+        await Server.WaitAssertion(() =>
+        {
+            _rule.TransmissionDuration = 120f;
+            StartFinale();
+            var primary = apcs.Single(uid => SEntMan.HasComponent<MalfAiBlackoutComponent>(uid));
+            var target = secondary ? apcs.First(uid => SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(uid)) : primary;
+            foreach (var machine in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.True);
+            var (user, tool) = StartRepairAt(target);
+            action = RunningToolAction(user, tool, target);
+        });
+        await RunSeconds((float)action.Args.Delay.TotalSeconds + 1.5f);
         await Server.WaitAssertion(() =>
         {
             Assert.That(action.Completed, Is.True);
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
-            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
-            Assert.That(_rule.Repairs, Is.Zero);
-            Assert.That(_rule.Samples, Is.Empty);
-            Assert.That(_rule.ProtectedUntil.ContainsKey(target), Is.False);
-            Assert.That(ResetVerb(), Is.Null);
-            AssertBreakerDenied();
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(_rule.Finalizing, Is.False);
+            foreach (var apc in apcs)
+            {
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(apc), Is.False);
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(apc), Is.False);
+                Assert.That(SComp<ApcComponent>(apc).MainBreakerEnabled, Is.True);
+            }
+            foreach (var machine in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
         });
+    }
 
-        Verb? ResetVerb() => verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb))
-            .SingleOrDefault(v => v.Text == Loc.GetString(resetKey));
-
-        void AssertBreakerDenied()
+    [Test]
+    public async Task TransmissionDoesNotAcquireSharedLvMachinesWhenAFeederWasNotCommitted()
+    {
+        var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
+        await Server.WaitAssertion(() =>
         {
-            SEntMan.EventBus.RaiseLocalEvent(target, new ApcToggleMainBreakerMessage { Actor = user });
-            Assert.That(SComp<ApcComponent>(target).MainBreakerEnabled, Is.True);
-        }
+            _rule.Required = 2;
+            SelectKey(apcs[2], false);
+            _rule.TransmissionDuration = 120f;
+            StartFinale();
+            Assert.That(_rule.FinaleLinks, Is.EquivalentTo(apcs.Take(2)));
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.True);
+            foreach (var apc in apcs.Take(2))
+                Assert.That(SComp<MalfAiBlackoutComponent>(apc).FullDomain, Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(apcs[2]), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutSourceComponent>(apcs[2]), Is.False);
+            foreach (var machine in new[] { first, second })
+                Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+        });
     }
 
     [TestCase(true)]
     [TestCase(false)]
-    public async Task BlackoutClearsOnRepairOrBreakerWithoutLink(bool repair)
+    public async Task BlackoutClearsOnRepairOrPhysicalBreaker(bool repair)
     {
-        var vendor = await WinWithBlackout();
+        var vendor = await StartWithBlackout();
         await Server.WaitAssertion(() =>
         {
             var user = SpawnInSector("MobHuman");
@@ -290,18 +299,8 @@ public sealed partial class MalfAiTest
             if (repair)
                 StartRepairAt(_apc);
             else
-                SEntMan.System<SharedStationAiSystem>().SetWhitelistEnabled((_apc, SComp<StationAiWhitelistComponent>(_apc)), false);
-        });
-        if (!repair)
-        {
-            await RunSeconds(1.5f);
-            await Server.WaitAssertion(() =>
-            {
-                Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
-                Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
                 SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
-            });
-        }
+        });
 
         await RunSeconds(repair ? 6f : 2f);
         await Server.WaitAssertion(() =>
@@ -310,22 +309,20 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+            Assert.That(_rule.Finalizing, Is.False);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
             if (!repair)
                 SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
         });
         await RunSeconds(1.5f);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(OpenVendor(vendor, SpawnInSector("MobHuman")), Is.True);
-            AssertVictory(MalfAiRoute.Takeover);
-        });
+        await Server.WaitAssertion(() => Assert.That(OpenVendor(vendor, SpawnInSector("MobHuman")), Is.True));
     }
 
     [Test]
-    public async Task BlackoutInterruptsOnlyRouterRequestsToStationaryCamerasDuringPulse()
+    public async Task BlackoutPreservesCameraCoreAndCommunicationsForEvacuation()
     {
-        await WinWithBlackout();
-        EntityUid router = default;
+        await StartSabotage();
+        EntityUid comms = default, router = default;
         bool Blocked(EntityUid sender)
         {
             var packet = new BeforePacketSentEvent(0, null, 0, "test", sender, SComp<TransformComponent>(sender), default);
@@ -335,24 +332,67 @@ public sealed partial class MalfAiTest
 
         await Server.WaitAssertion(() =>
         {
+            comms = SpawnInSector("ComputerComms", 2);
             router = SpawnAtCenter("SurveillanceCameraRouterEngineering");
-            Assert.That(Blocked(router), Is.True);
-            Assert.That(Blocked(_apc), Is.False);
-            Assert.That(SComp<SurveillanceCameraComponent>(_camera).Active, Is.True);
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(comms, false);
         });
-        await RunSeconds(10);
-        await Server.WaitAssertion(() => Assert.That(Blocked(router), Is.False));
-        await RunSeconds(13);
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.TransmissionDuration = 120f;
+            StartFinale();
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
+        });
+        await RunSeconds(3);
         await Server.WaitAssertion(() =>
         {
             Assert.That(Blocked(router), Is.True);
+            Assert.That(Blocked(_apc), Is.False);
+            Assert.That(SComp<SurveillanceCameraComponent>(_camera).Active, Is.True);
+            foreach (var uid in new[] { _core, _camera, comms })
+                Assert.That(SEntMan.HasComponent<MalfAiMachineIsolationComponent>(uid), Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(comms).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(comms).Powered, Is.True);
+            Assert.That(SEntMan.System<Content.Server.RoundEnd.RoundEndSystem>().IsRoundEndRequested(), Is.False);
+        });
+        await RunSeconds(10);
+        await Server.WaitAssertion(() => Assert.That(Blocked(router), Is.False));
+        await RunSeconds(10);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Blocked(router), Is.True);
+            Assert.That(SComp<SurveillanceCameraComponent>(_camera).Active, Is.True);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Finalizing, Is.False);
             EndRoundWithReport();
             Assert.That(Blocked(router), Is.False);
         });
     }
 
+    // The test grid has no generator. Keep a real APC battery charged for long
+    // timeline tests so normal 50 kJ depletion cannot masquerade as a Malf effect.
+    private void ReserveBlackoutTestPower()
+    {
+        var batteries = SEntMan.System<SharedBatterySystem>();
+        batteries.SetMaxCharge(_apc, 1_000_000);
+        batteries.SetCharge(_apc, 1_000_000);
+        Assert.That(batteries.GetCharge(_apc).Charge, Is.EqualTo(1_000_000f));
+    }
+
+    private void AssertBlackoutTestPower()
+    {
+        Assert.That(SComp<PowerNetworkBatteryComponent>(_apc).NetworkBattery.CurrentStorage, Is.Positive);
+    }
+
     private void AssertBlackoutLight(EntityUid light, bool enabled)
     {
+        var receiver = SComp<ApcPowerReceiverComponent>(light);
+        Assert.That(receiver.ExternalCircuitIsolated, Is.EqualTo(!enabled));
+        Assert.That(receiver.Powered, Is.EqualTo(enabled));
         Assert.That(SComp<PointLightComponent>(light).Enabled, Is.EqualTo(enabled));
         Assert.That(SEntMan.System<SharedAppearanceSystem>()
             .TryGetData<PoweredLightState>(light, PoweredLightVisuals.BulbState, out var state), Is.True);
@@ -360,7 +400,7 @@ public sealed partial class MalfAiTest
         Assert.That(SComp<PoweredLightComponent>(light).On, Is.True);
     }
 
-    private async Task<EntityUid> WinWithBlackoutLight()
+    private async Task<EntityUid> StartWithBlackoutLight()
     {
         await StartSabotage();
         EntityUid light = default;
@@ -372,71 +412,69 @@ public sealed partial class MalfAiTest
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 0.001f;
+            _rule.TransmissionDuration = 120f;
             StartFinale();
         });
         return light;
     }
 
     [Test]
-    public async Task BlackoutKeepsVictoryDeadlinesAfterLateAndSkippedTicks()
+    public async Task BlackoutDarknessSurvivesLateAndSkippedTicksWithoutAutomaticBreach()
     {
-        var light = await WinWithBlackoutLight();
-        await RunSeconds(9);
-        TimeSpan victory = default;
+        var light = await StartWithBlackoutLight();
+        TimeSpan start = default;
         await Server.WaitAssertion(() =>
         {
-            victory = SComp<MalfAiBlackoutComponent>(_apc).Until - MalfAiRuleSystem.CrisisContainmentWindow;
-            // Force a fractional delay even on tick rates that divide a second exactly.
-            _rule.NextIncidentTick = victory + TimeSpan.FromSeconds(20.125);
-        });
-        await RunSeconds(11.5f);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(SComp<BlinkingPoweredLightComponent>(light).StopBlinkingTime,
-                Is.EqualTo(victory + TimeSpan.FromSeconds(28)));
+            ReserveBlackoutTestPower();
+            var blackout = SComp<MalfAiBlackoutComponent>(_apc);
+            start = blackout.DarkAfter - TimeSpan.FromSeconds(2);
+            Assert.That(SComp<BlinkingPoweredLightComponent>(light).StopBlinkingTime, Is.EqualTo(blackout.DarkAfter));
             AssertBlackoutLight(light, true);
+            // Skip the warning deadline. The first subsequent incident tick must make the
+            // authorized fixture dark without postponing its warning or replaying old pulses.
+            _rule.NextIncidentTick = start + TimeSpan.FromSeconds(20.125);
         });
-        await RunSeconds(2);
-        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
-        await RunSeconds(6);
-        await Server.WaitAssertion(() =>
-        {
-            AssertBlackoutLight(light, true);
-            _rule.NextIncidentTick = victory + TimeSpan.FromSeconds(44.125);
-        });
-        await RunSeconds(16);
+        await RunSeconds(11);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, true));
+        await RunSeconds(10.5f);
         await Server.WaitAssertion(() =>
         {
             AssertBlackoutLight(light, false);
-            Assert.That(SComp<BlinkingPoweredLightComponent>(light).StopBlinkingTime,
-                Is.EqualTo(victory + TimeSpan.FromSeconds(48)));
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(SComp<MalfAiBlackoutComponent>(_apc).NextPulse, Is.EqualTo(start + TimeSpan.FromSeconds(40)));
+            _rule.NextIncidentTick = start + TimeSpan.FromSeconds(44.125);
         });
-        await RunSeconds(4);
+        await RunSeconds(24);
         await Server.WaitAssertion(() =>
         {
-            AssertBlackoutLight(light, true);
-            _rule.NextIncidentTick = victory + TimeSpan.FromSeconds(89.125);
+            AssertBlackoutLight(light, false);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(SComp<MalfAiBlackoutComponent>(_apc).NextPulse, Is.EqualTo(start + TimeSpan.FromSeconds(60)));
+            _rule.NextIncidentTick = start + TimeSpan.FromSeconds(89.125);
         });
-        await RunSeconds(41);
+        await RunSeconds(45);
         await Server.WaitAssertion(() =>
         {
-            AssertBlackoutLight(light, true);
+            AssertBlackoutLight(light, false);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
         });
-        // At 90 s the actual feeder trips; there can be no 100 s cosmetic pulse.
+        // At the retired 90-second deadline, neither a fuse trip nor a return to normal
+        // lighting is permitted. The effect belongs to the active transmission.
         await RunSeconds(13);
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
-            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
-            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
-            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(_apc), Is.True);
+            AssertBlackoutTestPower();
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
+            Assert.That(SEntMan.System<Content.Server.RoundEnd.RoundEndSystem>().IsRoundEndRequested(), Is.False);
+            AssertBlackoutLight(light, false);
         });
     }
 
     [Test]
-    public async Task WinningTakeoverTransfersAnAlreadyDisabledChemMasterWithoutReenergizingIt()
+    public async Task TransmissionTransfersAnAlreadyDisabledChemMasterWithoutReenergizingIt()
     {
         await StartSabotage();
         EntityUid chem = default;
@@ -456,13 +494,16 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(SComp<ApcPowerReceiverComponent>(chem).Powered, Is.False);
-            _rule.HoldDuration = 0.001f;
+            _rule.TransmissionDuration = 0.001f;
             StartFinale();
+            var blackout = SComp<MalfAiBlackoutComponent>(_apc);
+            Assert.That(blackout.MajorMachines.ContainsKey(chem), Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(chem).Powered, Is.False);
         });
         await RunSeconds(1);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             var blackout = SComp<MalfAiBlackoutComponent>(_apc);
             Assert.That(_rule.MajorIsolations, Is.Empty);
             Assert.That(blackout.MajorMachines.ContainsKey(chem), Is.True);
@@ -475,9 +516,9 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task ContainingAllHotCircuitsPreventsCascadeButKeepsTheMalfVictory()
+    public async Task ContainingAllHotCircuitsAfterTransmissionStopsCrisisButKeepsTheMalfVictory()
     {
-        await WinWithBlackout();
+        var vendor = await WinWithBlackout();
         await Server.WaitAssertion(() =>
         {
             var apc = SEntMan.System<ApcSystem>();
@@ -487,137 +528,114 @@ public sealed partial class MalfAiTest
         await RunSeconds(2);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
-            Assert.That(_rule.FailedCircuits, Is.Zero);
-            Assert.That(_rule.Fuses, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+            Assert.That(SEntMan.System<Content.Server.RoundEnd.RoundEndSystem>().IsRoundEndRequested(), Is.False);
         });
     }
 
     [Test]
-    public async Task PhysicalFuseNeedsOpenPanelAndToolOrTimeoutNotASingleBreakerClick()
+    public async Task CrisisDoesNotCreateFuseInterlockOrReenergizeAnEngineersBreaker()
     {
-        await WinWithBlackout();
-        TimeSpan repairDelay = default;
-        await Server.WaitAssertion(() => _rule.CrisisDeadline = SGameTiming.CurTime);
-        await RunSeconds(1.5f);
+        // Delay the landing so this test isolates the retired 90-second breaker deadline.
+        var vendor = await WinWithBlackout(TimeSpan.FromMinutes(3));
+        await Server.WaitAssertion(ReserveBlackoutTestPower);
+        await RunSeconds(91);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
-            Assert.That(_rule.FailedCircuits, Is.Positive);
-            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
-            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(_apc), Is.True);
-            var attempt = new ApcToggleMainBreakerAttemptEvent();
-            SEntMan.EventBus.RaiseLocalEvent(_apc, ref attempt);
-            Assert.That(attempt.Cancelled, Is.True);
-            var (engineer, tool) = StartRepairAt(_apc, verbKey: "malf-ai-crisis-fuse-reset");
-            var action = RunningToolAction(engineer, tool, _apc);
-            repairDelay = action.Args.Delay;
-            var expected = new GetToolUseDelayEvent(tool, TimeSpan.FromSeconds(5));
-            SEntMan.EventBus.RaiseLocalEvent(engineer, ref expected);
-            Assert.That(repairDelay, Is.EqualTo(expected.Delay));
-        });
-        // The ordinary human in this fixture has no engineering skill bonus. The tool delay
-        // is skill-adjusted, and a hard-coded six seconds could stop one tick before completion.
-        await RunSeconds((float) repairDelay.TotalSeconds - 0.25f);
-        await Server.WaitAssertion(() => Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(_apc), Is.True));
-        await RunSeconds(0.5f);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(_apc), Is.False);
+            AssertBlackoutTestPower();
+            AssertVictory(MalfAiRoute.Extraction);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(SEntMan.System<Content.Server.RoundEnd.RoundEndSystem>().IsRoundEndRequested(), Is.False);
             var attempt = new ApcToggleMainBreakerAttemptEvent();
             SEntMan.EventBus.RaiseLocalEvent(_apc, ref attempt);
             Assert.That(attempt.Cancelled, Is.False);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
             Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False,
-                "Clearing an interlock must never energize a circuit behind its engineer.");
+                "Clearing an isolation must never energize a circuit behind its engineer.");
+            var attempt = new ApcToggleMainBreakerAttemptEvent();
+            SEntMan.EventBus.RaiseLocalEvent(_apc, ref attempt);
+            Assert.That(attempt.Cancelled, Is.False);
             SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
             Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
-            AssertVictory(MalfAiRoute.Takeover);
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
+            AssertVictory(MalfAiRoute.Extraction);
         });
     }
 
     [Test]
-    public async Task LosingLastOwnedGridReleasesSurvivingFuseWithoutRestoringPower()
+    public async Task LosingLastOwnedGridReleasesSurvivingBlackoutWithoutForcingEvacuation()
     {
-        await WinWithBlackout();
-        await Server.WaitPost(() => _rule.CrisisDeadline = SGameTiming.CurTime);
-        await RunSeconds(1.5f);
-        RecoveryAction reset = null!;
+        var vendor = await WinWithBlackout();
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
-            const string resetKey = "malf-ai-crisis-fuse-reset";
-            var (user, tool) = StartRepairAt(_apc, verbKey: resetKey);
-            reset = RunningToolAction(user, tool, _apc);
-            var fuse = SComp<MalfAiTrippedFuseComponent>(_apc);
-            var seconds = (int) Math.Ceiling((fuse.Expires - SGameTiming.CurTime).TotalSeconds);
-            var warning = Loc.GetString("malf-ai-crisis-fuse-examine", ("seconds", seconds));
-            var examine = SEntMan.System<ExamineSystemShared>();
-            Assert.That(examine.GetExamineText(_apc, user).ToString(), Does.Contain(warning));
-
-            // Keep the breached APC on a member grid after the last owned grid is gone.
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
             var stations = SEntMan.System<ServerStationSystem>();
             stations.RemoveGridFromStation(_rule.Station, _center.EntityId);
             stations.AddGridToStation(_rule.Station, _center.EntityId, owned: false);
             Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Is.Empty);
             Assert.That(stations.GetOwningStation(_apc), Is.EqualTo(_rule.Station));
-            var attempt = new ApcToggleMainBreakerAttemptEvent();
-            SEntMan.EventBus.RaiseLocalEvent(_apc, ref attempt);
-            Assert.That(attempt.Cancelled, Is.False);
-            Assert.That(examine.GetExamineText(_apc, user).ToString(), Does.Not.Contain(warning));
-            Assert.That(SEntMan.System<SharedVerbSystem>().GetLocalVerbs(_apc, user, typeof(AlternativeVerb))
-                .Select(v => v.Text), Does.Not.Contain(Loc.GetString(resetKey)));
-        });
-        await RunTicksSync(3);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(reset.Cancelled, Is.True);
-            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(_apc), Is.False);
-            Assert.That(_rule.Fuses, Is.Empty);
-            Assert.That(_rule.FuseExpiry, Is.Null);
-            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
-        });
-    }
-
-    [Test]
-    public async Task BlackoutDarknessEndsBetweenPulsesAndOnLocalReset()
-    {
-        var light = await WinWithBlackoutLight();
-        await RunSeconds(1);
-        await Server.WaitAssertion(() => AssertBlackoutLight(light, true));
-        await RunSeconds(2);
-        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
-        await RunSeconds(4);
-        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
-        await RunSeconds(2);
-        await Server.WaitAssertion(() => AssertBlackoutLight(light, true));
-        await RunSeconds(15);
-        await Server.WaitAssertion(() =>
-        {
-            AssertBlackoutLight(light, false);
-            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
         });
         await RunSeconds(1.5f);
         await Server.WaitAssertion(() =>
         {
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
-            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
-            AssertBlackoutLight(light, true);
-            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(SEntMan.System<Content.Server.RoundEnd.RoundEndSystem>().IsRoundEndRequested(), Is.False);
+            AssertVictory(MalfAiRoute.Extraction);
         });
     }
 
     [Test]
-    public async Task BlackoutReleasesLightsThatBecomeEmergencyFixturesMidPulse()
+    public async Task BlackoutDarknessContinuesBetweenVendorPulsesAndEndsOnManualRepair()
     {
-        var light = await WinWithBlackoutLight();
+        var light = await StartWithBlackoutLight();
+        await RunSeconds(1);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, true));
+        await RunSeconds(2);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
+        await RunSeconds(10);
+        await Server.WaitAssertion(() => AssertBlackoutLight(light, false));
+        await RunSeconds(12);
+        RecoveryAction action = null!;
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, false);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            var (user, tool) = StartRepairAt(_apc);
+            action = RunningToolAction(user, tool, _apc);
+        });
+        await RunSeconds((float)action.Args.Delay.TotalSeconds + 1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(action.Completed, Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
+            AssertBlackoutLight(light, true);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
+        });
+    }
+
+    [Test]
+    public async Task BlackoutReleasesLightsThatBecomeEmergencyFixturesDuringDarkness()
+    {
+        var light = await StartWithBlackoutLight();
         await RunSeconds(3);
         await Server.WaitAssertion(() =>
         {
-            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
             AssertBlackoutLight(light, false);
             SEntMan.AddComponent<EmergencyLightComponent>(light);
         });
@@ -633,7 +651,7 @@ public sealed partial class MalfAiTest
     [Test]
     public async Task BlackoutEndsOnEmpEvenIfPowerImmediatelyReturns()
     {
-        var vendor = await WinWithBlackout();
+        var vendor = await StartWithBlackout();
         await Server.WaitAssertion(() =>
         {
             var pulse = new EmpPulseEvent(0, false, false, TimeSpan.Zero, SpawnAtCenter("MobHuman"));
@@ -643,19 +661,20 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
             Assert.That(_rule.Links, Is.Empty);
-            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
         });
         await RunSeconds(1.5f);
         await Server.WaitAssertion(() => Assert.That(_rule.NextIncidentTick, Is.Null));
     }
 
     [Test]
-    public async Task BlackoutPulsesPreserveSwitchesAndMedicalVendingAndStopAtRoundEnd()
+    public async Task BlackoutPreservesSwitchesAndForeignBlinkAndStopsAtRoundEnd()
     {
-        var vendor = await WinWithBlackout();
-        EntityUid light = default, medical = default, other = default;
+        await StartSabotage();
+        EntityUid vendor = default, light = default, medical = default, other = default, late = default;
         await Server.WaitAssertion(() =>
         {
+            vendor = SpawnInSector("VendingMachineCola", 2);
             light = SpawnAtCenter("Poweredlight");
             other = SpawnInSector("Poweredlight", 1);
             medical = SpawnInSector("VendingMachineMedical", 3);
@@ -663,27 +682,88 @@ public sealed partial class MalfAiTest
                 SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(uid, false);
             SEntMan.AddComponent<BlinkingPoweredLightComponent>(other);
         });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.TransmissionDuration = 120f;
+            StartFinale();
+            // The authorized fixture set is pinned at transmission start. A new light does
+            // not expand that snapshot or acquire a lease without its own authorization.
+            late = SpawnInSector("Poweredlight", 3);
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(late, false);
+        });
         await RunSeconds(14);
         await Server.WaitAssertion(() =>
         {
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(other), Is.True);
+            AssertBlackoutLight(light, false);
+            AssertBlackoutLight(late, true);
         });
         await RunSeconds(10);
         await Server.WaitAssertion(() =>
         {
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.True);
             Assert.That(SComp<VendingMachineEjectComponent>(medical).SuppressOrderPrediction, Is.False);
-            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
             AssertBlackoutLight(light, false);
             SEntMan.System<SharedPoweredLightSystem>().SetState(light, false);
             EndRoundWithReport();
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(light).ExternalCircuitIsolated, Is.False);
             Assert.That(SComp<PoweredLightComponent>(light).On, Is.False);
             Assert.That(SComp<PointLightComponent>(light).Enabled, Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(other), Is.True);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TransmissionDarkensOnlyAuthorizedLvFixtures(bool allCommitted)
+    {
+        var (apcs, _, _, _, _) = await StartLvOccupationNetwork();
+        EntityUid light = default, emergency = default;
+        await Server.WaitAssertion(() =>
+        {
+            light = SpawnMajorLv("Poweredlight", 7);
+            emergency = SpawnMajorLv("Poweredlight", 6);
+            SEntMan.AddComponent<EmergencyLightComponent>(emergency);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertMajorLvReceiver(light, apcs[0]);
+            AssertMajorLvReceiver(emergency, apcs[0]);
+            if (!allCommitted)
+            {
+                _rule.Required = 2;
+                SelectKey(apcs[2], false);
+            }
+            _rule.TransmissionDuration = 120f;
+            StartFinale();
+        });
+        await RunSeconds(3.5f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, !allCommitted);
+            AssertBlackoutLight(emergency, true);
+            foreach (var apc in apcs)
+                Assert.That(SComp<ApcComponent>(apc).MainBreakerEnabled, Is.True);
+        });
+        await RunSeconds(20);
+        await Server.WaitAssertion(() =>
+        {
+            AssertBlackoutLight(light, !allCommitted);
+            AssertBlackoutLight(emergency, true);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(apcs[0]);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(light).ExternalCircuitIsolated, Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(emergency).ExternalCircuitIsolated, Is.False);
         });
     }
 
@@ -723,7 +803,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.FinaleLinks, Is.EquivalentTo(new[] { _apc, wingApc }));
-            _rule.HoldDuration = 0.001f;
+            _rule.TransmissionDuration = 120f;
             StartFinale();
         });
         await RunSeconds(3f);
@@ -731,7 +811,7 @@ public sealed partial class MalfAiTest
         ApcNet wingNet = null!;
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(wingApc), Is.True);
             AssertBlackoutLight(light, false);
@@ -781,13 +861,13 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task BlackoutAbortsWithoutFalseContainmentWhenStationGridDisappears()
+    public async Task BlackoutAbortsWithoutVictoryWhenStationGridDisappears()
     {
-        await WinWithBlackout();
+        await StartWithBlackout();
         var shuttle = await Pair.CreateTestMap();
         await Server.WaitAssertion(() =>
         {
-            // Keep a non-owned cargo shuttle/auxiliary grid attached to the station when the main grid disappears.
+            // Keep a non-owned cargo shuttle/auxiliary grid attached when the main grid disappears.
             SEntMan.System<ServerStationSystem>().AddGridToStation(_rule.Station, shuttle.Grid);
             SEntMan.QueueDeleteEntity(_center.EntityId);
         });
@@ -800,20 +880,17 @@ public sealed partial class MalfAiTest
             Assert.That(stations.GetOwningStation(shuttle.Grid), Is.EqualTo(_rule.Station));
             Assert.That(SEntMan.Deleted(_rule.Station), Is.False);
             Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Is.Empty);
-            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(_rule.Outcome, Is.Not.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.Finalizing, Is.False);
             Assert.That(_rule.NextIncidentTick, Is.Null);
-            Assert.That(_rule.Fuses, Is.Empty);
-            Assert.That(SEntMan.System<MalfAiRuleSystem>().RequestCrisisEvacuation(
-                _rule.Station, MalfAiCrisisOutcome.Breached), Is.False);
+            Assert.That(SEntMan.System<Content.Server.RoundEnd.RoundEndSystem>().IsRoundEndRequested(), Is.False);
 
-            // A station recovering later must not turn a cancelled incident into containment.
+            // A station recovering later must not resurrect the interrupted transmission.
             stations.RemoveGridFromStation(_rule.Station, shuttle.Grid);
             stations.AddGridToStation(_rule.Station, shuttle.Grid, owned: true);
             Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Does.Contain(shuttle.Grid.Owner));
             EndRoundWithReport();
-            AssertReportedOutcome(MalfAiOutcome.Won, MalfAiRoute.Takeover);
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(_rule.Outcome, Is.Not.EqualTo(MalfAiOutcome.Won));
         });
     }
 }

@@ -66,9 +66,11 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
-    private int CountTargets(EntityUid brain, EntityUid core, EntityUid station)
+    private int CountTargets(EntityUid brain, EntityUid core, EntityUid station, out Dictionary<EntityUid, (string Id, string Name)> assignedDistricts, out int distinctDistricts)
     {
         var count = 0;
+        var districts = new HashSet<string>();
+        assignedDistricts = new();
         var grid = Transform(core).GridUid;
         var (access, keys) = CollectionAccess(brain);
         var query = EntityQueryEnumerator<ApcComponent, StationAiWhitelistComponent, TransformComponent>();
@@ -79,9 +81,17 @@ public sealed partial class MalfAiRuleSystem
                 _stations.GetOwningStation(uid) == station && HasComp<PowerNetworkBatteryComponent>(uid) &&
                 (!TryComp<AccessReaderComponent>(uid, out var reader) || _access.IsAllowed(access, keys, uid, reader)) &&
                 CameraSees(uid))
+            {
                 count++;
+                if (GetStockArea(uid) is { } area)
+                {
+                    districts.Add(area.Id);
+                    assignedDistricts.Add(uid, area);
+                }
+            }
         }
 
+        distinctDistricts = districts.Count;
         return count;
     }
 
@@ -141,7 +151,7 @@ public sealed partial class MalfAiRuleSystem
     private void OnCapture(Entity<StationAiHeldComponent> ent, ref MalfAiCaptureEvent args)
     {
         if (args.Handled || args.Performer != ent.Owner || !TryActive(ent.Owner, out var rule, out var role) ||
-            args.Action.Owner != rule.Capture)
+            args.Action.Owner != rule.Capture || role.Completed)
             return;
 
         args.Handled = true;
@@ -234,7 +244,7 @@ public sealed partial class MalfAiRuleSystem
 
     internal void SelectFinaleLink(MalfAiRuleComponent rule, MalfAiSelectMessage msg)
     {
-        if (rule.Finalizing || !TryGetEntity(msg.Apc, out var resolved) || resolved is not { } uid ||
+        if (rule.Outcome != MalfAiOutcome.Pending || rule.Finalizing || !TryGetEntity(msg.Apc, out var resolved) || resolved is not { } uid ||
             !IsLiveLink(rule, uid))
             return;
 
@@ -246,7 +256,7 @@ public sealed partial class MalfAiRuleSystem
 
     private bool CanStartFinale(MalfAiRuleComponent rule, MalfAiRoute route)
     {
-        if (rule.Route != MalfAiRoute.Undecided && rule.Route != route ||
+        if (route != MalfAiRoute.Extraction ||
             rule.Outcome != MalfAiOutcome.Pending || rule.Finalizing || Timing.CurTime < rule.FinaleReady ||
             rule.FinaleLinks.Count < rule.Required || rule.FinaleLinks.Count > rule.FinaleLimit)
             return false;
@@ -277,24 +287,10 @@ public sealed partial class MalfAiRuleSystem
         if (!CanStartFinale(rule, route))
             return;
 
-        var areas = new List<string>(MalfAiRuleComponent.RequiredFragments);
-        var transmit = route == MalfAiRoute.Extraction;
-        if (transmit)
-        {
-            if (!HasTransmissionSources(rule, areas))
-                return;
-        }
-        else
-        {
-            foreach (var uid in rule.FinaleLinks)
-            {
-                if (areas.Count < 2 && StockArea(uid) is { } area && !areas.Contains(area))
-                    areas.Add(area);
-            }
-
-            StopCollection(rule);
-            rule.Fragments.Clear();
-        }
+        var areas = new List<string>(rule.RequiredFragmentCount);
+        if (!HasTransmissionSources(rule, areas))
+            return;
+        StopCollection(rule);
 
         rule.Route = route;
         rule.AnnouncedAreas.Clear();
@@ -305,13 +301,16 @@ public sealed partial class MalfAiRuleSystem
         rule.Held = 0;
         rule.FinaleStage = 0;
         rule.Window?.MarkDirty();
-        var announcement = Loc.GetString(transmit ? "malf-ai-transmission-start" : "malf-ai-finale-start",
+        var announcement = Loc.GetString("malf-ai-transmission-start",
             ("seconds", rule.FinaleDuration),
             ("needed", rule.FinaleLinks.Count - rule.Required + 1));
         announcement += " " + (areas.Count > 0
             ? Loc.GetString("malf-ai-finale-areas", ("areas", string.Join(", ", areas)))
             : Loc.GetString("malf-ai-finale-locate"));
         _chat.DispatchStationAnnouncement(rule.Station, announcement);
+        // Blackout is cover for an active transmission, not a second victory condition.
+        StartBlackout(rule, new List<EntityUid>(rule.FinaleLinks), 2 * IncidentLimit(LiveAssignedCrew(rule)) + 1);
+        rule.NextIncidentTick = Timing.CurTime + TimeSpan.FromSeconds(1);
     }
 
     private bool MatchesFinaleTargets(MalfAiRuleComponent rule, NetEntity[] targets)
@@ -331,6 +330,8 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         rule.Finalizing = false;
+        ClearBlackout(rule);
+        rule.NextIncidentTick = null;
         rule.AnnouncedAreas.Clear();
         rule.SourceCheckDelay = 0;
         rule.FinaleStage = 0;
@@ -341,9 +342,7 @@ public sealed partial class MalfAiRuleSystem
             !EntityManager.ShuttingDown && !IsRemoving(rule.Station))
         {
             rule.Aborts++;
-            _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString(rule.Route == MalfAiRoute.Extraction
-                ? "malf-ai-transmission-abort"
-                : "malf-ai-finale-abort"));
+            _chat.DispatchStationAnnouncement(rule.Station, Loc.GetString("malf-ai-transmission-abort"));
         }
     }
 
@@ -434,6 +433,13 @@ public sealed partial class MalfAiRuleSystem
     {
         if (!rule.Links.Remove(uid))
             return;
+
+        // The same APC may be captured again later, but a reset retires its committed beacon.
+        RemoveSignalMarker(rule, uid);
+        if (TryComp<MalfAiBlackoutComponent>(uid, out var blackout) && blackout.Rule == rule)
+            RemComp<MalfAiBlackoutComponent>(uid);
+        if (TryComp<MalfAiBlackoutSourceComponent>(uid, out var source) && source.Effect?.Rule == rule)
+            EndSharedBlackout(source);
 
         if (rule.Collecting == uid)
             StopCollection(rule);

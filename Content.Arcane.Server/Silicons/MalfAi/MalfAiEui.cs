@@ -109,6 +109,7 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             AcceleratedDuration = MalfAiRuleSystem.EffectiveAcceleratedDuration(rule, role),
         };
         system.FillNetworkState(rule, role, state);
+        system.FillSignalState(rule, state);
         system.FillMajorState(rule, role, state, this);
         return state;
     }
@@ -152,8 +153,8 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             case MalfAiSelectMessage select when !role.Completed:
                 system.SelectFinaleLink(rule, select);
                 return;
-            case MalfAiStartMessage start:
-                system.TryStartFinale(rule, brain, MalfAiRoute.Takeover, start.Targets);
+            // Reject obsolete client requests for the retired independent takeover objective.
+            case MalfAiStartMessage:
                 return;
             case MalfAiCollectMessage collect:
                 system.TryCollect(rule, brain, collect.Apc);
@@ -192,11 +193,11 @@ public sealed class MalfAiEui(MalfAiRuleSystem system, MalfAiRuleComponent rule,
             case MalfAiAbilityMessage ability:
                 system.TryUseAbility(rule, brain, ability.Module, ability.Apc);
                 return;
-            case MalfAiPurchaseMessage { Module: MalfAiModule.WireMonitor } when !role.Monitor && role.Cpu >= rule.MonitorCost:
+            case MalfAiPurchaseMessage { Module: MalfAiModule.WireMonitor } when !role.Completed && !role.Monitor && role.Cpu >= rule.MonitorCost:
                 MalfAiRuleSystem.SpendCpu(rule, role, rule.MonitorCost);
                 role.Monitor = true;
                 break;
-            case MalfAiPurchaseMessage { Module: MalfAiModule.Accelerator } when !role.Accelerator &&
+            case MalfAiPurchaseMessage { Module: MalfAiModule.Accelerator } when !role.Completed && !role.Accelerator &&
                 system.ActiveLinks(rule) >= rule.AcceleratorUnlock && role.Cpu >= rule.AcceleratorCost:
                 MalfAiRuleSystem.SpendCpu(rule, role, rule.AcceleratorCost);
                 role.Accelerator = true;

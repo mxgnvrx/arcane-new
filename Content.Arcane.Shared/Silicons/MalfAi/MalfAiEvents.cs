@@ -200,6 +200,7 @@ public sealed class MalfAiState : EuiStateBase
     public int CaptureRemaining;
     public MalfAiRoute Route;
     public int Fragments;
+    public int RequiredFragmentCount;
     public int FragmentRemaining;
     public int FragmentDuration;
     public int TransmissionDuration;
@@ -240,6 +241,9 @@ public sealed class MalfAiState : EuiStateBase
     public int FinaleLimit;
     public int RetryRemaining;
     public bool Completed;
+    public bool CrisisActive;
+    public int SignalSeconds;
+    public int SignalSources;
     public List<MalfAiSector> Sectors = new();
     public int LightsCost;
     public int LockdownCost;

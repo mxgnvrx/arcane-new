@@ -518,7 +518,7 @@ public sealed partial class MalfAiTest
         var occupation = await ActivateOccupation(apc);
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 3;
+            _rule.TransmissionDuration = 3;
             StartFinale();
             Assert.That(_rule.Finalizing, Is.True);
             Assert.That(SEntMan.System<MalfAiRuleSystem>().CanStartOccupation(_rule, _role), Is.False);
@@ -527,12 +527,15 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.Occupation, Is.SameAs(occupation));
+            var blackout = SComp<MalfAiBlackoutComponent>(apc);
+            Assert.That(SComp<MalfAiMachineIsolationComponent>(machine).Owners,
+                Is.EquivalentTo(new object[] { occupation, blackout }));
             Assert.That(SComp<ApcPowerReceiverComponent>(machine).Powered, Is.False);
         });
         await RunSeconds(3);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(_rule.Occupation, Is.Null);
             var blackout = SComp<MalfAiBlackoutComponent>(apc);
             Assert.That(blackout.MajorMachines.ContainsKey(machine), Is.True);
@@ -621,8 +624,9 @@ public sealed partial class MalfAiTest
         });
     }
 
-    [Test]
-    public async Task OccupationLvLeaseTransfersToCommittedFinaleAndSurvivesLossOfAiController()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task OccupationLvLeaseTransfersToTransmissionAndReleasesOnContainment(bool loseController)
     {
         var (apcs, first, second, _, _) = await StartLvOccupationNetwork();
         var occupation = await ActivateOccupation(apcs[0]);
@@ -635,15 +639,16 @@ public sealed partial class MalfAiTest
                 .And.Not.Contain(Loc.GetString("malf-ai-major-device-examine-finale", ("sources", apcs.Length))));
             SEntMan.DeleteEntity(inspector);
 
-            _rule.HoldDuration = 1;
+            _rule.TransmissionDuration = 1;
             StartFinale();
             Assert.That(_rule.Finalizing, Is.True);
         });
         await RunSeconds(2);
         MalfAiBlackoutComponent? blackout = null;
+        var contained = false;
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(_rule.Occupation, Is.Null);
             var primary = apcs.Single(uid => SEntMan.HasComponent<MalfAiBlackoutComponent>(uid));
             blackout = SComp<MalfAiBlackoutComponent>(primary);
@@ -655,18 +660,6 @@ public sealed partial class MalfAiTest
                 Assert.That(SComp<MalfAiMachineIsolationComponent>(uid).Owners, Is.EquivalentTo(new object[] { blackout }));
                 Assert.That(SComp<ApcPowerReceiverComponent>(uid).Powered, Is.False);
             }
-
-            // The committed incident belongs to the station; losing the installed AI is not a reset.
-            Remove(_brain);
-            Insert(SpawnAtCenter("Intellicard"));
-            SEntMan.QueueDeleteEntity(_core);
-        });
-        await RunSeconds(1.5f);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(SEntMan.Deleted(_core), Is.True);
-            Assert.That(_rule.Links, Is.Empty);
-            Assert.That(apcs.Any(uid => SEntMan.HasComponent<MalfAiLinkedComponent>(uid)), Is.False);
 
             var examine = SEntMan.System<ExamineSystemShared>();
             var linkHint = Loc.GetString("malf-ai-major-device-examine");
@@ -682,7 +675,8 @@ public sealed partial class MalfAiTest
                 SEntMan.DeleteEntity(inspector);
             }
 
-            // Every committed feeder retains a local reset after the remote connection is gone.
+            // Committed links stay live after transmission. Every feeder can be repaired before
+            // the next wave, without needing to create a separate station-owned reset.
             var hands = SEntMan.System<SharedHandsSystem>();
             var wires = SEntMan.System<SharedWiresSystem>();
             var verbs = SEntMan.System<SharedVerbSystem>();
@@ -700,24 +694,42 @@ public sealed partial class MalfAiTest
                     Assert.That(wires.TogglePanel(apc, panel, true), Is.True);
 
                 var options = verbs.GetLocalVerbs(apc, engineer, typeof(AlternativeVerb));
-                Assert.That(options.Any(v => v.Text == repairLabel), Is.False);
-                Assert.That(options.Count(v => v.Text == resetLabel), Is.EqualTo(1));
+                Assert.That(options.Count(v => v.Text == repairLabel), Is.EqualTo(1));
+                Assert.That(options.Any(v => v.Text == resetLabel), Is.False);
                 SEntMan.DeleteEntity(tool);
                 SEntMan.DeleteEntity(engineer);
             }
 
-            // Even the other feeder in this shared domain is a valid physical containment route.
-            var secondary = apcs.First(uid => uid != blackout!.Owner);
-            var breakerAttempt = new ApcToggleMainBreakerAttemptEvent();
-            SEntMan.EventBus.RaiseLocalEvent(secondary, ref breakerAttempt);
-            Assert.That(breakerAttempt.Cancelled, Is.False);
-            SEntMan.System<ApcSystem>().ApcToggleBreaker(secondary);
+            if (loseController)
+            {
+                Remove(_brain);
+                Insert(SpawnAtCenter("Intellicard"));
+                SEntMan.QueueDeleteEntity(_core);
+                contained = true;
+            }
+            else
+            {
+                // Even the other feeder in this shared domain releases that domain's isolation.
+                // Only cutting the last actual signal source also contains the reinforcements.
+                var secondary = apcs.First(uid => uid != blackout!.Owner);
+                contained = GetSignalSources().Single() == secondary;
+                var breakerAttempt = new ApcToggleMainBreakerAttemptEvent();
+                SEntMan.EventBus.RaiseLocalEvent(secondary, ref breakerAttempt);
+                Assert.That(breakerAttempt.Cancelled, Is.False);
+                SEntMan.System<ApcSystem>().ApcToggleBreaker(secondary);
+            }
         });
         await RunSeconds(1.5f);
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
+            Assert.That(_rule.Crisis, Is.EqualTo(contained ? MalfAiCrisisOutcome.Contained : MalfAiCrisisOutcome.Pending));
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            if (loseController)
+            {
+                Assert.That(SEntMan.Deleted(_core), Is.True);
+                Assert.That(_rule.Links, Is.Empty);
+                Assert.That(apcs.Any(uid => SEntMan.HasComponent<MalfAiLinkedComponent>(uid)), Is.False);
+            }
             var examine = SEntMan.System<ExamineSystemShared>();
             var linkHint = Loc.GetString("malf-ai-major-device-examine");
             var finaleHint = Loc.GetString("malf-ai-major-device-examine-finale", ("sources", apcs.Length));

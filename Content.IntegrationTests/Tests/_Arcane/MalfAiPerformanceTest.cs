@@ -173,20 +173,20 @@ public sealed partial class MalfAiTest
     [TestCase(0f)]
     [TestCase(0.1f)]
     [TestCase(30f)]
-    public async Task OpenShopTracksStockLabelsWithoutExtraction(float holdDuration)
+    public async Task OpenShopTracksStockLabelsAcrossTransmission(float transmissionDuration)
     {
         await StartSabotage();
-        var takeover = holdDuration > 0;
-        var completed = holdDuration == 0.1f;
+        var transmitting = transmissionDuration > 0;
+        var completed = transmissionDuration == 0.1f;
         EntityUid beacon = default;
         var engineering = string.Empty;
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.Links, Has.Count.EqualTo(1));
-            Assert.That(DeceptionState().CanExtract, Is.False);
-            if (takeover)
+            Assert.That(DeceptionState().CanTransmit, Is.False);
+            if (transmitting)
             {
-                _rule.HoldDuration = holdDuration;
+                _rule.TransmissionDuration = transmissionDuration;
                 StartFinale();
             }
             engineering = Loc.GetString("station-beacon-engineering");
@@ -195,7 +195,7 @@ public sealed partial class MalfAiTest
         await CheckLabel(engineering);
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_rule.Route, Is.EqualTo(takeover ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+            Assert.That(_rule.Route, Is.EqualTo(transmitting ? MalfAiRoute.Extraction : MalfAiRoute.Undecided));
             RenameSourceBeacon(beacon);
         });
         await CheckLabel(string.Empty);
@@ -213,21 +213,34 @@ public sealed partial class MalfAiTest
             await RunSeconds(1.25f);
             await Server.WaitAssertion(() =>
             {
-                Assert.That(_rule.Finalizing, Is.EqualTo(takeover && !completed));
+                Assert.That(_rule.Finalizing, Is.EqualTo(transmitting && !completed));
                 Assert.That(_role.Completed, Is.EqualTo(completed));
             });
             await Client.WaitAssertion(() =>
             {
                 var sectors = RouteWindow.FindControl<OptionButton>("SectorSelection");
                 var label = sectors.Children.SelectMany(child => child.Children).OfType<Label>().Single();
+                var loc = Client.ResolveDependency<ILocalizationManager>();
                 var expected = new MalfAiSector(_netApc, area).DisplayName();
-                if (!completed)
-                    expected = Client.ResolveDependency<ILocalizationManager>().GetString("malf-ai-finale-key", ("name", expected));
-                Assert.That(label.Text?.TrimStart(' '), Is.EqualTo(expected));
+                if (transmitting && !completed)
+                    expected = loc.GetString("malf-ai-route-ui-sector-fragment", ("name", expected));
+                // The selected key sustains the beacon even after the win.
+                expected = loc.GetString("malf-ai-finale-key", ("name", expected));
+                Assert.That(sectors.ToolTip, Is.EqualTo(expected));
+                var shown = label.Text?.TrimStart(' ');
+                Assert.That(shown, Does.Contain(loc.GetString("malf-ai-sector", ("number", _netApc.ToString()))));
+                var keyPrefix = loc.GetString("malf-ai-finale-key", ("name", string.Empty));
+                Assert.That(shown, Does.StartWith(keyPrefix));
+                if (shown != expected)
+                {
+                    Assert.That(shown, Does.Contain("…"));
+                    Assert.That(windowDetails().Text, Is.EqualTo(expected));
+                }
+                RichTextLabel windowDetails() => RouteWindow.FindControl<RichTextLabel>("SectorDetails");
                 var spoof = RouteWindow.FindControl<Button>("Spoof");
                 var reason = RouteWindow.FindControl<RichTextLabel>("SpoofReason");
                 var missingBeacon = string.IsNullOrEmpty(area);
-                Assert.That(spoof.Disabled, Is.EqualTo(missingBeacon));
+                Assert.That(spoof.Disabled, Is.EqualTo(completed || missingBeacon));
                 Assert.That(reason.Visible, Is.EqualTo(missingBeacon));
                 Assert.That(string.IsNullOrWhiteSpace(reason.Text), Is.EqualTo(!missingBeacon));
             });
@@ -490,7 +503,7 @@ public sealed partial class MalfAiTest
             _rule = SComp<MalfAiRuleComponent>(_ruleId);
             _rule.CaptureDuration = 0.05f;
             _rule.IncomeInterval = 300f;
-            _rule.HoldDuration = 300f;
+            _rule.TransmissionDuration = 300f;
         });
         await RunTicksSync(5);
         await Server.WaitAssertion(() =>
@@ -498,6 +511,8 @@ public sealed partial class MalfAiTest
             _role = SComp<MalfAiRoleComponent>(_rule.Role);
             Specialize(MalfAiSpecialization.Control);
             Assert.That(_rule.Required, Is.GreaterThanOrEqualTo(3));
+            _rule.RequiredFragmentCount = 3;
+            _rule.PhysicalFragmentSources = false;
         });
         foreach (var apc in topo.Apcs)
         {
@@ -588,11 +603,14 @@ public sealed partial class MalfAiTest
         swSync.Stop();
         activeSyncMs = swSync.Elapsed.TotalMilliseconds;
 
-        // --- Scenario 3: Active Links (<3 districts — extraction unavailable) ---
+        // --- Scenario 3: Active Links (<3 visible districts, pinned fragment eligibility survives) ---
         double twoDistTicksMs = 0, twoDistGetStateMs = 0;
         long twoDistTicksBytes = 0, twoDistGetStateBytes = 0;
         await Server.WaitAssertion(() =>
         {
+            var pinnedDistricts = _rule.FragmentDistricts.ToDictionary();
+            Assert.That(pinnedDistricts.Values.Select(district => district.Id).Distinct().Count(),
+                Is.GreaterThanOrEqualTo(3));
             foreach (var beacon in topo.ExtraDistrictBeacons)
             {
                 var comp = SComp<NavMapBeaconComponent>(beacon);
@@ -601,7 +619,9 @@ public sealed partial class MalfAiTest
             }
 
             var state = (MalfAiState) _rule.Window!.GetNewState();
-            Assert.That(state.CanExtract, Is.False);
+            Assert.That(state.CanExtract, Is.True,
+                "Crew must disconnect physical sources, not deny the only objective by hiding map labels.");
+            Assert.That(_rule.FragmentDistricts, Is.EquivalentTo(pinnedDistricts));
 
             for (var i = 0; i < 5; i++)
                 _rule.Window.GetNewState();
@@ -623,7 +643,7 @@ public sealed partial class MalfAiTest
             }
         });
 
-        // --- Scenario 4: Finale (Takeover active, 12 links, shop EUI open) ---
+        // --- Scenario 4: Finale (Transmission and blackout active, 12 links, shop EUI open) ---
         MalfAiState finaleSampleState = null!;
         double finaleTicksMs = 0, finaleGetStateMs = 0, finaleMonMs = 0, finaleSyncMs = 0, finaleClientUiMs = 0;
         long finaleTicksBytes = 0, finaleGetStateBytes = 0, finaleMonBytes = 0, finaleClientUiBytes = 0;
@@ -689,7 +709,7 @@ public sealed partial class MalfAiTest
                     _rule = SComp<MalfAiRuleComponent>(_ruleId);
                     _rule.CaptureDuration = 0.05f;
                     _rule.IncomeInterval = 300f;
-                    _rule.HoldDuration = 300f;
+                    _rule.TransmissionDuration = 300f;
                 });
                 await RunTicksSync(4);
                 await Server.WaitAssertion(() =>
@@ -737,7 +757,7 @@ public sealed partial class MalfAiTest
         TestContext.Progress.WriteLine(
             $"[MalfAiPerf] ActiveLinks: 150t={activeTicksMs:F2}ms ({activeTicksBytes:N0}B) | GetState20={activeGetStateMs:F2}ms ({activeGetStateBytes:N0}B) | ClientUI50={activeClientUiMs:F2}ms ({activeClientUiBytes:N0}B) | Unchanged50={unchangedMs:F2}ms ({unchangedBytes:N0}B) | Mon100={activeMonMs:F2}ms ({activeMonBytes:N0}B) | Sync60={activeSyncMs:F2}ms");
         TestContext.Progress.WriteLine(
-            $"[MalfAiPerf] Active<3Dst: 150t={twoDistTicksMs:F2}ms ({twoDistTicksBytes:N0}B) | GetState20={twoDistGetStateMs:F2}ms ({twoDistGetStateBytes:N0}B)");
+            $"[MalfAiPerf] PinnedDst:   150t={twoDistTicksMs:F2}ms ({twoDistTicksBytes:N0}B) | GetState20={twoDistGetStateMs:F2}ms ({twoDistGetStateBytes:N0}B)");
         TestContext.Progress.WriteLine(
             $"[MalfAiPerf] Finale:      150t={finaleTicksMs:F2}ms ({finaleTicksBytes:N0}B) | GetState20={finaleGetStateMs:F2}ms ({finaleGetStateBytes:N0}B) | ClientUI50={finaleClientUiMs:F2}ms ({finaleClientUiBytes:N0}B) | Mon100={finaleMonMs:F2}ms ({finaleMonBytes:N0}B) | Sync60={finaleSyncMs:F2}ms");
         TestContext.Progress.WriteLine(

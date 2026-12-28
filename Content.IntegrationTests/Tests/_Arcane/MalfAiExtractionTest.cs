@@ -30,6 +30,8 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             _rule.Required = required;
+            _rule.RequiredFragmentCount = 3;
+            _rule.PhysicalFragmentSources = false;
             _rule.IncomeInterval = 300;
             OpenShop();
             _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
@@ -87,12 +89,9 @@ public sealed partial class MalfAiTest
     {
         var window = RouteWindow;
         SelectShopTab(window, ShopTab.Finale);
-        var takeover = window.FindControl<Button>("StartFinaleButton");
         var transmit = window.FindControl<Button>("StartTransmissionButton");
-        var extraction = route == MalfAiRoute.Extraction;
-        Assert.That((takeover.Visible, takeover.Disabled), Is.EqualTo((!extraction, extraction)));
-        Assert.That((transmit.Visible, transmit.Disabled), Is.EqualTo((extraction, !extraction)));
-        Assert.That(window.FindControl<Button>("CollectFragmentButton").Visible, Is.EqualTo(extraction));
+        Assert.That(transmit.Visible, Is.True);
+        Assert.That(window.FindControl<Button>("CollectFragmentButton").Visible, Is.True);
     }
 
     [Test]
@@ -135,7 +134,7 @@ public sealed partial class MalfAiTest
                     Assert.That(collect.Text,
                         Is.EqualTo(loc.GetString("malf-ai-route-ui-collect-cancel-other", ("seconds", 10))));
                     Assert.That(hint.Text, Is.EqualTo(loc.GetString("malf-ai-route-ui-collect-hint-active-other",
-                        ("sector", source.DisplayName()), ("seconds", 10), ("count", 0))));
+                        ("sector", source.DisplayName()), ("seconds", 10), ("count", 0), ("requiredFragments", 3))));
                     Assert.That(hint.Text, Is.Not.EqualTo(previous));
                     previous = hint.Text;
                 }
@@ -182,7 +181,7 @@ public sealed partial class MalfAiTest
                 Is.EqualTo(loc.GetString("malf-ai-capturing", ("seconds", remaining))));
             Assert.That(transmit.Disabled, Is.True);
             Assert.That(RouteWindow.FindControl<RichTextLabel>("RouteHint").Text,
-                Is.EqualTo(loc.GetString("malf-ai-route-ui-reason-fragment-keys", ("count", 2))));
+                Is.EqualTo(loc.GetString("malf-ai-route-ui-reason-fragment-keys", ("count", 2), ("requiredFragments", 3))));
         });
         await Server.WaitAssertion(() =>
         {
@@ -200,7 +199,7 @@ public sealed partial class MalfAiTest
             Assert.That((transmit.Visible, transmit.Disabled), Is.EqualTo((true, false)));
             var loc = Client.ResolveDependency<ILocalizationManager>();
             Assert.That(RouteWindow.FindControl<RichTextLabel>("RouteHint").Text,
-                Is.EqualTo(loc.GetString("malf-ai-route-ui-ready-undecided", ("seconds", 150))));
+                Is.EqualTo(loc.GetString("malf-ai-route-ui-ready-extraction", ("seconds", 150))));
         });
         await ClickButton(transmit);
         await RunTicksSync(5);
@@ -280,6 +279,66 @@ public sealed partial class MalfAiTest
         Assert.That(SComp<NavMapBeaconComponent>(beacon).Text, Is.EqualTo(label));
     }
 
+    [Test]
+    public async Task AssignedDistrictsRemainCollectibleAfterBeaconRenameAndRemoval()
+    {
+        await StartStation();
+        EntityUid second = default, third = default, removable = default, renamed = default;
+        await Server.WaitAssertion(() =>
+        {
+            renamed = SpawnAtCenter("DefaultStationBeaconEngineering");
+            second = SpawnInSector("APCBasic", 1);
+            removable = SpawnInSector("DefaultStationBeaconMedical", 1);
+            third = SpawnInSector("APCBasic", 2);
+            SpawnInSector("DefaultStationBeaconCommand", 2);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Config.SetCVar(Content.Arcane.Common.CCVar.ArcaneCVars.MalfAiEnabled, true);
+            Assert.That(Ticker.StartGameRule(Rule, out var gameRule), Is.True);
+            _rule = SComp<MalfAiRuleComponent>(gameRule!.Value.Owner);
+            _rule.CaptureDuration = 0.1f;
+            _rule.FragmentDuration = 1;
+            _rule.TransmissionDuration = 1;
+        });
+        await RunTicksSync(5);
+        var apcs = new[] { _apc, second, third };
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Required, Is.EqualTo(3));
+            Assert.That(_rule.RequiredFragmentCount, Is.EqualTo(3));
+            Assert.That(_rule.PhysicalFragmentSources, Is.False);
+            Assert.That(_rule.FragmentDistricts.Keys, Is.EquivalentTo(apcs));
+            Assert.That(_rule.FragmentDistricts.Values.Select(district => district.Id).Distinct().Count(), Is.EqualTo(3));
+            _role = SComp<MalfAiRoleComponent>(_rule.Role);
+            Specialize(MalfAiSpecialization.Control);
+            OpenShop();
+        });
+        foreach (var apc in apcs)
+        {
+            await Server.WaitAssertion(() => Capture(apc));
+            await RunSeconds(0.5f);
+        }
+        await Server.WaitAssertion(() =>
+        {
+            RenameSourceBeacon(renamed);
+            SEntMan.DeleteEntity(removable);
+            Assert.That(DeceptionState().CanExtract, Is.True);
+            Assert.That(FragmentSector(_apc).Beacon, Is.EqualTo(_rule.FragmentDistricts[_apc].Name));
+        });
+        await CollectFragments(apcs);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().CanTransmit, Is.True);
+            Assert.That(DeceptionState().RequiredFragmentCount, Is.EqualTo(3));
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.True);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Extraction));
+    }
+
     [TestCase(2, true)]
     [TestCase(3, false)]
     [TestCase(3, true)]
@@ -314,9 +373,9 @@ public sealed partial class MalfAiTest
             Assert.That(state.Collecting, Is.Null);
             Assert.That(state.Finalizing, Is.False);
             Assert.That(state.Route, Is.EqualTo(MalfAiRoute.Undecided));
-            StartFinale();
-            Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Takeover));
-            Assert.That(DeceptionState().HoldRemaining, Is.EqualTo(180));
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(state.GetFinaleTargets()));
+            Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Undecided));
+            Assert.That(_rule.Finalizing, Is.False, "The removed takeover route cannot bypass collection.");
         });
     }
 
@@ -487,7 +546,7 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task StaleFinaleTargetsDoNotCommitEitherRoute()
+    public async Task StaleFinaleTargetsDoNotCommitTransmission()
     {
         var (apcs, _) = await StartExtractionNetwork(count: 5);
         await Server.WaitAssertion(() =>
@@ -514,9 +573,10 @@ public sealed partial class MalfAiTest
         {
             Assert.That(DeceptionState().FinaleCount, Is.EqualTo(3));
             RejectStaleLaunch();
-            StartFinale();
-            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Takeover));
-            Assert.That(_rule.Fragments, Is.Empty);
+            Transmit();
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Extraction));
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.Fragments, Has.Count.EqualTo(3));
         });
 
         void RejectStaleLaunch()
@@ -535,7 +595,7 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task OnlySuccessfulTakeoverDiscardsPreparationAndLocksRouteAcrossTransfer()
+    public async Task LegacyTakeoverCannotDiscardPreparationAndTransmissionResetsOnTransfer()
     {
         var (apcs, _) = await StartExtractionNetwork();
         await Server.WaitAssertion(() =>
@@ -546,15 +606,17 @@ public sealed partial class MalfAiTest
         await CollectFragments(_apc);
         await Server.WaitAssertion(() =>
         {
-            SelectKey(_apc, false);
             _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(DeceptionState().Fragments, Is.EqualTo(1));
             Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Undecided));
-            SelectKey(_apc, true);
-            StartFinale();
-            Assert.That(DeceptionState().Fragments, Is.Zero);
-            Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Takeover));
+        });
+        await CollectFragments(apcs[1], apcs[2]);
+        await Server.WaitAssertion(() =>
+        {
+            Transmit();
+            Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Extraction));
+            Assert.That(_rule.Finalizing, Is.True);
             Remove(_brain);
             Insert(SpawnAtCenter("Intellicard"));
         });
@@ -562,7 +624,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.Aborts, Is.EqualTo(1));
-            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Takeover));
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Extraction));
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
             Remove(_brain);
             Insert(_core);
@@ -574,15 +636,20 @@ public sealed partial class MalfAiTest
             await Server.WaitAssertion(() => Capture(apc));
             await RunSeconds(0.5f);
         }
-        await Client.WaitAssertion(() => AssertRetryButtons(MalfAiRoute.Takeover));
+        await Client.WaitAssertion(() => AssertRetryButtons(MalfAiRoute.Extraction));
         await Server.WaitAssertion(() =>
         {
-            Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Takeover));
-            Collect(_apc);
-            Assert.That(DeceptionState().Collecting, Is.Null);
-            Transmit();
+            Assert.That(DeceptionState().Route, Is.EqualTo(MalfAiRoute.Extraction));
+            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
-            StartFinale();
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.False, "Carding lost the prepared fragments.");
+        });
+        await CollectFragments(apcs);
+        await Server.WaitAssertion(() =>
+        {
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.True);
         });
     }
 

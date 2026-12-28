@@ -178,7 +178,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             return;
         }
 
-        // A completed incident belongs to the station even when the AI is no longer installed.
+        // A won objective survives loss of control; reinforcement does not.
         TickIncident(rule);
         TickMajorDefense(rule);
         TickOccupation(rule);
@@ -372,7 +372,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
                 _minds.TryGetObjectiveComp<MalfAiHoldConditionComponent>(mind, out _, data))
                 continue;
 
-            var count = CountTargets(brain, core, station);
+            var count = CountTargets(brain, core, station, out var assignedDistricts, out var distinctDistricts);
             if (count == 0 || !_objectives.TryCreateObjective((mind, data), Objective, out var objective))
                 continue;
 
@@ -390,6 +390,12 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             rule.Role = role.Value.Owner;
             rule.Station = station;
             rule.Required = Math.Min(count, Math.Clamp((count * 15 + 99) / 100, 4, 14));
+            rule.RequiredFragmentCount = Math.Min(rule.Required, MalfAiRuleComponent.RequiredFragments);
+            // Some supported maps have no stock beacons. Use distinct physical APC identities
+            // on those maps rather than offering an impossible district-based objective.
+            rule.PhysicalFragmentSources = distinctDistricts < rule.RequiredFragmentCount;
+            foreach (var (source, district) in assignedDistricts)
+                rule.FragmentDistricts.TryAdd(source, district);
             return true;
         }
 
@@ -500,6 +506,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void Suspend(MalfAiRuleComponent rule, bool cleanup = false)
     {
+        if (!cleanup)
+            StopReinforcements(rule, interrupted: InstalledCoreOperational(rule));
         EndMajorBorgHack(rule);
         EndBorg(rule, notify: !cleanup);
         AbortFinale(rule, cleanup);
@@ -557,7 +565,10 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     private void EndAssignment(Entity<GameRuleComponent?> gameRule, MalfAiRuleComponent rule)
     {
         if (rule.Outcome == MalfAiOutcome.Won)
+        {
+            StopReinforcements(rule, interrupted: InstalledCoreOperational(rule));
             ClearAssignment(rule);
+        }
         else
             GameTicker.EndGameRule(gameRule);
     }
@@ -621,6 +632,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             return;
 
         rule.Cured = true;
+        StopReinforcements(rule);
         TryResolveOutcome(rule, MalfAiOutcome.Defended);
         Release(rule, cleanup: true);
         ClearRecovery(rule);

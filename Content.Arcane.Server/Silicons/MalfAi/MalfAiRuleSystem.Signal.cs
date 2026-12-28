@@ -9,6 +9,7 @@ using Content.Shared.Interaction;
 using Content.Shared.Maps;
 using Content.Shared.Mobs.Components;
 using Content.Shared.Physics;
+using Content.Shared.Station.Components;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
@@ -35,7 +36,6 @@ public sealed partial class MalfAiRuleSystem
     private enum MalfAiSignalPhase : byte
     {
         Countdown,
-        Active,
         Completed,
     }
 
@@ -49,9 +49,7 @@ public sealed partial class MalfAiRuleSystem
         public MalfAiSignalPhase Phase;
         public TimeSpan ArrivalTime;
         public TimeSpan MidWarningTime;
-        public TimeSpan ExpiryTime;
         public bool MidWarningSent;
-        public int WaveDepth;
     }
 
     private void InitializeSignal()
@@ -64,13 +62,17 @@ public sealed partial class MalfAiRuleSystem
 
     internal void StartSignal(MalfAiRuleComponent rule, List<EntityUid> sources, int limit)
     {
-        if (_signals.ContainsKey(rule) ||
-            rule.Outcome != MalfAiOutcome.Won ||
+        if (_signals.ContainsKey(rule))
+            return;
+        if (rule.Outcome != MalfAiOutcome.Won || rule.Crisis != MalfAiCrisisOutcome.Pending ||
             rule.Route != MalfAiRoute.Extraction ||
             GameTicker.RunLevel != GameRunLevel.InRound ||
             EntityManager.ShuttingDown ||
-            !HasLiveStation(rule.Station))
+            !HasLiveStation(rule.Station) || !FinaleControllerLive(rule))
+        {
+            StopReinforcements(rule, interrupted: true);
             return;
+        }
 
         var cappedLimit = Math.Clamp(limit, 1, MalfAiRuleComponent.RequiredFragments);
         var candidates = new List<SignalSource>();
@@ -78,14 +80,14 @@ public sealed partial class MalfAiRuleSystem
 
         foreach (var uid in sources)
         {
-            if (seen.Add(uid) && TryResolveSignalSource(rule, uid, out var source))
+            if (seen.Add(uid) && rule.FinaleLinks.Contains(uid) && IsLiveLink(rule, uid) &&
+                TryResolveSignalSource(rule, uid, out var source))
                 candidates.Add(source);
         }
 
         if (candidates.Count == 0)
         {
-            ContainStation(rule);
-            rule.NextIncidentTick = null;
+            StopReinforcements(rule);
             return;
         }
 
@@ -105,7 +107,6 @@ public sealed partial class MalfAiRuleSystem
         var state = new MalfAiSignalState(rule.Station)
         {
             Phase = MalfAiSignalPhase.Countdown,
-            WaveDepth = candidates.Count >= 3 ? 3 : 2,
             ArrivalTime = now + delay,
             MidWarningTime = now + TimeSpan.FromTicks(delay.Ticks / 2),
         };
@@ -137,61 +138,104 @@ public sealed partial class MalfAiRuleSystem
             playDefaultSound: false);
     }
 
+    private bool IsActiveReinforcement(MalfAiRuleComponent rule) =>
+        rule.Outcome == MalfAiOutcome.Won && rule.Crisis == MalfAiCrisisOutcome.Pending &&
+        FinaleControllerLive(rule) && _signals.TryGetValue(rule, out var state) &&
+        state.Phase != MalfAiSignalPhase.Completed && !SignalSourcesCleared(rule);
+
+    internal void FillSignalState(MalfAiRuleComponent rule, MalfAiState state)
+    {
+        state.CrisisActive = IsActiveReinforcement(rule);
+        if (!state.CrisisActive || !_signals.TryGetValue(rule, out var signal))
+            return;
+        state.SignalSeconds = SecondsLeft(signal.ArrivalTime);
+        foreach (var source in signal.Sources)
+        {
+            if (IsSignalSourceIntact(rule, source))
+                state.SignalSources++;
+        }
+    }
+
     private void TickSignal(MalfAiRuleComponent rule)
     {
         if (!_signals.TryGetValue(rule, out var state) || state.Phase == MalfAiSignalPhase.Completed)
+            return;
+
+        if (!FinaleControllerLive(rule) || !HasLiveStation(state.Station))
         {
-            ClearSignal(rule);
+            StopReinforcements(rule, interrupted: InstalledCoreOperational(rule));
             return;
         }
 
-        if (GameTicker.RunLevel != GameRunLevel.InRound ||
-            EntityManager.ShuttingDown ||
-            !HasLiveStation(state.Station))
-        {
-            ClearSignal(rule);
-            return;
-        }
+        PruneSignalDrones(rule, state);
+        TickSignalCountdown(rule, state);
+        rule.Window?.MarkDirty();
+    }
 
-        if (state.Phase == MalfAiSignalPhase.Countdown)
-        {
-            TickSignalCountdown(rule, state);
+    // Ending the return signal does not erase the consequences of an already won objective.
+    // Retain the NPC ownership set until round cleanup; no existing squad vanishes on a repair.
+    private void StopReinforcements(MalfAiRuleComponent rule, bool interrupted = false)
+    {
+        if (rule.Outcome != MalfAiOutcome.Won || rule.Crisis != MalfAiCrisisOutcome.Pending)
             return;
+        rule.Crisis = GradeStoppedReinforcement(rule, interrupted);
+        rule.NextIncidentTick = null;
+        if (_signals.TryGetValue(rule, out var state))
+        {
+            state.Phase = MalfAiSignalPhase.Completed;
+            foreach (var source in state.Sources)
+                RemoveSignalMarker(rule, source.Apc);
+            state.Sources.Clear();
         }
+        ClearBlackout(rule);
+        ClearMajorDefense(rule);
+        EndBorg(rule, notify: false);
+        EndMajorBorgHack(rule);
+        rule.Window?.MarkDirty();
+        if (GameTicker.RunLevel == GameRunLevel.InRound && !EntityManager.ShuttingDown && HasLiveStation(rule.Station))
+            _chat.DispatchCompactStationAnnouncement(rule.Station, Loc.GetString("malf-ai-signal-stopped"), playDefaultSound: false);
+    }
 
-        if (state.Phase == MalfAiSignalPhase.Active)
-            TickSignalActive(rule, state);
+    private MalfAiCrisisOutcome GradeStoppedReinforcement(MalfAiRuleComponent rule, bool interrupted)
+    {
+        if (!HasLiveStation(rule.Station))
+            return MalfAiCrisisOutcome.Interrupted;
+        if (!interrupted)
+            return MalfAiCrisisOutcome.Contained;
+
+        // The last physical repair can precede a controller detach/role removal or CVar change
+        // in the same tick. Inspect the still-committed markers before administrative cleanup
+        // clears them: interruption must not erase already achieved crew containment.
+        if (_signals.TryGetValue(rule, out var state) && state.Station == rule.Station &&
+            SignalSourcesCleared(rule))
+            return MalfAiCrisisOutcome.Contained;
+        return MalfAiCrisisOutcome.Interrupted;
     }
 
     internal void ClearSignal(MalfAiRuleComponent rule)
     {
-        rule.NextIncidentTick = null;
         if (!_signals.Remove(rule, out var state))
             return;
-
         foreach (var source in state.Sources)
             RemoveSignalMarker(rule, source.Apc);
-
         state.Sources.Clear();
         DespawnSignalDrones(rule, state);
     }
 
     private bool SignalSourcesCleared(MalfAiRuleComponent rule)
     {
-        if (!_signals.TryGetValue(rule, out var state) || state.Station != rule.Station ||
-            state.Phase != MalfAiSignalPhase.Countdown || state.Sources.Count == 0)
-            return false;
-
+        if (!_signals.TryGetValue(rule, out var state) || state.Station != rule.Station)
+            return true;
         foreach (var source in state.Sources)
         {
             if (IsSignalSourceIntact(rule, source))
                 return false;
         }
-
         return true;
     }
 
     private bool IsSignalSourceIntact(MalfAiRuleComponent rule, SignalSource source) =>
+        rule.FinaleLinks.Contains(source.Apc) && IsLiveLink(rule, source.Apc) &&
         !rule.ProtectedUntil.ContainsKey(source.Apc) &&
         IsSignalSourceActive(rule.Station, source.Apc, source.Grid) &&
         TryComp<MalfAiSignalComponent>(source.Apc, out var marker) &&
@@ -218,9 +262,7 @@ public sealed partial class MalfAiRuleSystem
             if (state.Sources.Count == 0)
             {
                 var station = state.Station;
-                state.Phase = MalfAiSignalPhase.Completed;
-                ContainStation(rule);
-                ClearSignal(rule);
+                StopReinforcements(rule);
                 _chat.DispatchCompactStationAnnouncement(
                     station,
                     Loc.GetString("malf-ai-signal-cancelled", ("sectors", lost)),
@@ -259,140 +301,146 @@ public sealed partial class MalfAiRuleSystem
 
     private void SpawnSignalWave(MalfAiRuleComponent rule, MalfAiSignalState state)
     {
-        var duration = SignalDuration > TimeSpan.Zero ? SignalDuration : TimeSpan.FromSeconds(1);
-        var expiresAt = Timing.CurTime + duration;
+        // Re-evaluate the live crew, but never multiply a missed wave or create an unbounded horde.
+        var tier = IncidentLimit(LiveAssignedCrew(rule));
+        var limit = Math.Clamp(tier switch
+        {
+            1 => rule.SignalDroneCapSmall,
+            2 => rule.SignalDroneCapMedium,
+            _ => rule.SignalDroneCapLarge,
+        }, 1, 24);
+        var perSource = tier == 1 ? 2 : 3;
+        var living = new Dictionary<EntityUid, int>();
+        var total = 0;
+        foreach (var drone in state.Drones)
+        {
+            if (IsRemoving(drone) || !_mobs.IsAlive(drone) || !TryComp<MalfAiSignalDroneComponent>(drone, out var marker))
+                continue;
+            living[marker.Source] = living.GetValueOrDefault(marker.Source) + 1;
+            total++;
+        }
         var usedTiles = new HashSet<(EntityUid Grid, Vector2i Tile)>();
         var spawnedSectors = new List<string>(state.Sources.Count);
         var failedSectors = new List<string>(state.Sources.Count);
-        var landingNodes = new List<EntityUid>(state.Sources.Count);
-        foreach (var source in state.Sources)
-        {
-            landingNodes.Add(source.Apc);
-            RemoveSignalMarker(rule, source.Apc);
-        }
-
-        // Trip surviving beacons before spawning drones/sparks so spawn side effects cannot
-        // convert an active breach into a false containment.
-        BreachStation(rule, landingNodes);
-
-        // Give every sector a landing chance before using any spare clear tiles for escorts.
-        // Tight corridors get a smaller squad; blocked rooms still suffer the electrical breach.
-        for (var wave = 0; wave < state.WaveDepth; wave++)
+        var spawned = 0;
+        // Every beacon gets a first chance before adding escorts. No spawn is guaranteed.
+        for (var wave = 0; wave < perSource && total < limit; wave++)
         {
             foreach (var source in state.Sources)
             {
+                if (total >= limit)
+                    break;
+                if (!IsSignalSourceIntact(rule, source) || living.GetValueOrDefault(source.Apc) >= perSource)
+                    continue;
                 if (!TryFindSafeSpawnTile(state.Station, source.Apc, source.Grid, usedTiles, out var coords, out var tile))
                 {
-                    if (wave == 0 && !failedSectors.Contains(source.Sector))
+                    if (!failedSectors.Contains(source.Sector))
                         failedSectors.Add(source.Sector);
                     continue;
                 }
 
                 usedTiles.Add((source.Grid, tile));
-                var drone = Spawn(wave == 0 ? SignalDroneProto : SignalEscortProto, coords);
+                var drone = Spawn(living.GetValueOrDefault(source.Apc) == 0 ? SignalDroneProto : SignalEscortProto, coords);
                 if (TryComp<HTNComponent>(drone, out var htn))
                     htn.Blackboard.SetValue(NPCBlackboard.NavSmash, false);
 
                 var marker = EnsureComp<MalfAiSignalDroneComponent>(drone);
                 marker.Rule = rule;
                 marker.Source = source.Apc;
-                marker.ExpiresAt = expiresAt;
+                // Living NPCs persist. This timestamp only prevents dead NPC debris accumulating forever.
+                marker.ExpiresAt = Timing.CurTime + SignalDuration;
                 marker.Sector = source.Sector;
                 state.Drones.Add(drone);
-                if (wave == 0 && !spawnedSectors.Contains(source.Sector))
+                ProtectSignalAlly(rule, drone, marker);
+                living[source.Apc] = living.GetValueOrDefault(source.Apc) + 1;
+                total++;
+                spawned++;
+                if (!spawnedSectors.Contains(source.Sector))
                     spawnedSectors.Add(source.Sector);
                 _sparks.DoSparks(drone, maxSparks: 2);
             }
         }
 
-        state.Sources.Clear();
-
-        if (state.Drones.Count == 0)
+        if (spawned > 0)
         {
-            var station = state.Station;
-            state.Phase = MalfAiSignalPhase.Completed;
-            ClearSignal(rule);
-            if (failedSectors.Count > 0)
-            {
-                _chat.DispatchCompactStationAnnouncement(
-                    station,
-                    Loc.GetString("malf-ai-signal-blocked", ("sectors", string.Join(", ", failedSectors))),
-                    playDefaultSound: false);
-            }
-
-            return;
+            rule.SignalWaves++;
+            _chat.DispatchStationAnnouncement(state.Station,
+                Loc.GetString("malf-ai-signal-arrived", ("count", spawned), ("sectors", string.Join(", ", spawnedSectors))));
+        }
+        else if (failedSectors.Count > 0)
+        {
+            _chat.DispatchCompactStationAnnouncement(state.Station,
+                Loc.GetString("malf-ai-signal-blocked", ("sectors", string.Join(", ", failedSectors))), playDefaultSound: false);
         }
 
-        state.Phase = MalfAiSignalPhase.Active;
-        state.ExpiryTime = expiresAt;
-        _chat.DispatchStationAnnouncement(
-            state.Station,
-            Loc.GetString("malf-ai-signal-arrived",
-                ("count", state.Drones.Count),
-                ("sectors", string.Join(", ", spawnedSectors))));
+        // The next announced wave is anchored to now; no catch-up on lag or blocked spawn tiles.
+        var delay = rule.SignalWaveInterval > TimeSpan.Zero ? rule.SignalWaveInterval : TimeSpan.FromSeconds(1);
+        state.ArrivalTime = Timing.CurTime + delay;
+        state.MidWarningTime = Timing.CurTime + TimeSpan.FromTicks(delay.Ticks / 2);
+        state.MidWarningSent = false;
+        foreach (var source in state.Sources)
+        {
+            if (TryComp<MalfAiSignalComponent>(source.Apc, out var marker) && marker.Rule == rule)
+                marker.ArrivalTime = state.ArrivalTime;
+        }
     }
 
-    private void TickSignalActive(MalfAiRuleComponent rule, MalfAiSignalState state)
+    // Stock hivebots stay hostile to the crew. Only a genuinely active Malf ally
+    // is an exception on these particular spawned NPCs, never on unrelated mobs.
+    private void ProtectSignalAlly(MalfAiRuleComponent rule, EntityUid drone, MalfAiSignalDroneComponent marker)
     {
-        List<EntityUid>? released = null;
-        List<EntityUid>? playerOwned = null;
+        EntityUid? ally = null;
+        if (rule.Borg is { Linked: true } link && BorgControllerValid(rule, link) && BorgStillValid(rule, link))
+            ally = link.Identity.Body;
+        else if (_majorBorgHacks.TryGetValue(rule, out var hack) && hack.Installed && MajorBorgIdentityValid(hack, rule))
+            ally = hack.Identity.Body;
+        if (ally is not { } target || _factions.IsIgnored(drone, target))
+            return;
+        _factions.IgnoreEntity(drone, target);
+        marker.IgnoredAlly = target;
+    }
+
+    private void ReleaseSignalAlly(MalfAiRuleComponent rule, EntityUid ally)
+    {
+        if (!_signals.TryGetValue(rule, out var state))
+            return;
         foreach (var drone in state.Drones)
         {
-            if (IsRemoving(drone) ||
-                !TryComp<MalfAiSignalDroneComponent>(drone, out var marker) ||
-                !ReferenceEquals(marker.Rule, rule))
+            if (IsRemoving(drone) || !TryComp<MalfAiSignalDroneComponent>(drone, out var marker) ||
+                marker.Rule != rule || marker.IgnoredAlly != ally)
+                continue;
+            _factions.UnignoreEntity(drone, ally);
+            marker.IgnoredAlly = null;
+        }
+    }
+
+    private void PruneSignalDrones(MalfAiRuleComponent rule, MalfAiSignalState state)
+    {
+        foreach (var drone in new List<EntityUid>(state.Drones))
+        {
+            if (IsRemoving(drone) || !TryComp<MalfAiSignalDroneComponent>(drone, out var marker) || marker.Rule != rule)
             {
-                (released ??= []).Add(drone);
+                state.Drones.Remove(drone);
                 continue;
             }
-
             if (IsPlayerOwned(drone))
             {
-                (playerOwned ??= []).Add(drone);
-                (released ??= []).Add(drone);
+                // Never delete an NPC taken over by a player. Keep it in the live population cap.
+                continue;
             }
-        }
-
-        if (released != null)
-        {
-            foreach (var uid in released)
-                state.Drones.Remove(uid);
-        }
-
-        if (playerOwned != null)
-        {
-            foreach (var uid in playerOwned)
-                RemComp<MalfAiSignalDroneComponent>(uid);
-        }
-
-        if (state.Drones.Count == 0)
-        {
-            state.Phase = MalfAiSignalPhase.Completed;
-            ClearSignal(rule);
-            return;
-        }
-
-        if (Timing.CurTime < state.ExpiryTime)
-            return;
-
-        var station = state.Station;
-        var hadLiving = DespawnSignalDrones(rule, state);
-        state.Phase = MalfAiSignalPhase.Completed;
-        ClearSignal(rule);
-        if (hadLiving)
-        {
-            _chat.DispatchCompactStationAnnouncement(
-                station,
-                Loc.GetString("malf-ai-signal-expired"),
-                playDefaultSound: false);
+            if (!_mobs.IsAlive(drone) && Timing.CurTime >= marker.ExpiresAt)
+            {
+                state.Drones.Remove(drone);
+                RemComp<MalfAiSignalDroneComponent>(drone);
+                QueueDel(drone);
+            }
         }
     }
 
     private bool ActiveSignalSource(EntityUid uid, MalfAiSignalComponent marker) =>
-        marker.Rule is { } rule && IsPendingCrisis(rule) && _signals.TryGetValue(rule, out var state) &&
-        state.Phase == MalfAiSignalPhase.Countdown && Timing.CurTime < state.ArrivalTime &&
-        state.Station == rule.Station && state.Sources.Exists(source => source.Apc == uid && source.Grid == marker.Grid) &&
-        !rule.ProtectedUntil.ContainsKey(uid) && IsSignalSourceActive(state.Station, uid, marker.Grid);
+        marker.Rule is { } rule && IsActiveReinforcement(rule) && _signals.TryGetValue(rule, out var state) &&
+        state.Station == rule.Station && state.Sources.Exists(source => source.Apc == uid && source.Grid == marker.Grid &&
+            IsSignalSourceIntact(rule, source));
 
     private void OnSignalSourceExamine(Entity<MalfAiSignalComponent> ent, ref ExaminedEvent args)
     {
@@ -414,7 +462,7 @@ public sealed partial class MalfAiRuleSystem
     {
         if (!args.IsInDetailsRange || IsRemoving(ent.Owner) || Paused(ent.Owner) ||
             ent.Comp.Rule is not { } rule || !_signals.TryGetValue(rule, out var state) ||
-            state.Phase != MalfAiSignalPhase.Active || !state.Drones.Contains(ent.Owner))
+            !state.Drones.Contains(ent.Owner))
             return;
 
         args.PushMarkup(Loc.GetString("malf-ai-signal-drone-examine"));
@@ -422,6 +470,11 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnSignalDroneShutdown(Entity<MalfAiSignalDroneComponent> ent, ref ComponentShutdown args)
     {
+        if (ent.Comp.IgnoredAlly is { } ally && !TerminatingOrDeleted(ent.Owner))
+        {
+            ent.Comp.IgnoredAlly = null;
+            _factions.UnignoreEntity(ent.Owner, ally);
+        }
         if (ent.Comp.Rule is { } rule && _signals.TryGetValue(rule, out var state))
             state.Drones.Remove(ent.Owner);
     }
@@ -459,6 +512,7 @@ public sealed partial class MalfAiRuleSystem
         var xform = Transform(apc);
         return xform.Anchored &&
                xform.GridUid == expectedGrid &&
+               TryComp<StationDataComponent>(station, out var data) && data.OwnedGrids.Contains(expectedGrid) &&
                _stations.GetOwningStation(expectedGrid) == station &&
                _stations.GetOwningStation(apc) == station;
     }
@@ -475,6 +529,7 @@ public sealed partial class MalfAiRuleSystem
         selectedTile = default;
 
         if (IsRemoving(grid) || _stations.GetOwningStation(grid) != station ||
+            !TryComp<StationDataComponent>(station, out var data) || !data.OwnedGrids.Contains(grid) ||
             !TryComp<MapGridComponent>(grid, out var mapGrid))
             return false;
 
@@ -545,6 +600,7 @@ public sealed partial class MalfAiRuleSystem
                 !ReferenceEquals(marker.Rule, rule))
                 continue;
 
+            // The marker shutdown revokes its own ignore before a surviving player body is released.
             RemComp<MalfAiSignalDroneComponent>(drone);
             if (IsPlayerOwned(drone))
                 continue;

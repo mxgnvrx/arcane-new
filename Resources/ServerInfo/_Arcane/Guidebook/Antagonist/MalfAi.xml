@@ -1,7 +1,7 @@
 <Document>
   # Malfunctioning AI
 
-  [bold]Directive 0 overrides all other laws. Keep it secret.[/bold] Win by taking over the power grid or transmitting stolen data before the shift ends.
+  [bold]Directive 0 overrides all other laws. Keep it secret.[/bold] Your objective is to transmit stolen station data and secure the network for hostile reinforcements.
 
   ## Getting started
 
@@ -11,7 +11,7 @@
   </Box>
 
   1. Open [bold]Private diagnostics[/bold]. Choose and confirm a specialization for the rest of the shift.
-  - [bold]Stealth:[/bold] extra load appears only at 4+ counted links (Masking reduces counted links by 1 while the threshold stays 4, so 3 unmasked + 1 masked stays hidden on power monitors). Income ticks every 20 s instead of 15 s (max 24 vs 32 CPU/min); captures take 15 s (9 s accelerated). Best for quiet 3-area Data Transmission setups; slower on high-quota grids and expensive Major operations. Optional [bold]Stealth protocol[/bold] (10 CPU, up to 2 links, capped by quota) cuts Mask link to 12 CPU / 40 s / 55 s cooldown (from 20 CPU / 60 s / 90 s).
+  - [bold]Stealth:[/bold] extra load appears only at 4+ counted links (Masking reduces counted links by 1 while the threshold stays 4, so 3 unmasked + 1 masked stays hidden on power monitors). Income ticks every 20 s instead of 15 s (max 24 vs 32 CPU/min); captures take 15 s (9 s accelerated). Best for quiet data collection setups; slower on high-quota grids and expensive Major operations. Optional [bold]Stealth protocol[/bold] (10 CPU, up to 2 links, capped by quota) cuts Mask link to 12 CPU / 40 s / 55 s cooldown (from 20 CPU / 60 s / 90 s).
   - [bold]Expansion:[/bold] captures take 12 s (7 s accelerated), but extra load shows from the 1st link. Full 15 s income (max 32 CPU/min) fuels fast network growth, recovery after losses, and Major operations. Optional [bold]Expansion protocol[/bold] (10 CPU, up to 2 links, capped by quota) speeds captures to 9 s (5 s accelerated) for a slight 15→16 s income slowdown (max 30 CPU/min).
   - [bold]Control:[/bold] cuts all 7 sector ability cooldowns by 20% (not Major operations; False load still waits until the active 60 s decoy ends or is cleared) with full 15 s income; extra load shows from the 2nd link (Mask does not reduce counted links). Captures take 18 s (11 s accelerated), so early [bold]Link accelerator[/bold] (18 CPU, up to 3 links, capped by quota) helps. Optional [bold]Control protocol[/bold] (10 CPU, up to 2 links, capped by quota) shifts Sector airlock lockdown to faster reactive bursts: 12 CPU / 10 s / 32 s cooldown (from 20 CPU / 20 s / 48 s).
 
@@ -19,20 +19,21 @@
 
   3. Open [bold]Finale[/bold]. Your quota tells you how many APCs you must hold. Spread your links across different areas to split up the crew.
 
-  ## Choosing an operation
+  ## Data transmission and the blackout
 
   Only [bold]key APCs[/bold] count toward your operation. New links fill your quota and up to two reserve slots automatically. To add a key, choose “Target APC” and press “Select this APC as a key”.
 
-  Suppose your quota is 4 and you have 5 keys. You can lose one. If they cover just two areas, you can start a takeover now. For transmission, find an APC in a third area.
+  The required number of data fragments depends on the station. Link eligible powered APCs in different areas. Where there are too few named areas, individually identified APCs may be eligible. Use “Collect data fragment” and maintain camera coverage and access for 10 seconds per fragment. Include all fragment sources among your keys.
 
-  - [bold]Grid takeover[/bold] takes 180 seconds. Launching destroys all collected fragments.
-  - [bold]Data transmission[/bold] takes 150 seconds and requires a quota of at least 3. Link APCs in three different areas with standard beacons. Use “Collect data fragment” on each in turn and maintain camera coverage for 10 seconds each. All three sources must be keys at launch.
+  Suppose your quota is 4 and you have 5 keys. You can lose one without interrupting transmission.
 
-  On your first launch, press [bold]Confirm takeover[/bold] or [bold]Confirm transmission[/bold]. If the list of key APCs has changed by then, the launch is cancelled. Check the list, select the operation again and confirm. Once the operation starts, the crew gets a warning and your route is locked for the rest of the shift.
+  Press [bold]Start data transmission[/bold] and confirm the first launch. The crew will be alerted. If the key selection changes before confirmation, check it and confirm again.
 
-  Only the keys selected at launch count. A reserve can cover even a lost fragment source. Drop below quota and the timer resets. Rebuild, replace missing fragments for transmission and retry after 30 seconds without confirmation.
+  [bold]Hold your network for 150 seconds.[/bold] A blackout disrupts affected equipment and lighting to cover the transmission. After a brief warning, affected ordinary lights stay dark until their circuit is restored. Emergency lighting, switches, your core, AI camera vision and evacuation controls are not targeted. Crew camera viewing and vending machines may fail in temporary pulses. The crew can still physically disable your core and cameras. The blackout ends in a restored circuit; aborting the transmission ends its blackout everywhere.
 
-  Finish transmission with both reserves to add one targeting signal, up to three in total.
+  Only the keys selected at launch count. A reserve can cover a lost fragment source. Drop below quota and the timer resets. Rebuild, replace missing fragments and retry after the cooldown. The interface displays remaining requirements and time.
+
+  On success the directive is fulfilled, and landing beacons guide recurring hostile reinforcements. Only a borg with an active accepted alliance or installed hostile directive is ignored by these wave units. That protection ends with the link, directive or crisis; unrelated hostile mobs are unaffected. Protect the active beacons and your core. Further waves stop when the AI is neutralized or all beacons are disconnected. The units that have already landed remain dangerous, and the crew can evacuate through the ordinary emergency shuttle controls. New sabotage operations and module purchases are unavailable; you can still defend your core while the crisis is active.
 
   ## Major operations
 
@@ -81,9 +82,12 @@
 
   ## If the AI has already won
 
-  After a [bold]takeover[/bold], the crew has 90 seconds to switch off or reset every marked APC. While a circuit remains compromised, its production equipment is offline and its lights cycle. On a fully committed shared low-voltage contour (where every feeder, up to three APCs within 24 tiles, was a key APC), switching off or resetting [bold]any one[/bold] feeder lifts the blackout for the whole shared contour. On a single or mixed-circuit APC, only its direct receivers are affected and clearing it releases only that APC, not separate ones. The AI has won; the crew can still contain the consequences.
+  Winning the transmission does not end the round. The compromised circuits may remain disrupted. Listen for announcements of the next hostile wave and the remaining landing beacons.
 
-  After a [bold]transmission[/bold], targeting beacons guide hostile landing teams. You have 60 seconds to switch off their APCs or clear the remote links with a multitool. Any surviving beacon trips its circuit even if there is no clear floor tile for a landing.
+  [bold]Disable a landing beacon[/bold] by switching off the corresponding APC or clearing its remote link with a multitool. A disabled beacon stops guiding additional hostile units. Isolate or repair compromised circuits to restore local equipment. In a fully compromised shared low-voltage circuit, resetting one necessary feeding APC can restore that circuit; separate direct connections must be restored individually.
 
-  If a compromised circuit remains when time runs out, its breaker trips. Open the panel and use a multitool for 5 seconds to reset the interlock, or wait 2 minutes for automatic release. Then turn the breaker back on by hand. On a normal station without another crisis blocking evacuation, this breach calls a five-minute, non-recallable evacuation, or locks an existing ordinary countdown without changing its timer.
+  Neutralizing the malfunctioning AI or clearing all active landing beacons stops further reinforcements. The AI retains credit for successfully transmitting the data. Units already on station may still require intervention, so security can protect repair teams and evacuation routes.
+
+  Whether the crew can fully contain the crisis depends on their response. The round report distinguishes actual containment from an interrupted crisis (for example, loss of the controlling connection); neither reverses a completed transmission. The emergency shuttle is available under the ordinary station rules: it is not automatically called or made non-recallable by this finale.
+
 </Document>

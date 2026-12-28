@@ -142,7 +142,8 @@ public sealed partial class MalfAiRuleSystem
     }
 
     private bool MajorBorgIdentityValid(MalfAiBorgHackComponent hack, MalfAiRuleComponent rule) =>
-        rule.Brain == hack.Controller && rule.Outcome == MalfAiOutcome.Pending && rule.BackupUntil == null &&
+        rule.Brain == hack.Controller &&
+        (rule.Outcome == MalfAiOutcome.Pending || hack.Installed && IsActiveReinforcement(rule)) && rule.BackupUntil == null &&
         !IsRemoving(rule.Core) && IsLiveLink(rule, hack.Apc) && HasComp<SiliconLawBoundComponent>(hack.Identity.Body) &&
         TryBorgIdentity(rule, hack.Identity.Body, out var identity) && identity == hack.Identity &&
         identity.Player == hack.Identity.Player;
@@ -157,7 +158,7 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         hack.NextCheck = now + TimeSpan.FromSeconds(0.25);
-        if (role.Completed || !MajorBorgIdentityValid(hack, rule) ||
+        if (role.Completed && (!hack.Installed || !IsActiveReinforcement(rule)) || !MajorBorgIdentityValid(hack, rule) ||
             !hack.Installed && (!InBorgRange(hack.Apc, hack.Identity.Body) ||
                                ActiveLinks(rule) < MajorBorgHackLinks))
         {
@@ -193,6 +194,8 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         var borg = hack.Identity.Body;
+        if (hack.Installed)
+            ReleaseSignalAlly(rule, borg);
         var player = hack.Identity.Player;
         hack.Rule = null;
         if (!TerminatingOrDeleted(borg) &&

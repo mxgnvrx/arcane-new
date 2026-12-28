@@ -141,24 +141,18 @@ public sealed partial class MalfAiTest
         });
     }
 
-    [TestCase(MalfAiRoute.Takeover, "tick")]
     [TestCase(MalfAiRoute.Extraction, "tick")]
-    [TestCase(MalfAiRoute.Takeover, "disable")]
     [TestCase(MalfAiRoute.Extraction, "disable")]
-    [TestCase(MalfAiRoute.Takeover, "round-end")]
     [TestCase(MalfAiRoute.Extraction, "round-end")]
     public async Task RoleLossBetweenRepairAndIncidentTickPreservesRepair(MalfAiRoute route, string ending)
     {
-        if (route == MalfAiRoute.Takeover)
-            await WinWithBlackout();
-        else
-            await WinExtractionAsync();
+        await WinExtractionAsync();
 
         EntityUid source = default;
         RecoveryAction repair = null!;
         await Server.WaitAssertion(() =>
         {
-            source = route == MalfAiRoute.Takeover ? _apc : GetSignalSources().Single();
+            source = GetSignalSources().Single();
             var (user, tool) = StartRepairAt(source);
             repair = RunningToolAction(user, tool, source);
             // Leave a deterministic window for role removal after the actual repair completes.
@@ -169,11 +163,14 @@ public sealed partial class MalfAiTest
         {
             Assert.That(repair.Completed, Is.True);
             Assert.That(_rule.Repairs, Is.EqualTo(1));
-            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(GetSignalSources(), Is.Empty);
             Assert.That(_rule.ProtectedUntil.ContainsKey(source), Is.True);
             Assert.That(Roles.MindRemoveRole<MalfAiRoleComponent>(_mind), Is.True);
             Assert.That(_rule.Mind, Is.Null);
-            Assert.That(_rule.ProtectedUntil.ContainsKey(source), Is.True);
+            Assert.That(_rule.ProtectedUntil.ContainsKey(source), Is.False,
+                "The concluded crisis no longer needs transient protection.");
+            Assert.That(GetSignalSources(), Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(source), Is.False);
 
             if (ending == "disable")
                 Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
@@ -184,15 +181,12 @@ public sealed partial class MalfAiTest
             await RunSeconds(1);
         await Server.WaitAssertion(() =>
         {
-            Assert.That(_rule.Crisis, Is.EqualTo(ending == "disable"
-                ? MalfAiCrisisOutcome.Pending
-                : MalfAiCrisisOutcome.Contained));
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
             if (ending != "tick")
             {
                 AssertReportedOutcome(MalfAiOutcome.Won, route);
                 var text = SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText!;
-                Assert.That(text.Contains(Loc.GetString("malf-ai-round-crisis-contained"), StringComparison.Ordinal),
-                    Is.EqualTo(ending == "round-end"));
+                Assert.That(text, Does.Contain(Loc.GetString("malf-ai-round-crisis-contained")));
             }
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
             Assert.That(_rule.Repairs, Is.EqualTo(1));
@@ -212,7 +206,7 @@ public sealed partial class MalfAiTest
         RecoveryAction repair = null!, reset = null!;
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 10;
+            _rule.TransmissionDuration = 10;
             StartFinale();
             repair = StartRecovery(borg: false);
             reset = StartRecovery(borg: true);

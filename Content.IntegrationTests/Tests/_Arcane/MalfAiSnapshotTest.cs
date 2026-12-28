@@ -476,7 +476,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             PrepareSnapshotViaVerb(server);
-            _rule.HoldDuration = 0.1f;
+            _rule.TransmissionDuration = 0.1f;
             StartFinale();
         });
         await RunSeconds(0.5f);
@@ -849,7 +849,7 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.SnapshotServer, Is.EqualTo(server));
             if (won)
             {
-                _rule.HoldDuration = 0.001f;
+                _rule.TransmissionDuration = 0.001f;
                 StartFinale();
             }
         });
@@ -858,7 +858,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             if (won)
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
             SEntMan.System<StationAiSystem>().RetireStationAi(ServerSession!, _brain, _core, _rule.Station, _mind);
         });
         await RunTicksSync(5);
@@ -874,7 +874,8 @@ public sealed partial class MalfAiTest
             if (won)
             {
                 Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
-                Assert.That(_rule.NextIncidentTick, Is.Not.Null);
+                Assert.That(_rule.NextIncidentTick, Is.Null);
+                Assert.That(GetSignalSources(), Is.Empty);
             }
         });
     }

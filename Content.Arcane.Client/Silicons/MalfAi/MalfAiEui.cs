@@ -110,7 +110,6 @@ public sealed partial class MalfAiEui : BaseEui
         _window.OnClose += RequestClose;
         _window.Specialize += Specialize;
         _window.Purchase += Purchase;
-        _window.StartFinale += StartFinale;
         _window.StartTransmission += StartTransmission;
         _window.SelectLink += SelectLink;
         _window.CollectFragment += CollectFragment;
@@ -151,7 +150,6 @@ public sealed partial class MalfAiEui : BaseEui
 
     private void Purchase(MalfAiModule module) => SendIfOpen(new MalfAiPurchaseMessage(module));
 
-    private void StartFinale(NetEntity[] targets) => SendIfOpen(new MalfAiStartMessage(targets));
 
     private void StartTransmission(NetEntity[] targets) => SendIfOpen(new MalfAiTransmitMessage(targets));
 
@@ -267,7 +265,6 @@ public sealed partial class MalfAiEui : BaseEui
         _window.OnClose -= RequestClose;
         _window.Specialize -= Specialize;
         _window.Purchase -= Purchase;
-        _window.StartFinale -= StartFinale;
         _window.StartTransmission -= StartTransmission;
         _window.SelectLink -= SelectLink;
         _window.CollectFragment -= CollectFragment;

@@ -22,5 +22,6 @@ public sealed partial class MalfAiSignalDroneComponent : Component
     public MalfAiRuleComponent? Rule;
     public EntityUid Source;
     public TimeSpan ExpiresAt;
+    internal EntityUid? IgnoredAlly;
     public string Sector = string.Empty;
 }

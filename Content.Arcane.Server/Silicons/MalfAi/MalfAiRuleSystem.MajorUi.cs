@@ -15,8 +15,23 @@ public sealed partial class MalfAiRuleSystem
 
     internal void FillMajorState(MalfAiRuleComponent rule, MalfAiRoleComponent role, MalfAiState state, MalfAiEui window)
     {
-        if (role.Specialization == MalfAiSpecialization.None || role.Completed)
+        if (role.Specialization == MalfAiSpecialization.None)
             return;
+        if (role.Completed)
+        {
+            if (IsActiveReinforcement(rule))
+            {
+                state.Operations =
+                [
+                    new(MalfAiModule.Bastion, rule.BastionCost, rule.BastionUnlock, (int) rule.BastionDuration.TotalSeconds,
+                        (int) rule.BastionCooldown.TotalSeconds, SecondsLeft(role.BastionReady)),
+                ];
+                state.BastionRemaining = rule.Bastion is { } activeShield ? SecondsLeft(activeShield.Until) : 0;
+                state.BorgHackStage = MajorBorgHackStage(rule);
+                state.BorgHackSeconds = MajorBorgHackSeconds(rule);
+            }
+            return;
+        }
 
         var isolation = SecondsLeft(rule.MajorIsolationReady);
         state.Operations =

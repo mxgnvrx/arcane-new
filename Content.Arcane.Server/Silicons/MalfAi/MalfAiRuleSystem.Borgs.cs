@@ -175,7 +175,8 @@ public sealed partial class MalfAiRuleSystem
         (link.Linked || Timing.CurTime < link.Deadline && InBorgRange(link.Apc, current.Body));
 
     private bool BorgControllerValid(MalfAiRuleComponent rule, MalfAiBorgConnection link) =>
-        CanUseShop(rule, link.Controller, link.Owner, out var role) && !role.Completed &&
+        CanUseShop(rule, link.Controller, link.Owner, out var role) &&
+        (!role.Completed || link.Linked && IsActiveReinforcement(rule)) &&
         role.Specialization != MalfAiSpecialization.None;
 
     internal bool TryBorgState(MalfAiBorgEui window, EntityUid borg, out bool linked, out int seconds)
@@ -245,7 +246,8 @@ public sealed partial class MalfAiRuleSystem
             return;
 
         // ActiveTick has already validated the current installation and processed APC losses.
-        if (role.Completed || role.Specialization == MalfAiSpecialization.None || link.Controller != rule.Brain ||
+        if (role.Completed && (!link.Linked || !IsActiveReinforcement(rule)) ||
+            role.Specialization == MalfAiSpecialization.None || link.Controller != rule.Brain ||
             !TryComp<ActorComponent>(link.Controller, out var actor) || actor.PlayerSession != link.Owner ||
             !BorgStillValid(rule, link))
         {
@@ -308,6 +310,8 @@ public sealed partial class MalfAiRuleSystem
 
         // Close invokes Closed synchronously. Invalidate the handle before either callback can run.
         rule.Borg = null;
+        if (link.Linked)
+            ReleaseSignalAlly(rule, link.Identity.Body);
         if (link.Linked && !TerminatingOrDeleted(link.Identity.Body) &&
             ReferenceEquals(CompOrNull<MalfAiBorgLinkComponent>(link.Identity.Body), link.Marker))
             RemComp<MalfAiBorgLinkComponent>(link.Identity.Body);

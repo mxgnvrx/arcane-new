@@ -11,6 +11,7 @@ public sealed partial class MalfAiWindow
     public event Action<NetEntity>? PreviewOccupation;
     public event Action<NetEntity, Guid>? StartOccupation;
     private bool _occupationListed;
+    private bool _crisisChoices;
 
     private MalfAiModule _majorModule = MalfAiModule.DeviceIsolation;
     private List<MalfAiDeviceOption> _majorDevices = new();
@@ -85,14 +86,23 @@ public sealed partial class MalfAiWindow
         MajorHeader.Text = Loc.GetString("malf-ai-major-ui-header");
         MajorScan.Text = Loc.GetString("malf-ai-major-ui-scan");
         MajorOperation.Clear();
-        foreach (var module in new[] { MalfAiModule.DeviceIsolation, MalfAiModule.SectorIsolation,
-                     MalfAiModule.SectorSilence, MalfAiModule.Bastion, MalfAiModule.BorgHack })
-            MajorOperation.AddItem(Loc.GetString(MajorKey(module)), (int) module);
-        _occupationListed = _state?.Operations.Exists(x => x.Module == MalfAiModule.Occupation) == true;
-        if (_occupationListed)
-            MajorOperation.AddItem(Loc.GetString(MajorKey(MalfAiModule.Occupation)), (int) MalfAiModule.Occupation);
-        else if (_majorModule == MalfAiModule.Occupation)
-            _majorModule = MalfAiModule.DeviceIsolation;
+        _crisisChoices = _state is { Completed: true, CrisisActive: true };
+        _occupationListed = !_crisisChoices && _state?.Operations.Exists(x => x.Module == MalfAiModule.Occupation) == true;
+        if (_crisisChoices)
+        {
+            MajorOperation.AddItem(Loc.GetString(MajorKey(MalfAiModule.Bastion)), (int) MalfAiModule.Bastion);
+            _majorModule = MalfAiModule.Bastion;
+        }
+        else
+        {
+            foreach (var module in new[] { MalfAiModule.DeviceIsolation, MalfAiModule.SectorIsolation,
+                         MalfAiModule.SectorSilence, MalfAiModule.Bastion, MalfAiModule.BorgHack })
+                MajorOperation.AddItem(Loc.GetString(MajorKey(module)), (int) module);
+            if (_occupationListed)
+                MajorOperation.AddItem(Loc.GetString(MajorKey(MalfAiModule.Occupation)), (int) MalfAiModule.Occupation);
+            else if (_majorModule == MalfAiModule.Occupation)
+                _majorModule = MalfAiModule.DeviceIsolation;
+        }
         MajorOperation.SelectId((int) _majorModule);
         ConfigureOptionButtons(MajorOperation);
         MajorDevice.Clear();
@@ -100,9 +110,12 @@ public sealed partial class MalfAiWindow
 
     private void RefreshMajorControls(MalfAiState state, bool hasSelection)
     {
-        if (_occupationListed != state.Operations.Exists(x => x.Module == MalfAiModule.Occupation))
+        var crisisChoices = state.Completed && state.CrisisActive;
+        if (_crisisChoices != crisisChoices ||
+            _occupationListed != (!crisisChoices && state.Operations.Exists(x => x.Module == MalfAiModule.Occupation)))
             ResetMajorChoices();
-        MajorPanel.Visible = state.Operations.Count > 0 && IsSpecialized() && !state.Completed;
+        MajorPanel.Visible = IsSpecialized() && (!state.Completed && state.Operations.Count > 0 ||
+            crisisChoices && state.Operations.Exists(x => x.Module == MalfAiModule.Bastion));
         if (!MajorPanel.Visible)
         {
             _majorSector = null;

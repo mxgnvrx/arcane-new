@@ -361,7 +361,34 @@ public sealed partial class MalfAiTest
                 Assert.That(operations.ToolTip, Is.EqualTo(loc.GetString("malf-ai-major-ui-device")));
                 Assert.That(fire.Disabled, Is.True);
 
+                // Completing the only objective does not take away the AI's remaining crisis defense.
+                state.Finalizing = false;
                 state.Completed = true;
+                state.CrisisActive = true;
+                state.SignalSources = 2;
+                state.SignalSeconds = 23;
+                state.Route = MalfAiRoute.Extraction;
+                state.Operations = [new(MalfAiModule.Bastion, 24, 2, 45, 120, 0)];
+                state.OccupationStage = 0;
+                window.UpdateState(state);
+                Assert.That(window.FindControl<PanelContainer>("MajorPanel").VisibleInTree, Is.True);
+                Assert.That(operations.ItemCount, Is.EqualTo(1));
+                Assert.That(operations.SelectedId, Is.EqualTo((int) MalfAiModule.Bastion));
+                Assert.That(scan.VisibleInTree, Is.False, "A completed directive cannot start another occupation.");
+                Assert.That(fire.Disabled, Is.False);
+                Assert.That(window.FindControl<ProgressBar>("CpuProgress").Visible, Is.True);
+                Assert.That(window.FindControl<Button>("StartTransmissionButton").Disabled, Is.True);
+                SelectShopTab(window, ShopTab.Finale);
+                Assert.That(window.FindControl<RichTextLabel>("RouteStatus").Text,
+                    Is.EqualTo(loc.GetString("malf-ai-route-ui-crisis-active", ("count", 2), ("seconds", 23))));
+                SelectShopTab(window, ShopTab.Actions);
+                state.BastionRemaining = 17;
+                window.UpdateState(state);
+                Assert.That(fire.Disabled, Is.True);
+                Assert.That(status.Text, Is.EqualTo(loc.GetString("malf-ai-major-ui-shield", ("seconds", 17))));
+
+                state.CrisisActive = false;
+                state.SignalSources = 0;
                 window.UpdateState(state);
                 Assert.That(window.FindControl<PanelContainer>("MajorPanel").Visible, Is.False);
                 Assert.That(scan.Disabled, Is.True);

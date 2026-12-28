@@ -2,8 +2,6 @@
 using System.Linq;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
-using Content.Goobstation.Shared.GameTicking.Rules;
-using Content.Server.Communications;
 using Content.Server.Pinpointer;
 using Content.Server.Power.EntitySystems;
 using Content.Server.RoundEnd;
@@ -30,8 +28,6 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
-    private static readonly EntProtoId BlobRuleProto = "BlobRule";
-
     private (EntityUid User, EntityUid Tool) StartRepairAt(EntityUid target, Vector2 offset = default,
         string verbKey = "malf-ai-repair")
     {
@@ -51,23 +47,23 @@ public sealed partial class MalfAiTest
         return (user, tool);
     }
 
-    [TestCase(MalfAiRoute.Undecided)]
-    [TestCase(MalfAiRoute.Takeover)]
-    [TestCase(MalfAiRoute.Extraction)]
-    public async Task PausedAssignmentIsCleanedAndReportedOnceWithoutResumingIt(MalfAiRoute route)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task PausedAssignmentIsCleanedAndReportedOnceWithoutResumingIt(bool won, bool withEquipment)
     {
         EntityUid? vendor = null;
-        if (route == MalfAiRoute.Takeover)
+        if (withEquipment)
             vendor = await WinWithBlackout();
-        else if (route == MalfAiRoute.Extraction)
+        else if (won)
             await WinExtractionAsync();
         else
             await StartSabotage();
+        var route = won ? MalfAiRoute.Extraction : MalfAiRoute.Undecided;
 
         await Server.WaitAssertion(() =>
         {
             var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
-            var won = route != MalfAiRoute.Undecided;
             if (won)
                 Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
             if (route == MalfAiRoute.Extraction)
@@ -78,7 +74,7 @@ public sealed partial class MalfAiTest
 
             Assert.That(SComp<MetaDataComponent>(uid).EntityPaused, Is.True);
             AssertReportedOutcome(won ? MalfAiOutcome.Won : MalfAiOutcome.Defended, route);
-            Assert.That(_rule.Crisis, Is.EqualTo(won ? MalfAiCrisisOutcome.Pending : MalfAiCrisisOutcome.None));
+            Assert.That(_rule.Crisis, Is.EqualTo(won ? MalfAiCrisisOutcome.Interrupted : MalfAiCrisisOutcome.None));
             Assert.That(_rule.NextIncidentTick, Is.Null);
             Assert.That(_rule.Fuses, Is.Empty);
             Assert.That(GetSignalSources(), Is.Empty);
@@ -91,192 +87,73 @@ public sealed partial class MalfAiTest
         });
     }
 
-    [Test]
-    public async Task CrisisEvacuationUsesOnlyOperationalStationAndPreservesAnExistingCall()
-    {
-        var wasEnabled = Config.GetCVar(CCVars.EmergencyShuttleEnabled);
-        await Server.WaitPost(() => Config.SetCVar(CCVars.EmergencyShuttleEnabled, true));
-        try
-        {
-            await StartNetwork();
-            await Server.WaitAssertion(() =>
-            {
-                var sys = SEntMan.System<MalfAiRuleSystem>();
-                var end = SEntMan.System<RoundEndSystem>();
-                Assert.That(sys.RequestCrisisEvacuation(_rule.Station), Is.False,
-                    "The secondary test grid must not call the primary station's shuttle.");
-                Assert.That(end.IsRoundEndRequested(), Is.False);
-                var stations = SEntMan.EntityQueryEnumerator<StationEmergencyShuttleComponent>();
-                var eligible = EntityUid.Invalid;
-                while (stations.MoveNext(out var uid, out var dock))
-                {
-                    if (dock.EmergencyShuttle != null)
-                        eligible = uid;
-                }
-                Assert.That(eligible, Is.Not.EqualTo(EntityUid.Invalid), "The primary station needs its real shuttle.");
-                Assert.That(sys.RequestCrisisEvacuation(eligible), Is.True);
-                Assert.That(end.CantRecall, Is.True);
-                Assert.That(end.ExpectedShuttleLength, Is.EqualTo(MalfAiRuleSystem.CrisisEvacArrival));
-                end.CancelRoundEndCountdown(forceRecall: true);
-                Assert.That(end.IsRoundEndRequested(), Is.False);
-                Assert.That(end.CantRecall, Is.False);
-                Assert.That(end.CanCallOrRecall(), Is.False, "A forced recall still starts the cooldown.");
-                end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
-                var eta = end.ExpectedCountdownEnd;
-                Assert.That(sys.RequestCrisisEvacuation(eligible), Is.False);
-                Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
-                Assert.That(end.CantRecall, Is.False, "An existing ordinary shuttle remains ordinary.");
-            });
-        }
-        finally
-        {
-            await Server.WaitPost(() =>
-            {
-                var end = SEntMan.System<RoundEndSystem>();
-                if (end.IsRoundEndRequested())
-                    end.CancelRoundEndCountdown(forceRecall: true);
-                Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
-            });
-        }
-    }
-
-    [Test]
-    public async Task CrisisEvacuationRespectsActiveBlobAndExternalShuttleLocks()
-    {
-        var wasEnabled = Config.GetCVar(CCVars.EmergencyShuttleEnabled);
-        var probe = Server.System<MalfAiShuttleBlockerProbeSystem>();
-        await Server.WaitPost(() => Config.SetCVar(CCVars.EmergencyShuttleEnabled, true));
-        try
-        {
-            await StartNetwork();
-            await Server.WaitAssertion(() =>
-            {
-                var sys = SEntMan.System<MalfAiRuleSystem>();
-                var end = SEntMan.System<RoundEndSystem>();
-                var stations = SEntMan.EntityQueryEnumerator<StationEmergencyShuttleComponent>();
-                var eligible = EntityUid.Invalid;
-                while (stations.MoveNext(out var uid, out var dock))
-                {
-                    if (dock.EmergencyShuttle != null)
-                        eligible = uid;
-                }
-                Assert.That(eligible, Is.Not.EqualTo(EntityUid.Invalid));
-
-                // External threat shuttle-call locks (War Ops, Revolutionaries, Cosmic Cult) block new crisis calls
-                // and also prevent locking an already running ordinary evacuation.
-                probe.Block = true;
-                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
-                Assert.That(end.IsRoundEndRequested(), Is.False);
-
-                end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
-                Assert.That(end.CantRecall, Is.False);
-                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
-                Assert.That(end.CantRecall, Is.False);
-                end.CancelRoundEndCountdown(forceRecall: true);
-                probe.Block = false;
-
-                // An active Blob outbreak force-recalls the shuttle: neither call nor lock CantRecall.
-                Assert.That(Ticker.StartGameRule(BlobRuleProto, out var blobRule), Is.True);
-                SComp<BlobRuleComponent>(blobRule!.Value.Owner).Stage = BlobStage.Begin;
-                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
-                Assert.That(end.IsRoundEndRequested(), Is.False);
-
-                end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
-                Assert.That(end.CantRecall, Is.False);
-                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
-                Assert.That(end.CantRecall, Is.False);
-                end.CancelRoundEndCountdown(forceRecall: true);
-
-                Assert.That(Ticker.EndGameRule(blobRule.Value.Owner), Is.True);
-                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.True);
-                Assert.That(end.IsRoundEndRequested(), Is.True);
-                Assert.That(end.CantRecall, Is.True);
-            });
-        }
-        finally
-        {
-            await Server.WaitPost(() =>
-            {
-                probe.Block = false;
-                var end = SEntMan.System<RoundEndSystem>();
-                if (end.IsRoundEndRequested())
-                    end.CancelRoundEndCountdown(forceRecall: true);
-                Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
-            });
-        }
-    }
-
-    [TestCase(true, false)]
-    [TestCase(true, true)]
-    [TestCase(false, false)]
-    public async Task BreachLocksOnlyAnEligibleCountdownUntilAdminRecall(bool enabled, bool otherStation)
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TransmissionAndWavesNeverForceOrLockShuttle(bool alreadyCalled)
     {
         var wasEnabled = Config.GetCVar(CCVars.EmergencyShuttleEnabled);
         var end = Server.System<RoundEndSystem>();
         var cooldown = end.DefaultCooldownDuration;
+        var sys = Server.System<MalfAiRuleSystem>();
+        var signalDelay = sys.SignalDelay;
         try
         {
             await Server.WaitPost(() => Config.SetCVar(CCVars.EmergencyShuttleEnabled, true));
-            await WinWithBlackout();
-            TimeSpan? start = null, eta = null;
+            var (apcs, _) = await StartExtractionNetwork();
             await Server.WaitAssertion(() =>
             {
-                // Give the affected test station the real shuttle, optionally keeping a second owner.
+                // Use the real evacuation shuttle on the station affected by the crisis.
                 var (primary, dock) = SEntMan.AllComponentsList<StationEmergencyShuttleComponent>()
                     .Single(pair => pair.Component.EmergencyShuttle != null);
-                var home = SEntMan.CopyComponent(primary, _rule.Station, dock);
-                Assert.That(home.EmergencyShuttle, Is.EqualTo(dock.EmergencyShuttle));
-                if (!otherStation)
-                    SEntMan.RemoveComponent<StationEmergencyShuttleComponent>(primary);
-
+                SEntMan.CopyComponent(primary, _rule.Station, dock);
+                SEntMan.RemoveComponent<StationEmergencyShuttleComponent>(primary);
                 end.DefaultCooldownDuration = TimeSpan.FromMilliseconds(100);
-                end.RequestRoundEnd(TimeSpan.FromMinutes(2));
-                start = end.LastCountdownStart;
+                _rule.FragmentDuration = 1f;
+                _rule.TransmissionDuration = 3f;
+                _rule.SignalWaveInterval = TimeSpan.FromSeconds(4);
+                sys.SignalDelay = TimeSpan.FromSeconds(4);
+                // Open floor for actual reinforcement spawns rather than testing an empty signal.
+                var maps = SEntMan.System<SharedMapSystem>();
+                Entity<MapGridComponent> grid = (_center.EntityId, SComp<MapGridComponent>(_center.EntityId));
+                var tile = maps.GetTileRef(grid, _center).Tile;
+                for (var x = -6; x <= 8; x++)
+                for (var y = -6; y <= 6; y++)
+                    maps.SetTile(grid, new Vector2i(x, y), tile);
+            });
+            await CollectFragments(apcs);
+
+            TimeSpan? eta = null, start = null;
+            await Server.WaitAssertion(() =>
+            {
+                if (alreadyCalled)
+                    end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
                 eta = end.ExpectedCountdownEnd;
-                Assert.That(eta, Is.Not.Null);
+                start = end.LastCountdownStart;
+                Assert.That(end.IsRoundEndRequested(), Is.EqualTo(alreadyCalled));
+                Transmit();
+                Assert.That(_rule.Finalizing, Is.True);
                 Assert.That(end.CantRecall, Is.False);
-            });
-            await RunSeconds(0.5f);
-            await Server.WaitAssertion(() =>
-            {
-                Assert.That(end.CanCallOrRecall(), Is.True);
-                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
-                if (!enabled)
-                    Config.SetCVar(CCVars.EmergencyShuttleEnabled, false);
-                _rule.CrisisDeadline = SGameTiming.CurTime;
-            });
-            await RunSeconds(1.5f);
-            await Server.WaitAssertion(() =>
-            {
-                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
-                Assert.That(_rule.FailedCircuits, Is.Positive);
-                Assert.That(end.LastCountdownStart, Is.EqualTo(start));
                 Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
-                var locked = enabled && !otherStation;
-                Assert.That(end.CantRecall, Is.EqualTo(locked));
-                Assert.That(end.CanCallOrRecall(), Is.EqualTo(!locked));
-                end.CancelRoundEndCountdown();
-                Assert.That(end.IsRoundEndRequested(), Is.EqualTo(locked));
-                if (locked)
-                {
-                    Assert.That(end.CantRecall, Is.True);
-                    Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
-                    end.CancelRoundEndCountdown(forceRecall: true);
-                }
-
-                Assert.That(end.IsRoundEndRequested(), Is.False);
-                Assert.That(end.CantRecall, Is.False);
-                Assert.That(end.CanCallOrRecall(), Is.False);
             });
-            if (!enabled || otherStation)
-                return;
-
-            await RunSeconds(1.5f);
+            await RunSeconds(3.5f);
             await Server.WaitAssertion(() =>
             {
-                Assert.That(end.IsRoundEndRequested(), Is.False, "A resolved breach must not call again.");
-                Assert.That(end.CanCallOrRecall(), Is.True);
-                end.RequestRoundEnd(TimeSpan.FromMinutes(2));
+                AssertVictory(MalfAiRoute.Extraction);
+                Assert.That(end.IsRoundEndRequested(), Is.EqualTo(alreadyCalled));
+                Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
+                Assert.That(end.LastCountdownStart, Is.EqualTo(start));
+                Assert.That(end.CantRecall, Is.False);
+            });
+            await RunSeconds(8.5f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+                Assert.That(_rule.SignalWaves, Is.Positive, "A real reinforcement wave must not auto-call the shuttle.");
+                Assert.That(end.CantRecall, Is.False);
+                Assert.That(end.ExpectedCountdownEnd, Is.EqualTo(eta));
+                Assert.That(end.IsRoundEndRequested(), Is.EqualTo(alreadyCalled));
+                if (!alreadyCalled)
+                    end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
                 Assert.That(end.IsRoundEndRequested(), Is.True);
                 Assert.That(end.CantRecall, Is.False);
             });
@@ -286,6 +163,12 @@ public sealed partial class MalfAiTest
                 Assert.That(end.CanCallOrRecall(), Is.True);
                 end.CancelRoundEndCountdown();
                 Assert.That(end.IsRoundEndRequested(), Is.False);
+            });
+            await RunSeconds(4.5f);
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(end.IsRoundEndRequested(), Is.False, "Repeated waves must not call it again after recall.");
+                Assert.That(end.CantRecall, Is.False);
             });
         }
         finally
@@ -295,6 +178,7 @@ public sealed partial class MalfAiTest
                 if (end.IsRoundEndRequested())
                     end.CancelRoundEndCountdown(forceRecall: true);
                 end.DefaultCooldownDuration = cooldown;
+                sys.SignalDelay = signalDelay;
                 Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
             });
         }
@@ -350,7 +234,7 @@ public sealed partial class MalfAiTest
     {
         foreach (var seconds in allowedSeconds)
         {
-            var expected = Loc.GetString("malf-ai-finale-update", ("needed", needed), ("seconds", seconds));
+            var expected = Loc.GetString("malf-ai-transmission-update", ("needed", needed), ("seconds", seconds));
             if (exact ? message == expected : message.Contains(expected, StringComparison.Ordinal))
                 return true;
         }
@@ -643,9 +527,9 @@ public sealed partial class MalfAiTest
         await StartExtractionNetwork(count: 5, required: 3);
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 12f;
+            _rule.TransmissionDuration = 12f;
             StartFinale();
-            Assert.That(_rule.AnnouncedAreas, Has.Count.EqualTo(2));
+            Assert.That(_rule.AnnouncedAreas, Has.Count.EqualTo(3));
             Assert.That(_rule.FinaleLinks, Has.Count.EqualTo(5));
         });
         await RunUntilSynced();
@@ -655,7 +539,7 @@ public sealed partial class MalfAiTest
         var updates = await ReadRadioMessagesAsync(cursor);
         await Server.WaitAssertion(() =>
         {
-            var remaining = _rule.Sectors.Values.Select(s => s.Beacon).Except(_rule.AnnouncedAreas).ToArray();
+            var remaining = _rule.Sectors.Values.Select(s => s.DisplayName()).Except(_rule.AnnouncedAreas).ToArray();
             Assert.That(remaining, Is.Not.Empty);
             Assert.That(remaining.Any(area => updates.Messages.Any(m =>
                 m.Contains(Loc.GetString("malf-ai-finale-area", ("area", area))))), Is.True);
@@ -674,7 +558,7 @@ public sealed partial class MalfAiTest
             second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0)));
             third = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
             _rule.Required = 2;
-            _rule.HoldDuration = 12f;
+            _rule.TransmissionDuration = 12f;
             _rule.IncomeInterval = 200;
             Specialize(MalfAiSpecialization.Control);
         });
@@ -793,7 +677,7 @@ public sealed partial class MalfAiTest
         EntityUid second = default;
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 12f;
+            _rule.TransmissionDuration = 12f;
             _rule.FinaleRetry = TimeSpan.FromSeconds(1);
             _rule.IncomeInterval = 200;
 
@@ -836,7 +720,8 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.FinaleStage, Is.EqualTo(2));
             Assert.That(run1Second.Messages, Has.Count.EqualTo(1));
             var message = run1Second.Messages[0];
-            var hint = " " + Loc.GetString("malf-ai-finale-locate");
+            var hint = " " + Loc.GetString("malf-ai-finale-area",
+                ("area", new MalfAiSector(_netApc, string.Empty).DisplayName()));
             Assert.That(message, Does.EndWith(hint));
             Assert.That(MatchesFinaleUpdate(message[..^hint.Length], needed: 1, exact: true, 4, 3), Is.True, message);
             Assert.That(message, Does.Not.Contain(customLabel).And.Not.Contain(Loc.GetString("station-beacon-medical")));
@@ -911,7 +796,7 @@ public sealed partial class MalfAiTest
         {
             second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(1, 0)));
             _rule.Required = 2;
-            _rule.HoldDuration = 30f;
+            _rule.TransmissionDuration = 30f;
             _rule.FinaleRetry = TimeSpan.FromSeconds(1);
             _rule.RepairProtection = TimeSpan.FromSeconds(2);
             _rule.IncomeInterval = 200;
@@ -1047,7 +932,7 @@ public sealed partial class MalfAiTest
             fourth = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(3, 0)));
             SEntMan.SpawnAttachedTo("DefaultStationBeaconCommand", _center.Offset(new Vector2(3, 0)));
             _rule.Required = 2;
-            _rule.HoldDuration = 45f;
+            _rule.TransmissionDuration = 45f;
             _rule.FinaleRetry = TimeSpan.Zero;
             _rule.IncomeInterval = 200;
             Specialize(MalfAiSpecialization.Control);
@@ -1079,15 +964,16 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(initial.Messages, Has.Count.EqualTo(1));
-            var baseText = Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 3));
-            var stockAreas = new[] { eng, med, cmd };
-            var validAnnouncements = (
-                from firstArea in stockAreas
-                from secondArea in stockAreas
-                where firstArea != secondArea
-                select $"{baseText} {Loc.GetString("malf-ai-finale-areas", ("areas", $"{firstArea}, {secondArea}"))}"
-            ).ToHashSet();
-            Assert.That(validAnnouncements, Does.Contain(initial.Messages[0]), initial.Messages[0]);
+            var baseText = Loc.GetString("malf-ai-transmission-start", ("seconds", 45f), ("needed", 3));
+            var stockAreas = new Dictionary<EntityUid, string>
+            {
+                [_apc] = eng, [second] = eng, [third] = med, [fourth] = cmd,
+            };
+            var sourceNames = _rule.Fragments.Keys.Select(source =>
+                new MalfAiSector(SEntMan.GetNetEntity(source), stockAreas[source]).DisplayName()).ToArray();
+            Assert.That(sourceNames, Has.Length.EqualTo(2));
+            Assert.That(initial.Messages[0], Is.EqualTo($"{baseText} {Loc.GetString("malf-ai-finale-areas",
+                ("areas", string.Join(", ", sourceNames)))}"));
 
             var apcs = SEntMan.System<ApcSystem>();
             apcs.ApcToggleBreaker(second);
@@ -1118,8 +1004,9 @@ public sealed partial class MalfAiTest
         {
             Assert.That(renamed.Messages, Has.Count.EqualTo(1));
             Assert.That(renamed.Messages[0],
-                Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 45f), ("needed", 1)) +
-                    " " + Loc.GetString("malf-ai-finale-locate")));
+                Is.EqualTo(Loc.GetString("malf-ai-transmission-start", ("seconds", 45f), ("needed", 1)) +
+                    " " + Loc.GetString("malf-ai-finale-areas",
+                        ("areas", new MalfAiSector(_netApc, string.Empty).DisplayName()))));
             Assert.That(renamed.Messages[0], Does.Not.Contain(eng).And.Not.Contain(customLabel));
         });
         await RunSeconds(1.25f);
@@ -1129,13 +1016,13 @@ public sealed partial class MalfAiTest
     [TestCase("general")]
     [TestCase("foreign-grid")]
     [TestCase("none")]
-    public async Task FinaleStartUsesPowerMapHintWithoutStockBeacons(string mode)
+    public async Task FinaleStartUsesNumberedSourceWithoutStockBeacons(string mode)
     {
         await StartNetwork();
         EntityUid named = default;
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 30f;
+            _rule.TransmissionDuration = 30f;
             _rule.IncomeInterval = 200;
             switch (mode)
             {
@@ -1210,8 +1097,9 @@ public sealed partial class MalfAiTest
         {
             Assert.That(start.Messages, Has.Count.EqualTo(1));
             var message = start.Messages[0];
-            Assert.That(message, Is.EqualTo(Loc.GetString("malf-ai-finale-start", ("seconds", 30f), ("needed", 1)) +
-                " " + Loc.GetString("malf-ai-finale-locate")));
+            Assert.That(message, Is.EqualTo(Loc.GetString("malf-ai-transmission-start", ("seconds", 30f), ("needed", 1)) +
+                " " + Loc.GetString("malf-ai-finale-areas",
+                    ("areas", new MalfAiSector(_netApc, string.Empty).DisplayName()))));
             Assert.That(message, Does.Not.Contain(Loc.GetString("station-beacon-general"))
                 .And.Not.Contain(Loc.GetString("station-beacon-engineering")));
         });
@@ -1231,22 +1119,5 @@ public sealed partial class MalfAiRoundEndProbeSystem : EntitySystem
     private void OnRoundEnd(RoundEndMessageEvent args)
     {
         LastRoundEndText = args.RoundEndText;
-    }
-}
-
-public sealed partial class MalfAiShuttleBlockerProbeSystem : EntitySystem
-{
-    public bool Block;
-
-    public override void Initialize()
-    {
-        base.Initialize();
-        SubscribeLocalEvent<CommunicationConsoleCallShuttleAttemptEvent>(OnAttempt);
-    }
-
-    private void OnAttempt(ref CommunicationConsoleCallShuttleAttemptEvent args)
-    {
-        if (Block)
-            args.Cancelled = true;
     }
 }

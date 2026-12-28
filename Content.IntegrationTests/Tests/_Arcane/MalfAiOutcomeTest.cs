@@ -80,7 +80,7 @@ public sealed partial class MalfAiTest
         {
             await Server.WaitAssertion(() =>
             {
-                _rule.HoldDuration = 0.001f;
+                _rule.TransmissionDuration = 0.001f;
                 StartFinale();
             });
             await RunTicksSync(3);
@@ -89,7 +89,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             if (won)
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
             else
                 AssertObjectiveProgress(0);
 
@@ -110,7 +110,7 @@ public sealed partial class MalfAiTest
         await RunTicksSync(5);
         await Server.WaitAssertion(() => AssertReportedOutcome(
             won ? MalfAiOutcome.Won : MalfAiOutcome.Cancelled,
-            won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+            won ? MalfAiRoute.Extraction : MalfAiRoute.Undecided));
     }
 
     [Test]
@@ -130,7 +130,6 @@ public sealed partial class MalfAiTest
     }
 
     [TestCase(MalfAiRoute.Undecided)]
-    [TestCase(MalfAiRoute.Takeover)]
     [TestCase(MalfAiRoute.Extraction)]
     public async Task PostRoundDefendsPendingStationWithoutCountingCleanupAsAbort(MalfAiRoute route)
     {
@@ -145,10 +144,8 @@ public sealed partial class MalfAiTest
 
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = _rule.TransmissionDuration = 0.001f;
-            if (route == MalfAiRoute.Takeover)
-                StartFinale();
-            else if (route == MalfAiRoute.Extraction)
+            _rule.TransmissionDuration = 0.001f;
+            if (route == MalfAiRoute.Extraction)
                 Transmit();
 
             Assert.That(_rule.Finalizing, Is.EqualTo(route != MalfAiRoute.Undecided));
@@ -172,7 +169,7 @@ public sealed partial class MalfAiTest
         await StartSabotage();
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = won ? 0.001f : 30;
+            _rule.TransmissionDuration = won ? 0.001f : 30;
             StartFinale();
         });
         await RunTicksSync(3);
@@ -180,7 +177,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             if (won)
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
             else
             {
                 Assert.That(_rule.Finalizing, Is.True);
@@ -194,7 +191,7 @@ public sealed partial class MalfAiTest
         {
             Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
             Assert.That(_rule.Outcome, Is.EqualTo(expected));
-            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Takeover));
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Extraction));
             Assert.That(_rule.Captures, Is.EqualTo(1));
             Assert.That(_rule.Aborts, Is.Zero);
             Assert.That(_rule.Links, Is.Empty);
@@ -211,7 +208,7 @@ public sealed partial class MalfAiTest
             EndRoundWithReport();
         });
         await RunTicksSync(5);
-        await Server.WaitAssertion(() => AssertReportedOutcome(expected, MalfAiRoute.Takeover));
+        await Server.WaitAssertion(() => AssertReportedOutcome(expected, MalfAiRoute.Extraction));
     }
 
     [TestCase(false)]
@@ -249,7 +246,7 @@ public sealed partial class MalfAiTest
         {
             AssertRunning(repair);
             Assert.That(_rule.Repairs, Is.Zero);
-            _rule.HoldDuration = 0.001f;
+            _rule.TransmissionDuration = 0.001f;
             StartFinale();
         });
         await RunTicksSync(1);
@@ -260,7 +257,7 @@ public sealed partial class MalfAiTest
             AssertRecoveryState(apcLinked: false, repaired: true);
             Assert.That(_rule.Aborts, Is.EqualTo(reserve ? 0 : 1));
             if (reserve)
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
             else
             {
                 Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
@@ -278,7 +275,7 @@ public sealed partial class MalfAiTest
         await StartSabotage();
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 0.001f;
+            _rule.TransmissionDuration = 0.001f;
             StartFinale();
             SEntMan.QueueDeleteEntity(core ? _core : _apc);
         });
@@ -286,7 +283,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(SEntMan.Deleted(core ? _core : _apc), Is.True);
-            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Takeover));
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Extraction));
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Pending));
             Assert.That(_rule.Aborts, Is.EqualTo(1));
             Assert.That(_rule.Finalizing, Is.False);
@@ -314,17 +311,16 @@ public sealed partial class MalfAiTest
             }
             AssertBorgState(pending: consent == "offered", linked: consent == "allied");
             Assert.That(_rule.BorgAssisted, Is.False);
-            _rule.HoldDuration = 0.5f;
+            _rule.TransmissionDuration = 0.5f;
             StartFinale();
         });
         await RunSeconds(0.75f);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(_rule.BorgAssisted, Is.EqualTo(consent == "allied"));
             Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
-            Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.False);
-            Assert.That(_rule.BorgWindow, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.EqualTo(consent == "allied"));
             Remove(_brain);
             Insert(SpawnAtCenter("Intellicard"));
             SEntMan.QueueDeleteEntity(_core);
@@ -334,15 +330,17 @@ public sealed partial class MalfAiTest
         {
             Assert.That(SEntMan.Deleted(_core), Is.True);
             Assert.That(_rule.Links, Is.Empty);
-            Assert.That(_rule.NextIncidentTick, Is.Not.Null);
-            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
-            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(GetSignalSources(), Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBorgLinkComponent>(_borg), Is.False);
+            AssertVictory(MalfAiRoute.Extraction);
             EndRoundWithReport();
             Assert.That(_rule.NextIncidentTick, Is.Null);
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
         });
         await RunTicksSync(5);
         await Server.WaitAssertion(() =>
-            AssertReportedOutcome(MalfAiOutcome.Won, MalfAiRoute.Takeover, consent == "allied"));
+            AssertReportedOutcome(MalfAiOutcome.Won, MalfAiRoute.Extraction, consent == "allied"));
     }
 }

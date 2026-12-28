@@ -1107,6 +1107,9 @@ public sealed partial class MalfAiTest
             Required = 2,
             FinaleCount = 2,
             FinaleLimit = 4,
+            RequiredFragmentCount = 2,
+            Fragments = 2,
+            CanTransmit = true,
             LightsCost = 10,
             MonitorCost = 15,
             OccupationWarmup = 12,
@@ -1138,7 +1141,7 @@ public sealed partial class MalfAiTest
             scan = window.FindControl<Button>("MajorScan");
             lights = window.FindControl<Button>("Lights");
             monitor = window.FindControl<Button>("Monitor");
-            startFinale = window.FindControl<Button>("StartFinaleButton");
+            startFinale = window.FindControl<Button>("StartTransmissionButton");
             navCore = window.FindControl<Button>("NavJumpCore");
         });
 
@@ -1302,6 +1305,7 @@ public sealed partial class MalfAiTest
             FinaleLimit = 16,
             Route = MalfAiRoute.Extraction,
             Fragments = 3,
+            RequiredFragmentCount = 3,
             TransmissionDuration = 150,
             HoldRemaining = 150,
             LightsCost = 10,

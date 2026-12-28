@@ -46,8 +46,8 @@
 - type: entity
   parent: BaseObjective
   id: MalfAiHoldObjective
-  name: Take over the power grid or transmit stolen data
-  description: Use Private diagnostics to start a takeover or transmit data collected from three different areas. Keep enough key APCs linked until the operation finishes. The first launch locks your choice.
+  name: Transmit stolen station data
+  description: Collect the required data fragments and maintain enough key APC links throughout the transmission. After success, protect the network and landing beacons to support further reinforcements.
   components:
   - type: Objective
     issuer: Unknown

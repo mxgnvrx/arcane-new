@@ -20,6 +20,7 @@ using Content.Shared.Mind;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.NPC;
+using Content.Shared.NPC.Systems;
 using Content.Shared.Pinpointer;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Silicons.Borgs.Components;
@@ -29,6 +30,7 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Containers;
 using Robust.Shared.Enums;
+using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
 
@@ -116,7 +118,7 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task CompletedTakeoverBlocksBorgInviteOnClientAndServer()
+    public async Task CompletedTransmissionBlocksBorgInviteOnClientAndServer()
     {
         var player = await StartBorgNetwork();
         await Client.WaitAssertion(() =>
@@ -126,13 +128,13 @@ public sealed partial class MalfAiTest
         });
         await Server.WaitAssertion(() =>
         {
-            _rule.HoldDuration = 0.5f;
+            _rule.TransmissionDuration = 0.5f;
             StartFinale();
         });
         await RunSeconds(0.75f);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
             var state = DeceptionState();
             Assert.That(state.Completed, Is.True);
@@ -179,7 +181,7 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task CompletedTakeoverClearsBorgCooldownAndBlocksReinvite()
+    public async Task CompletedTransmissionClearsBorgCooldownAndBlocksReinvite()
     {
         var player = await StartBorgNetwork();
         MalfAiBorgEui offer = null!;
@@ -187,14 +189,14 @@ public sealed partial class MalfAiTest
         {
             offer = InvitePlayerBorg(player);
             Assert.That(DeceptionState().BorgRemaining, Is.Positive);
-            _rule.HoldDuration = 0.5f;
+            _rule.TransmissionDuration = 0.5f;
             StartFinale();
             Assert.That(DeceptionState().BorgRemaining, Is.Positive);
         });
         await RunSeconds(0.75f);
         await Server.WaitAssertion(() =>
         {
-            AssertVictory(MalfAiRoute.Takeover);
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(offer.IsShutDown, Is.True);
             Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
             AssertBorgState();
@@ -216,15 +218,86 @@ public sealed partial class MalfAiTest
         });
     }
 
+
     [Test]
-    public async Task AbortedTakeoverPreservesBorgCooldown()
+    public async Task AcceptedVoluntaryBorgSurvivesTransmissionAndOnlyItsDronesIgnoreItUntilContainment()
+    {
+        var player = await StartBorgNetwork();
+        MalfAiBorgEui offer = null!;
+        List<EntityUid> spawned = null!;
+        EntityUid bystander = default;
+        var factions = SEntMan.System<NpcFactionSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            // Reserve open, ordinary station tiles for the real spawn solver.
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (_center.EntityId, SComp<MapGridComponent>(_center.EntityId));
+            var tile = maps.GetTileRef(grid, _center).Tile;
+            for (var x = -6; x <= 8; x++)
+            for (var y = -6; y <= 6; y++)
+                maps.SetTile(grid, new Vector2i(x, y), tile);
+            offer = InvitePlayerBorg(player);
+            AcceptBorg(offer);
+            _rule.TransmissionDuration = 0.5f;
+            _rule.SignalWaveInterval = TimeSpan.FromSeconds(30);
+            BorgRules.SignalDelay = TimeSpan.FromSeconds(2);
+            StartFinale();
+        });
+        await RunSeconds(0.75f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Extraction);
+            Assert.That(_rule.BorgAssisted, Is.True);
+            Assert.That(offer.IsShutDown, Is.False);
+            Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
+            AssertBorgState(linked: true);
+        });
+        await RunSeconds(2.5f);
+        await Server.WaitAssertion(() =>
+        {
+            spawned = GetSignalDrones();
+            Assert.That(spawned, Has.Count.EqualTo(2), "Use actual landing and escort, not synthetic markers.");
+            bystander = SpawnInSector("BorgChassisGeneric", 3);
+            // A stock copy of the exact prototype must not inherit the per-instance exception.
+            var unrelated = SpawnInSector(MalfAiRuleSystem.SignalDroneProto.Id, 3);
+            Assert.That(factions.IsIgnored(unrelated, _borg), Is.False);
+            SEntMan.DeleteEntity(unrelated);
+            foreach (var drone in spawned)
+            {
+                Assert.That(SComp<MalfAiSignalDroneComponent>(drone).IgnoredAlly, Is.EqualTo(_borg));
+                Assert.That(factions.IsIgnored(drone, _borg), Is.True);
+                Assert.That(factions.IsIgnored(drone, bystander), Is.False);
+            }
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Extraction);
+            Assert.That(_rule.BorgAssisted, Is.True);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
+            Assert.That(offer.IsShutDown, Is.True);
+            Assert.That(player.AttachedEntity, Is.EqualTo(_borg));
+            AssertBorgState();
+            foreach (var drone in spawned)
+            {
+                Assert.That(SEntMan.Deleted(drone), Is.False, "Stopping the signal never despawns an existing wave.");
+                Assert.That(SComp<MalfAiSignalDroneComponent>(drone).IgnoredAlly, Is.Null);
+                Assert.That(factions.IsIgnored(drone, _borg), Is.False);
+                Assert.That(factions.IsIgnored(drone, bystander), Is.False);
+            }
+        });
+    }
+
+    [Test]
+    public async Task AbortedTransmissionPreservesBorgCooldown()
     {
         var player = await StartBorgNetwork();
         await Server.WaitAssertion(() =>
         {
             InvitePlayerBorg(player);
             Assert.That(DeceptionState().BorgRemaining, Is.Positive);
-            _rule.HoldDuration = 5f;
+            _rule.TransmissionDuration = 5f;
             StartFinale();
             SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
         });

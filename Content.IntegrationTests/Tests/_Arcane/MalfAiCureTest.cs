@@ -26,7 +26,7 @@ public sealed partial class MalfAiTest
         {
             if (won)
             {
-                _rule.HoldDuration = 0.001f;
+                _rule.TransmissionDuration = 0.001f;
                 StartFinale();
             }
 
@@ -57,7 +57,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             if (won)
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
 
             (user, tool) = StartRepairAt(_apc);
             monitor = SpawnInSector("ComputerPowerMonitoring");
@@ -130,7 +130,7 @@ public sealed partial class MalfAiTest
         {
             AssertObjectiveProgress(won ? 1f : 0f);
             AssertReportedOutcome(won ? MalfAiOutcome.Won : MalfAiOutcome.Defended,
-                won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided);
+                won ? MalfAiRoute.Extraction : MalfAiRoute.Undecided);
 
             Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
             Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);

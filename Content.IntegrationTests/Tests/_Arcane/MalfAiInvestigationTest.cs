@@ -34,7 +34,7 @@ public sealed partial class MalfAiTest
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task MaskedLogOnlyDelaysAnalysisEvenAfterVictory(bool won)
+    public async Task MaskDelaysAnalysisBeforeVictoryButInvestigationRemainsAvailableAfterVictory(bool won)
     {
         await StartDeception();
         EntityUid user = default, tool = default, console = default;
@@ -42,7 +42,7 @@ public sealed partial class MalfAiTest
         {
             if (won)
             {
-                _rule.HoldDuration = 0.001f;
+                _rule.TransmissionDuration = 0.001f;
                 StartFinale();
             }
         });
@@ -50,15 +50,19 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             if (won)
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
+            var cpu = _role.Cpu;
             UseDeception(MalfAiModule.Mask);
+            Assert.That(_rule.Mask.HasValue, Is.EqualTo(!won));
+            if (won)
+                Assert.That(_role.Cpu, Is.EqualTo(cpu), "No new deception after transmission succeeds.");
             (user, tool) = StartRepairAt(_apc);
             console = SpawnInSector("ComputerResearchAndDevelopment");
             SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(console, false);
         });
         await RunSeconds(5);
         RecoveryAction action = null!;
-        await Server.WaitAssertion(() => action = BeginAnalysis(console, user, tool, false, masked: true));
+        await Server.WaitAssertion(() => action = BeginAnalysis(console, user, tool, false, masked: !won));
         await RunSeconds((float) action.Args.Delay.TotalSeconds + 0.25f);
         await Server.WaitAssertion(() => Assert.That(_rule.PatchReady, Is.True));
     }

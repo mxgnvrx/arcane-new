@@ -104,7 +104,8 @@ public sealed partial class MalfAiRuleSystem
     internal void TryUseAbility(MalfAiRuleComponent rule, EntityUid brain, MalfAiModule module, NetEntity apc, EntityUid? deviceSource = null)
     {
         if (!TryActive(brain, out var current, out var role) || current != rule ||
-            role.Specialization == MalfAiSpecialization.None)
+            role.Specialization == MalfAiSpecialization.None ||
+            role.Completed && (module != MalfAiModule.Bastion || !IsActiveReinforcement(rule)))
             return;
 
         if (module is MalfAiModule.DeviceIsolation or MalfAiModule.SectorIsolation or MalfAiModule.SectorSilence)

@@ -18,10 +18,9 @@ public sealed partial class MalfAiTest
     [TestCase(false)]
     public async Task BlackoutBlocksNewCameraViewersOnlyDuringPulse(bool closeBeforePulse)
     {
-        await WinWithBlackout();
+        await StartWithBlackout();
         NetEntity cameraNet = default;
-        NetEntity monitorNet = default;
-        NetEntity viewerNet = default;
+        var first = await Server.AddDummySession();
         var second = await Server.AddDummySession();
         await RunTicksSync(5);
         EntityUid viewer = default;
@@ -55,14 +54,13 @@ public sealed partial class MalfAiTest
             // Both viewers must remain conscious throughout two pulses on the vacuum test map.
             SEntMan.AddComponent<GodmodeComponent>(viewer);
             var minds = SEntMan.System<SharedMindSystem>();
-            minds.TransferTo(_mind, viewer);
+            // Do not take the AI's mind out of its controller: that now correctly ends the crisis.
+            minds.TransferTo(minds.GetOrCreateMind(first.UserId).Owner, viewer);
             other = SpawnInSector("MobHuman", 2);
             SEntMan.AddComponent<GodmodeComponent>(other);
             minds.TransferTo(minds.GetOrCreateMind(second.UserId).Owner, other);
             monitor = SpawnInSector("ComputerSurveillanceCameraMonitor", 1);
             cameraNet = SEntMan.GetNetEntity(_camera);
-            monitorNet = SEntMan.GetNetEntity(monitor);
-            viewerNet = SEntMan.GetNetEntity(viewer);
             SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(monitor, false);
         });
         await RunTicksSync(5);
@@ -114,8 +112,7 @@ public sealed partial class MalfAiTest
             var camera = CEntMan.GetEntity(cameraNet);
             Assert.That(CEntMan.HasComponent<SurveillanceCameraComponent>(camera), Is.True);
             Assert.That(CComp<MetaDataComponent>(camera).Flags.HasFlag(MetaDataFlags.Detached), Is.False);
-            var ui = CEntMan.System<SharedUserInterfaceSystem>();
-            Assert.That(ui.IsUiOpen(CEntMan.GetEntity(monitorNet), key, CEntMan.GetEntity(viewerNet)), Is.False);
+            // The real client remains the AI, whose own camera vision survives each blackout pulse.
         });
         await RunSeconds(8.5f);
         await Server.WaitAssertion(() =>

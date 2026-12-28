@@ -19,7 +19,7 @@ public sealed partial class MalfAiRuleSystem
     private bool TryStartBastion(MalfAiRuleComponent rule, MalfAiRoleComponent role, EntityUid apc)
     {
         var now = Timing.CurTime;
-        if (role.Completed || rule.Cured || rule.Outcome != MalfAiOutcome.Pending ||
+        if (rule.Cured || rule.Outcome != MalfAiOutcome.Pending && !IsActiveReinforcement(rule) ||
             role.Cpu < rule.BastionCost || now < role.BastionReady || rule.Bastion != null ||
             !IsLiveLink(rule, apc) || ActiveLinks(rule) < rule.BastionUnlock ||
             HasComp<MalfAiBastionComponent>(rule.Core) || HasComp<MalfAiBastionComponent>(apc))
@@ -43,11 +43,12 @@ public sealed partial class MalfAiRuleSystem
     // Revalidate at the point of damage, not just at the next rule tick. A breaker,
     // power loss, transfer or an ended rule must not provide even one extra protected hit.
     private bool IsBastionLive(MalfAiRuleComponent rule, MalfAiBastion shield) =>
-        Timing.CurTime < shield.Until && rule.Outcome == MalfAiOutcome.Pending && !rule.Cured &&
+        Timing.CurTime < shield.Until && !rule.Cured &&
+        (rule.Outcome == MalfAiOutcome.Pending || IsActiveReinforcement(rule)) &&
         rule.Core == shield.Core && !IsRemoving(shield.Core) && rule.Brain is { } brain &&
         TryComp<MalfAiBastionComponent>(shield.Core, out var core) && core.Rule == rule &&
         TryComp<MalfAiBastionComponent>(shield.Apc, out var anchor) && anchor.Rule == rule &&
-        TryActive(brain, out var active, out var role) && active == rule && !role.Completed &&
+        TryActive(brain, out var active, out _) && active == rule &&
         IsLiveLink(rule, shield.Apc);
 
     private void OnBastionDamage(Entity<MalfAiBastionComponent> ent, ref DamageModifyEvent args)

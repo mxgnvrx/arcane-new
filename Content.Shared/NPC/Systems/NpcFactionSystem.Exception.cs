@@ -78,6 +78,17 @@ public sealed partial class NpcFactionSystem
         target.Comp.Entities.Add(ent);
     }
 
+    /// <summary>Removes a particular ignore relationship without altering ordinary faction membership.</summary>
+    public void UnignoreEntity(Entity<FactionExceptionComponent?> ent, EntityUid target)
+    {
+        if (!Resolve(ent, ref ent.Comp, false) || !ent.Comp.Ignored.Remove(target))
+            return;
+
+        // The inverse index tracks both kinds of exceptional relationships.
+        if (!ent.Comp.Hostiles.Contains(target) && _trackerQuery.TryComp(target, out var tracker))
+            tracker.Entities.Remove(ent);
+    }
+
     /// <summary>
     /// Prevents a list of entities from an enemy faction from being attacked
     /// </summary>

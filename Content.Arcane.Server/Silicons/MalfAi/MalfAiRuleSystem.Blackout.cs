@@ -27,12 +27,10 @@ public sealed partial class MalfAiRuleSystem
 {
     [Dependency] private SharedVendingMachineSystem _vending = default!;
     [Dependency] private SharedPointLightSystem _pointLight = default!;
-    [Dependency] private SharedAppearanceSystem _appearance = default!;
 
     private static readonly TimeSpan BlackoutWarning = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan BlackoutDarkness = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan BlackoutPeriod = TimeSpan.FromSeconds(20);
-    private static TimeSpan BlackoutDuration => CrisisContainmentWindow;
 
     private void InitializeBlackout()
     {
@@ -82,17 +80,18 @@ public sealed partial class MalfAiRuleSystem
                 ? MajorCandidates(key, net, overlap: true).Count * 12
                 : DirectFinaleCandidates(rule.Station, key, provider).Count * 12;
 
-            // Keep the V5 visual pulses on the direct provider; only working machines use the LV snapshot.
-            foreach (var receiver in provider.LinkedReceivers)
+            // Count ordinary light fixtures on the actual authorized LV domain as well as workstations.
+            IEnumerable<ApcPowerReceiverComponent> receivers = fullDomain ? MajorDomainReceivers(key, net) : provider.LinkedReceivers;
+            foreach (var receiver in receivers)
             {
-                if (DirectFinaleReceiverInSector(rule.Station, receiver.Owner, key, receiver) &&
-                    (HasComp<PoweredLightComponent>(receiver.Owner) || HasComp<VendingMachineEjectComponent>(receiver.Owner)))
+                if ((fullDomain || DirectFinaleReceiverInSector(rule.Station, receiver.Owner, key, receiver)) &&
+                    (HasComp<PoweredLightComponent>(receiver.Owner) && !HasComp<EmergencyLightComponent>(receiver.Owner) ||
+                     HasComp<VendingMachineEjectComponent>(receiver.Owner)))
                     score++;
             }
             candidates.Add((key, StockArea(key), Math.Min(score, 25), net, sources, fullDomain));
         }
 
-        rule.CrisisDeadline = Timing.CurTime + CrisisContainmentWindow;
         var areas = new HashSet<string>();
         while (candidates.Count > 0 && limit > 0)
         {
@@ -128,13 +127,13 @@ public sealed partial class MalfAiRuleSystem
                 if (source != uid)
                     EnsureComp<MalfAiBlackoutSourceComponent>(source).Effect = effect;
             }
-            effect.Until = Timing.CurTime + BlackoutDuration;
             effect.NextPulse = Timing.CurTime;
             PulseBlackout(uid, effect, provider);
             if (selected != null)
                 areas.Add(selected);
 
             StartFinaleCircuitIsolation(uid, effect);
+            StartFinaleLighting(uid, effect, provider);
             limit -= sources.Length;
         }
     }
@@ -142,77 +141,26 @@ public sealed partial class MalfAiRuleSystem
     private ApcPowerProviderComponent? BlackoutProvider(EntityUid uid, MalfAiBlackoutComponent effect) =>
         FinaleDomainStillIntact(uid, effect) ? CompOrNull<ApcPowerProviderComponent>(uid) : null;
 
-    private bool HasRemainingBlackout(MalfAiRuleComponent rule)
-    {
-        var query = AllEntityQuery<MalfAiBlackoutComponent>();
-        while (query.MoveNext(out var uid, out var effect))
-        {
-            if (effect.Rule == rule && !IsRemoving(uid) && BlackoutProvider(uid, effect) != null)
-                return true;
-        }
-
-        return false;
-    }
-
     private void TickBlackout(MalfAiRuleComponent rule)
     {
-        if (!HasLiveStation(rule.Station))
-        {
-            ClearBlackout(rule);
-            ClearCrisisFuses(rule);
-            rule.NextIncidentTick = null;
-            return;
-        }
-
-        var active = false;
-        List<EntityUid>? failed = null;
-        List<EntityUid>? failedEffects = null;
         var query = AllEntityQuery<MalfAiBlackoutComponent>();
         while (query.MoveNext(out var uid, out var effect))
         {
             if (effect.Rule != rule || IsRemoving(uid))
                 continue;
 
-            // It is a committed station incident, independent of the AI's current installation.
-            // A reset of ANY feeder, or a rebuilt/split/merged domain, forgives that contour.
+            // Any repaired feeder or changed topology permanently releases this contour.
             if (BlackoutProvider(uid, effect) is not { } provider)
             {
                 RemComp<MalfAiBlackoutComponent>(uid);
                 continue;
             }
 
-            if (!active)
-            {
-                // Rejoin the victory clock even if the incident scheduler skipped whole seconds.
-                var victory = effect.Until - BlackoutDuration;
-                var elapsed = (Timing.CurTime - victory).Ticks / TimeSpan.TicksPerSecond;
-                rule.NextIncidentTick = victory + TimeSpan.FromSeconds(elapsed + 1);
-                active = true;
-            }
-            if (Timing.CurTime >= rule.CrisisDeadline)
-            {
-                (failed ??= []).AddRange(effect.SourceApcs);
-                (failedEffects ??= []).Add(uid);
-                continue;
-            }
-
             TickFinaleCircuitIsolation(uid, effect);
+            TickFinaleLighting(uid, effect);
             UpdateBlackoutTargets(effect, Timing.CurTime < effect.PulseEnd ? provider : null);
             if (!Paused(uid) && Timing.CurTime >= effect.NextPulse)
                 PulseBlackout(uid, effect, provider);
-        }
-
-        if (failed != null && failedEffects != null)
-        {
-            foreach (var uid in failedEffects)
-                RemComp<MalfAiBlackoutComponent>(uid);
-            BreachStation(rule, failed);
-            rule.NextIncidentTick = null;
-        }
-        else if (!active)
-        {
-            ContainStation(rule);
-            rule.NextIncidentTick = null;
         }
     }
 
@@ -244,20 +192,7 @@ public sealed partial class MalfAiRuleSystem
                 !xform.Anchored || xform.GridUid != effect.Grid || xform.ParentUid != effect.Grid)
                 continue;
 
-            // Warn through the standard visualizer before cutting the light output.
-            if (TryComp<PoweredLightComponent>(uid, out var light) && light.CurrentLit &&
-                _pointLight.TryGetLight(uid, out var source) && source.Enabled && HasComp<AppearanceComponent>(uid) &&
-                !HasComp<EmergencyLightComponent>(uid) && !HasComp<BlinkingPoweredLightComponent>(uid))
-            {
-                var blink = AddComp<BlinkingPoweredLightComponent>(uid);
-                blink.StopBlinkingTime = effect.PulseEnd;
-                Dirty(uid, blink);
-                effect.Lights.Add(uid, blink);
-                if (Timing.CurTime >= start + BlackoutWarning)
-                    UpdateBlackoutLight(uid, effect, true);
-            }
-            else if (TryComp<VendingMachineEjectComponent>(uid, out var eject) &&
-                     IsBlackoutVendor(apc, uid))
+            if (TryComp<VendingMachineEjectComponent>(uid, out var eject) && IsBlackoutVendor(apc, uid))
             {
                 // Do not release pre-existing external suppression at the end of the pulse.
                 var ownsSuppression = !eject.SuppressOrderPrediction;
@@ -269,25 +204,6 @@ public sealed partial class MalfAiRuleSystem
 
     private void UpdateBlackoutTargets(MalfAiBlackoutComponent effect, ApcPowerProviderComponent? keep = null)
     {
-        foreach (var (uid, blink) in effect.Lights)
-        {
-            if (!IsRemoving(uid))
-            {
-                var ours = !blink.Deleted && blink.StopBlinkingTime == effect.PulseEnd;
-                var xform = Transform(uid);
-                var active = ours && keep != null && xform.Anchored &&
-                             xform.GridUid == effect.Grid && xform.ParentUid == effect.Grid &&
-                             !HasComp<EmergencyLightComponent>(uid) &&
-                             CompOrNull<ApcPowerReceiverComponent>(uid)?.Provider == keep;
-                if (UpdateBlackoutLight(uid, effect, active))
-                    continue;
-
-                if (ours)
-                    RemComp<BlinkingPoweredLightComponent>(uid);
-            }
-            effect.Lights.Remove(uid);
-        }
-
         foreach (var (uid, vendor) in effect.Vendors)
         {
             if (!vendor.Eject.Deleted && !IsRemoving(uid))
@@ -302,46 +218,73 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
-    // Keep the switch, bulb and power load under the fixture's control. Only mask its output.
-    private bool UpdateBlackoutLight(EntityUid uid, MalfAiBlackoutComponent effect, bool active)
+    // Blackout cuts the actual receiver only, never the main breaker or whole LV network.
+    // The light switch stays untouched; removing the lease restores only our interruption.
+    private void StartFinaleLighting(EntityUid apc, MalfAiBlackoutComponent effect, ApcPowerProviderComponent provider)
     {
-        if (!TryComp<PoweredLightComponent>(uid, out var light) || !light.On || !light.CurrentLit ||
-            !_pointLight.TryGetLight(uid, out var source) || !TryComp<AppearanceComponent>(uid, out var appearance))
-            return false;
-
-        if (active)
+        effect.DarkAfter = Timing.CurTime + BlackoutWarning;
+        IEnumerable<ApcPowerReceiverComponent> receivers = effect.FullDomain && effect.Domain is { } net
+            ? MajorDomainReceivers(apc, net)
+            : provider.LinkedReceivers;
+        foreach (var receiver in receivers)
         {
-            // End the warning once. A subsequent switch or power change takes precedence.
-            if (Timing.CurTime >= effect.PulseEnd - BlackoutDarkness &&
-                _appearance.TryGetData<bool>(uid, PoweredLightVisuals.Blinking, out var warning, appearance) && warning)
+            var uid = receiver.Owner;
+            if (!HasComp<PoweredLightComponent>(uid) || HasComp<EmergencyLightComponent>(uid) ||
+                !FinaleLightInDomain(apc, effect, uid, receiver) || !effect.LightingTargets.TryAdd(uid, receiver))
+                continue;
+            if (!TryComp<PoweredLightComponent>(uid, out var light) || !light.CurrentLit || HasComp<BlinkingPoweredLightComponent>(uid))
+                continue;
+            var blink = AddComp<BlinkingPoweredLightComponent>(uid);
+            blink.StopBlinkingTime = effect.DarkAfter;
+            Dirty(uid, blink);
+            effect.Lights.Add(uid, blink);
+        }
+    }
+
+    private bool FinaleLightInDomain(EntityUid apc, MalfAiBlackoutComponent effect, EntityUid uid, ApcPowerReceiverComponent receiver) =>
+        !HasComp<EmergencyLightComponent>(uid) && HasComp<PoweredLightComponent>(uid) &&
+        (effect.FullDomain
+            ? CommittedMajorReceiverInSector(effect.Rule.Station, uid, apc, receiver, effect.SourceApcs, effect.Domain)
+            : DirectFinaleReceiverInSector(effect.Rule.Station, uid, apc, receiver));
+
+    private void TickFinaleLighting(EntityUid apc, MalfAiBlackoutComponent effect)
+    {
+        foreach (var (uid, receiver) in effect.LightingTargets)
+        {
+            if (!FinaleLightInDomain(apc, effect, uid, receiver))
             {
-                _appearance.SetData(uid, PoweredLightVisuals.Blinking, false, appearance);
-                if (source.Enabled)
-                {
-                    _pointLight.SetEnabled(uid, false, source);
-                    if (!source.Enabled)
-                        _appearance.SetData(uid, PoweredLightVisuals.BulbState, PoweredLightState.Off, appearance);
-                }
+                DropFinaleLight(effect, uid, receiver);
+                effect.LightingTargets.Remove(uid);
+                continue;
             }
-            return true;
+            if (Timing.CurTime < effect.DarkAfter || !effect.DarkLights.Add(uid))
+                continue;
+            DropFinaleWarning(effect, uid);
+            receiver.AddCircuitInhibitor(effect);
         }
+    }
 
-        // The blink can expire before the next incident tick. Restore only our dark output.
-        if (!source.Enabled &&
-            _appearance.TryGetData<PoweredLightState>(uid, PoweredLightVisuals.BulbState, out var state, appearance) &&
-            state == PoweredLightState.Off)
-        {
-            _pointLight.SetEnabled(uid, true, source);
-            if (source.Enabled)
-                _appearance.SetData(uid, PoweredLightVisuals.BulbState, PoweredLightState.On, appearance);
-        }
-        return false;
+    private void DropFinaleWarning(MalfAiBlackoutComponent effect, EntityUid uid)
+    {
+        if (effect.Lights.Remove(uid, out var blink) && !IsRemoving(uid) && !blink.Deleted &&
+            blink.StopBlinkingTime == effect.DarkAfter)
+            RemComp<BlinkingPoweredLightComponent>(uid);
+    }
+
+    private void DropFinaleLight(MalfAiBlackoutComponent effect, EntityUid uid, ApcPowerReceiverComponent receiver)
+    {
+        DropFinaleWarning(effect, uid);
+        if (effect.DarkLights.Remove(uid))
+            receiver.RemoveCircuitInhibitor(effect);
     }
 
     private void OnBlackoutShutdown(Entity<MalfAiBlackoutComponent> ent, ref ComponentShutdown args)
     {
         CancelToolAttempts(ent.Comp);
         EndFinaleCircuitIsolation(ent.Comp);
+        foreach (var (uid, receiver) in ent.Comp.LightingTargets)
+            DropFinaleLight(ent.Comp, uid, receiver);
+        ent.Comp.LightingTargets.Clear();
         UpdateBlackoutTargets(ent.Comp);
         foreach (var source in ent.Comp.SourceApcs)
         {
@@ -403,7 +346,7 @@ public sealed partial class MalfAiRuleSystem
 
         foreach (var apcUid in effect.SourceApcs)
         {
-            if (IsRemoving(apcUid) || Paused(apcUid) || effect.Rule.ProtectedUntil.ContainsKey(apcUid) ||
+            if (!IsLiveLink(effect.Rule, apcUid) || effect.Rule.ProtectedUntil.ContainsKey(apcUid) ||
                 !TryComp<ApcComponent>(apcUid, out var apc) ||
                 !ReferenceEquals(apc.Net, effect.Domain) || !apc.MainBreakerEnabled ||
                 !Transform(apcUid).Anchored || Transform(apcUid).GridUid != effect.Grid ||
@@ -489,7 +432,7 @@ public sealed partial class MalfAiRuleSystem
     }
 
     private bool ActiveBlackoutSource(EntityUid uid, MalfAiBlackoutComponent effect) =>
-        IsPendingCrisis(effect.Rule) && Timing.CurTime < effect.Rule.CrisisDeadline &&
+        (effect.Rule.Finalizing && FinaleControllerLive(effect.Rule) || IsActiveReinforcement(effect.Rule)) &&
         effect.SourceApcs.Contains(uid) && BlackoutOwner(effect) is { } owner && FinaleDomainStillIntact(owner, effect);
 
     private void OnBlackoutExamine(Entity<MalfAiBlackoutComponent> ent, ref ExaminedEvent args) =>

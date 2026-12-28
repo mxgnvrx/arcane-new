@@ -9,9 +9,18 @@ public sealed partial class MalfAiRuleSystem
 {
     private const float VisionCheckInterval = 0.25f;
 
+    internal (string Id, string Name)? GetFragmentSourceArea(MalfAiRuleComponent rule, EntityUid uid)
+    {
+        if (IsRemoving(uid))
+            return null;
+        if (!rule.PhysicalFragmentSources)
+            return rule.FragmentDistricts.TryGetValue(uid, out var pinned) ? pinned : GetStockArea(uid);
+        var node = GetNetEntity(uid);
+        return ($"apc:{node}", new MalfAiSector(node, StockArea(uid) ?? string.Empty).DisplayName());
+    }
+
     private static bool CanPrepareExtraction(MalfAiRuleComponent rule) =>
-        rule.Outcome == MalfAiOutcome.Pending && !rule.Finalizing && rule.Route != MalfAiRoute.Takeover &&
-        rule.Required >= MalfAiRuleComponent.RequiredFragments && rule.Links.Count >= MalfAiRuleComponent.RequiredFragments;
+        rule.Outcome == MalfAiOutcome.Pending && !rule.Finalizing && rule.Required >= rule.RequiredFragmentCount && rule.Links.Count >= rule.RequiredFragmentCount;
 
     private (ICollection<ProtoId<AccessLevelPrototype>> Tags, ICollection<StationRecordKey> Keys) CollectionAccess(EntityUid brain)
     {
@@ -32,7 +41,7 @@ public sealed partial class MalfAiRuleSystem
     private Dictionary<EntityUid, (string Id, string Name)>? CollectionSources(MalfAiRuleComponent rule, SourceQuery query)
     {
         var canCollect = CanPrepareExtraction(rule) && rule.Brain != null &&
-            rule.Fragments.Count < MalfAiRuleComponent.RequiredFragments;
+            rule.Fragments.Count < rule.RequiredFragmentCount;
         if (!canCollect && query == SourceQuery.Collect)
             return null;
 
@@ -49,14 +58,14 @@ public sealed partial class MalfAiRuleSystem
         var sources = canCollect ? new Dictionary<EntityUid, (string Id, string Name)>(rule.Links.Count) : null;
         foreach (var uid in rule.Links.Keys)
         {
-            var area = GetStockArea(uid);
+            var area = GetFragmentSourceArea(rule, uid);
             if (area is { } stock && sources != null && IsLiveLink(rule, uid))
                 sources.Add(uid, stock);
 
             if (query == SourceQuery.Collect || !rule.Sectors.TryGetValue(uid, out var sector))
                 continue;
 
-            var name = area?.Name ?? string.Empty;
+            var name = (rule.PhysicalFragmentSources ? StockArea(uid) : area?.Name) ?? string.Empty;
             if (sector.Beacon == name)
                 continue;
 
@@ -71,7 +80,7 @@ public sealed partial class MalfAiRuleSystem
             rule.Sectors[uid] = sector with { Beacon = name };
         }
 
-        if (sources == null || sources.Count < MalfAiRuleComponent.RequiredFragments || rule.Brain is not { } brain)
+        if (sources == null || sources.Count < rule.RequiredFragmentCount || rule.Brain is not { } brain)
             return null;
 
         var (access, keys) = CollectionAccess(brain);
@@ -90,7 +99,7 @@ public sealed partial class MalfAiRuleSystem
         }
 
         // Skip expensive visibility checks if even unobstructed cameras cannot supply enough districts.
-        if (districts.Count < MalfAiRuleComponent.RequiredFragments)
+        if (districts.Count < rule.RequiredFragmentCount)
             return null;
 
         districts.Clear();
@@ -102,11 +111,11 @@ public sealed partial class MalfAiRuleSystem
                 sources.Remove(uid);
         }
 
-        return districts.Count >= MalfAiRuleComponent.RequiredFragments ? sources : null;
+        return districts.Count >= rule.RequiredFragmentCount ? sources : null;
     }
 
     private static bool CanCollect(MalfAiRuleComponent rule, EntityUid uid, string area) =>
-        rule.Target == null && rule.Collecting == null && rule.Fragments.Count < MalfAiRuleComponent.RequiredFragments &&
+        rule.Target == null && rule.Collecting == null && rule.Fragments.Count < rule.RequiredFragmentCount &&
         !rule.Fragments.ContainsKey(uid) && !rule.Fragments.ContainsValue(area);
 
     internal void TryCollect(MalfAiRuleComponent rule, EntityUid brain, NetEntity apc)
@@ -121,7 +130,7 @@ public sealed partial class MalfAiRuleSystem
         }
 
         if (rule.Target != null || rule.Collecting != null || rule.Fragments.ContainsKey(uid) ||
-            rule.Fragments.Count >= MalfAiRuleComponent.RequiredFragments ||
+            rule.Fragments.Count >= rule.RequiredFragmentCount ||
             CollectionSources(rule, SourceQuery.Collect) is not { } sources || !sources.TryGetValue(uid, out var area) ||
             !CanCollect(rule, uid, area.Id) || !_access.IsAllowed(brain, uid))
             return;
@@ -150,7 +159,7 @@ public sealed partial class MalfAiRuleSystem
         // only key losses matter. Check the original districts again before a retry.
         foreach (var (uid, area) in rule.Fragments)
         {
-            if (GetStockArea(uid)?.Id == area)
+            if (GetFragmentSourceArea(rule, uid)?.Id == area)
                 continue;
 
             rule.Fragments.Remove(uid);
@@ -200,7 +209,7 @@ public sealed partial class MalfAiRuleSystem
         var finishing = rule.FragmentRemaining <= dt;
         if (rule.VisionDelay <= 0 || finishing)
         {
-            if (!CameraSees(target) || GetStockArea(target)?.Id != district ||
+            if (!CameraSees(target) || GetFragmentSourceArea(rule, target)?.Id != district ||
                 !CollectionAccessAllowed(brain, target, finishing))
             {
                 StopCollection(rule);
@@ -217,7 +226,7 @@ public sealed partial class MalfAiRuleSystem
         {
             rule.Fragments.Add(target, district);
             StopCollection(rule);
-            _popup.PopupCursor(Loc.GetString("malf-ai-fragment-collected", ("count", rule.Fragments.Count)), brain);
+            _popup.PopupCursor(Loc.GetString("malf-ai-fragment-collected", ("count", rule.Fragments.Count), ("required", rule.RequiredFragmentCount)), brain);
         }
         else if (previous != MathF.Ceiling(rule.FragmentRemaining))
             rule.Window?.MarkDirty();
@@ -236,12 +245,12 @@ public sealed partial class MalfAiRuleSystem
 
     private bool HasTransmissionSources(MalfAiRuleComponent rule, List<string>? areas = null)
     {
-        if (rule.Required < MalfAiRuleComponent.RequiredFragments || rule.Fragments.Count != MalfAiRuleComponent.RequiredFragments)
+        if (rule.Required < rule.RequiredFragmentCount || rule.Fragments.Count != rule.RequiredFragmentCount)
             return false;
 
         foreach (var (uid, id) in rule.Fragments)
         {
-            if (!rule.FinaleLinks.Contains(uid) || GetStockArea(uid) is not { } area || area.Id != id)
+            if (!rule.FinaleLinks.Contains(uid) || GetFragmentSourceArea(rule, uid) is not { } area || area.Id != id)
                 return false;
 
             areas?.Add(area.Name);
@@ -253,6 +262,7 @@ public sealed partial class MalfAiRuleSystem
     private void FillExtractionState(MalfAiRuleComponent rule, MalfAiState state)
     {
         state.Fragments = rule.Fragments.Count;
+        state.RequiredFragmentCount = rule.RequiredFragmentCount;
         if (rule.Collecting is { } collecting && !IsRemoving(collecting))
         {
             state.Collecting = GetNetEntity(collecting);
@@ -264,7 +274,7 @@ public sealed partial class MalfAiRuleSystem
             window.LastSources = sources;
 
         state.CanExtract = sources != null;
-        state.CanTransmit = rule.Fragments.Count == MalfAiRuleComponent.RequiredFragments &&
+        state.CanTransmit = rule.Fragments.Count == rule.RequiredFragmentCount &&
             CanStartFinale(rule, MalfAiRoute.Extraction) && HasTransmissionSources(rule);
         state.Sectors.EnsureCapacity(rule.Sectors.Count);
         foreach (var (uid, sector) in rule.Sectors)

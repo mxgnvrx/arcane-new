@@ -155,7 +155,39 @@ public sealed partial class MalfAiTest : GameTest
     }
 
     [Test]
-    public async Task DefaultTakeoverNeedsFiveOfTwentySevenAndFullCountdown()
+    public async Task SmallMapWithoutNamedDistrictsStillHasAReachableTransmission()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Required, Is.EqualTo(1));
+            Assert.That(_rule.RequiredFragmentCount, Is.EqualTo(1));
+            Assert.That(_rule.PhysicalFragmentSources, Is.True);
+            _rule.FragmentDuration = 1;
+            _rule.TransmissionDuration = 1;
+            Specialize(MalfAiSpecialization.Control);
+            OpenShop();
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Links.Keys, Is.EquivalentTo(new[] { _apc }));
+            Assert.That(DeceptionState().CanExtract, Is.True);
+        });
+        await CollectFragments(_apc);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().CanTransmit, Is.True);
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.True);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Extraction));
+    }
+
+    [Test]
+    public async Task DefaultTransmissionNeedsFiveOfTwentySevenAndFullCountdown()
     {
         await StartStation();
         // The core's own 50 kJ APC drains under its 500 W load before a full takeover.
@@ -212,7 +244,7 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_role.Cpu, Is.EqualTo(6), "Every captured APC now earns CPU within the eight-link limit.");
             SEntMan.System<ApcSystem>().ApcToggleBreaker(targets[5]);
         });
-        await RunSeconds(163);
+        await RunSeconds(133);
         await Server.WaitAssertion(() =>
         {
             Assert.That(_rule.Links, Has.Count.EqualTo(5));
@@ -223,14 +255,14 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(_role.Completed, Is.True);
-            Assert.That(_role.Cpu, Is.EqualTo(61), "Five surviving APCs earned twelve CPU each; the lost sixth earned one.");
+            Assert.That(_role.Cpu, Is.EqualTo(51), "Five surviving APCs earned ten CPU each; the lost sixth earned one.");
             Assert.That(_rule.Finalizing, Is.False);
             Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
         });
     }
 
     [Test]
-    public async Task TakeoverLocksSelectionAndLimitsReservesUntilRetry()
+    public async Task TransmissionLocksSelectionAndLimitsReservesUntilRetry()
     {
         await StartNetwork();
         var targets = new List<EntityUid> { _apc };
@@ -257,7 +289,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
             Assert.That(window.FindControl<Button>("ToggleLink").Disabled, Is.False);
-            Assert.That(window.FindControl<Button>("StartFinaleButton").Disabled, Is.False);
+            Assert.That(window.FindControl<Button>("StartTransmissionButton").Disabled, Is.True, "Fragments have not been collected.");
             Assert.That(window.FindControl<OptionButton>("SectorSelection").ItemCount, Is.EqualTo(4));
         });
         await Server.WaitAssertion(() =>
@@ -269,7 +301,7 @@ public sealed partial class MalfAiTest : GameTest
             foreach (var target in targets.Take(3))
                 Select(target, false);
             Select(_camera, true);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
+            _rule.Window!.HandleMessage(new MalfAiTransmitMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             Select(targets[3], true);
             Select(targets[3], true);
@@ -287,7 +319,7 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(State().Finalizing, Is.False, "Unselected APCs cannot replace a lost key link.");
             Assert.That(State().RetryRemaining, Is.EqualTo(30));
             Select(_apc, true);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
+            _rule.Window!.HandleMessage(new MalfAiTransmitMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
         });
         await RunSeconds(30);
@@ -309,12 +341,12 @@ public sealed partial class MalfAiTest : GameTest
         {
             var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
             Assert.That(window.FindControl<Button>("ToggleLink").Visible, Is.False);
-            Assert.That(window.FindControl<Button>("StartFinaleButton").Disabled, Is.True);
+            Assert.That(window.FindControl<Button>("StartTransmissionButton").Disabled, Is.True);
         });
     }
 
     [Test]
-    public async Task CrewSeesKeyLinksOnlyDuringTakeoverAndRepairInstructionsUpClose()
+    public async Task CrewSeesKeyLinksOnlyDuringTransmissionAndRepairInstructionsUpClose()
     {
         await StartNetwork();
         await Server.WaitAssertion(() =>
@@ -407,9 +439,9 @@ public sealed partial class MalfAiTest : GameTest
             OpenShop();
             _rule.Window!.HandleMessage(new MalfAiSpecializeMessage(MalfAiSpecialization.Control));
             Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
-            _rule.Window.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
+            _rule.Window.HandleMessage(new MalfAiTransmitMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
-            Assert.That(_rule.HoldDuration, Is.EqualTo(180));
+            Assert.That(_rule.TransmissionDuration, Is.EqualTo(150));
             Assert.That(_rule.CpuCapacity, Is.EqualTo(120));
             Assert.That(_rule.IncomeInterval, Is.EqualTo(15));
             Assert.That(_rule.CaptureDuration, Is.EqualTo(15));
@@ -828,30 +860,32 @@ public sealed partial class MalfAiTest : GameTest
     public async Task SiegeCannotSpendCpuWhenAnotherKeyIsAlreadyOffline()
     {
         var (apcs, _) = await StartExtractionNetwork();
-        EntityUid light = default;
+        EntityUid door = default;
+        var doors = SEntMan.System<SharedDoorSystem>();
         await Server.WaitAssertion(() =>
         {
-            light = SpawnAtCenter("Poweredlight");
-            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(light, false);
-            _rule.HoldDuration = 9;
+            door = SpawnInSector("Airlock", 1);
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(door, false);
+            _rule.TransmissionDuration = 9;
             _role.Cpu = MalfAiState.SiegeCost;
             StartFinale();
         });
         await RunSeconds(3.5f);
         await Server.WaitAssertion(() =>
         {
-            var provider = SComp<ApcPowerReceiverComponent>(light).Provider!.Owner;
+            var provider = SComp<ApcPowerReceiverComponent>(door).Provider!.Owner;
             var other = apcs.First(uid => uid != provider);
             SEntMan.System<ApcSystem>().ApcToggleBreaker(other);
             var siege = new MalfAiAbilityMessage(MalfAiModule.Siege, SEntMan.GetNetEntity(provider));
             _rule.Window!.HandleMessage(siege);
             Assert.That(_role.Cpu, Is.EqualTo(MalfAiState.SiegeCost));
             Assert.That(_rule.SiegeUsed, Is.False);
-            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(doors.IsBolted(door), Is.False);
             SEntMan.System<ApcSystem>().ApcToggleBreaker(other);
             _rule.Window.HandleMessage(siege);
             Assert.That(_role.Cpu, Is.Zero);
-            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            Assert.That(_rule.SiegeUsed, Is.True);
+            Assert.That(doors.IsBolted(door), Is.True);
         });
     }
 
@@ -892,7 +926,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             Specialize(MalfAiSpecialization.Control);
             _rule.IncomeInterval = 300;
-            _rule.HoldDuration = 9;
+            _rule.TransmissionDuration = 9;
             Capture();
         });
         await RunSeconds(0.5f);
@@ -998,7 +1032,7 @@ public sealed partial class MalfAiTest : GameTest
     public async Task SectorEffectsRespectEngineerBoltsAndEndOnRepair()
     {
         await StartNetwork();
-        EntityUid light = default, door = default, bolted = default, manual = default;
+        EntityUid light = default, lateLight = default, door = default, bolted = default, manual = default;
         var doors = SEntMan.System<SharedDoorSystem>();
         await Server.WaitAssertion(() =>
         {
@@ -1031,8 +1065,23 @@ public sealed partial class MalfAiTest : GameTest
             _role.Cpu = 80;
             window.HandleMessage(blink);
             window.HandleMessage(blink);
-            Assert.That(_role.Cpu, Is.EqualTo(68));
+            Assert.That(_role.Cpu, Is.EqualTo(80), "Do not charge twice for the same light already blinking due to the finale.");
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.True);
+            lateLight = SpawnAtCenter("Poweredlight");
+            SEntMan.System<SharedPowerReceiverSystem>().SetNeedsPower(lateLight, false);
+        });
+        await RunSeconds(0.3f);
+        await Server.WaitAssertion(() =>
+        {
+            var window = _rule.Window!;
+            var blink = new MalfAiAbilityMessage(MalfAiModule.Lights, _netApc);
+            var lockdown = new MalfAiAbilityMessage(MalfAiModule.Lockdown, _netApc);
+            // A fixture installed after the finale's snapshot is still a valid independent target.
+            window.HandleMessage(blink);
+            window.HandleMessage(blink);
+            Assert.That(_role.Cpu, Is.EqualTo(68));
+            Assert.That(_rule.Lights.ContainsKey(lateLight), Is.True);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(lateLight), Is.True);
             window.HandleMessage(lockdown);
             window.HandleMessage(lockdown);
             Assert.That(_role.Cpu, Is.EqualTo(48));
@@ -1051,6 +1100,7 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Doors, Is.Empty);
             Assert.That(_rule.Lights, Is.Empty);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(lateLight), Is.False);
             Assert.That(doors.IsBolted(door), Is.False);
             Assert.That(SComp<DoorComponent>(door).State, Is.EqualTo(DoorState.Closed));
             Assert.That(doors.IsBolted(bolted), Is.True);
@@ -1069,7 +1119,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             Specialize(MalfAiSpecialization.Control);
             // Both deadlines fall on the first tick after the link is established.
-            _rule.CaptureDuration = _rule.IncomeInterval = _rule.HoldDuration = 0.001f;
+            _rule.CaptureDuration = _rule.IncomeInterval = _rule.TransmissionDuration = 0.001f;
             Capture();
         });
         await RunTicksSync(1);
@@ -1222,7 +1272,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             await Server.WaitAssertion(() =>
             {
-                _rule.HoldDuration = 0.001f;
+                _rule.TransmissionDuration = 0.001f;
                 StartFinale();
             });
             await RunTicksSync(3);
@@ -1232,7 +1282,7 @@ public sealed partial class MalfAiTest : GameTest
         {
             if (won)
             {
-                AssertVictory(MalfAiRoute.Takeover);
+                AssertVictory(MalfAiRoute.Extraction);
                 Assert.That(_rule.NextIncidentTick, Is.Not.Null);
                 // Direct deletion bypasses RoleRemovedEvent and must be caught on the next tick.
                 SEntMan.DeleteEntity(_rule.Role);
@@ -1250,7 +1300,8 @@ public sealed partial class MalfAiTest : GameTest
             AssertNoRole();
             Assert.That(_rule.Links, Is.Empty);
             Assert.That(_rule.Window, Is.Null);
-            Assert.That(_rule.NextIncidentTick != null, Is.EqualTo(won));
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(GetSignalSources(), Is.Empty);
             Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.EqualTo(won));
             EndRoundWithReport();
             Assert.That(_rule.NextIncidentTick, Is.Null);
@@ -1258,7 +1309,7 @@ public sealed partial class MalfAiTest : GameTest
         await RunTicksSync(5);
         await Server.WaitAssertion(() => AssertReportedOutcome(
             won ? MalfAiOutcome.Won : MalfAiOutcome.Cancelled,
-            won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+            won ? MalfAiRoute.Extraction : MalfAiRoute.Undecided));
     }
 
     [TestCase(false)]
@@ -1270,11 +1321,11 @@ public sealed partial class MalfAiTest : GameTest
         {
             await Server.WaitAssertion(() =>
             {
-                _rule.HoldDuration = 0.001f;
+                _rule.TransmissionDuration = 0.001f;
                 StartFinale();
             });
             await RunTicksSync(3);
-            await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Takeover));
+            await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Extraction));
         }
 
         var expected = won ? MalfAiOutcome.Won : MalfAiOutcome.Cancelled;
@@ -1302,7 +1353,7 @@ public sealed partial class MalfAiTest : GameTest
         });
         await RunTicksSync(5);
         await Server.WaitAssertion(() => AssertReportedOutcome(
-            expected, won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+            expected, won ? MalfAiRoute.Extraction : MalfAiRoute.Undecided));
     }
 
     [TestCase(false)]
@@ -1701,7 +1752,7 @@ public sealed partial class MalfAiTest : GameTest
             _rule.CaptureDuration = 1f * 15f / 18f;
             _rule.AcceleratedDuration = 0.5f * 9f / 11f;
             _rule.IncomeInterval = 1;
-            _rule.HoldDuration = 3;
+            _rule.TransmissionDuration = 3;
             _rule.MonitorCost = 1;
             _rule.AcceleratorCost = 2;
             _rule.CpuCapacity = 4;
@@ -1740,11 +1791,19 @@ public sealed partial class MalfAiTest : GameTest
         await CheckCorePower();
         await Server.WaitAssertion(Capture);
         await RunSeconds(0.7f);
+        await Server.WaitAssertion(StartFinale);
+        await RunSeconds(3.2f);
         var balance = 0;
         await Server.WaitAssertion(() =>
         {
-            balance = _role.Cpu;
+            AssertVictory(MalfAiRoute.Extraction);
             Assert.That(_rule.Links, Has.Count.EqualTo(1));
+            Assert.That(DeceptionState().CrisisActive, Is.True);
+            Assert.That(_role.Monitor, Is.True);
+            Assert.That(_role.Accelerator, Is.True);
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.False);
+            balance = _role.Cpu;
             SEntMan.System<MobStateSystem>().ChangeMobState(_brain, MobState.Dead);
             Assert.That(_rule.Brain, Is.Null);
             Assert.That(_rule.Links, Is.Empty);
@@ -1770,6 +1829,53 @@ public sealed partial class MalfAiTest : GameTest
         });
         await RunTicksSync(2);
         await Server.WaitAssertion(() => Assert.That(Ticker.IsGameRuleAdded<MalfAiRuleComponent>(), Is.False));
+    }
+
+    [Test]
+    public async Task WonTransmissionRejectsNewUpgradesCapturesAndSecondFinaleWhileCrisisActive()
+    {
+        var (apcs, _) = await StartExtractionNetwork();
+        EntityUid spare = default;
+        await Server.WaitAssertion(() =>
+        {
+            spare = SpawnInSector("APCBasic", 3);
+            _rule.FragmentDuration = 1;
+            _rule.TransmissionDuration = 1;
+            _role.Cpu = 120;
+        });
+        await RunTicksSync(5);
+        await CollectFragments(apcs);
+        await Server.WaitAssertion(Transmit);
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Extraction);
+            Assert.That(DeceptionState().CrisisActive, Is.True);
+            Assert.That(_rule.Links.Keys, Is.EquivalentTo(apcs));
+            Assert.That(_role.Monitor, Is.False);
+            Assert.That(_role.Accelerator, Is.False);
+            Assert.That(_role.Protocol, Is.False);
+            var cpu = _role.Cpu;
+            var spent = _rule.CpuSpent;
+            var captures = _rule.Captures;
+            var window = _rule.Window!;
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.WireMonitor));
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+            window.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Protocol));
+            Assert.That(_role.Monitor, Is.False);
+            Assert.That(_role.Accelerator, Is.False);
+            Assert.That(_role.Protocol, Is.False);
+            Assert.That(_role.Cpu, Is.EqualTo(cpu));
+            Assert.That(_rule.CpuSpent, Is.EqualTo(spent));
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Capture!.Value)!.Value,
+                new MalfAiCaptureEvent { Target = spare }, predicted: false), Is.False);
+            Assert.That(_rule.Target, Is.Null);
+            Assert.That(_rule.Captures, Is.EqualTo(captures));
+            Assert.That(_rule.Links.Keys, Is.EquivalentTo(apcs));
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.False);
+            AssertVictory(MalfAiRoute.Extraction);
+        });
     }
 
     private async Task CheckCaptureAndShop()
@@ -1847,14 +1953,14 @@ public sealed partial class MalfAiTest : GameTest
             Capture();
         });
         await RunSeconds(1.3f);
-        await Server.WaitAssertion(StartFinale);
+        // Exercise the initial progression, not a second capture after a completed objective.
         await RunSeconds(4.2f);
         await Client.WaitAssertion(() =>
         {
             AssertDisplay(true);
             var window = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
             Assert.That(window.FindControl<Button>("Monitor").Disabled, Is.False);
-            Assert.That(window.FindControl<Button>("ToggleLink").Visible, Is.False);
+            Assert.That(window.FindControl<Button>("ToggleLink").Visible, Is.True);
             Assert.That(window.FindControl<RichTextLabel>("Balance").Text, Does.Contain("4 / 4"));
             var culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
             try
@@ -1882,11 +1988,11 @@ public sealed partial class MalfAiTest : GameTest
         {
             Assert.That(SComp<AccessReaderComponent>(_apc).AccessLog.Count, Is.LessThanOrEqualTo(accessCount + 2));
             Assert.That(_role.Cpu, Is.EqualTo(4));
-            Assert.That(_role.Completed, Is.True);
-            _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
+            Assert.That(_role.Completed, Is.False);
+            _rule.Window!.HandleMessage(new MalfAiTransmitMessage(DeceptionState().GetFinaleTargets()));
             Assert.That(_rule.Finalizing, Is.False);
             var mind = SComp<MindComponent>(_mind);
-            Assert.That(SEntMan.System<SharedObjectivesSystem>().GetProgress(mind.Objectives.Single(), (_mind, mind)), Is.EqualTo(1));
+            Assert.That(SEntMan.System<SharedObjectivesSystem>().GetProgress(mind.Objectives.Single(), (_mind, mind)), Is.EqualTo(0));
             var summary = new ObjectivesTextGetInfoEvent([], string.Empty);
             SEntMan.EventBus.RaiseLocalEvent(_ruleId, ref summary);
             Assert.That(summary.Minds.Single().Item1, Is.EqualTo(_mind));
@@ -1950,7 +2056,7 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
             Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
             Assert.That(SComp<PowerNetworkBatteryComponent>(_apc).NetworkBattery.CurrentStorage, Is.Positive);
-            Assert.That(_role.Completed, Is.True);
+            Assert.That(_role.Completed, Is.False);
             Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
             Assert.That(_role.Accelerator, Is.True, "The accelerator stays after links fall below its unlock.");
             _rule.CpuCapacity = 12;
@@ -2127,10 +2233,27 @@ public sealed partial class MalfAiTest : GameTest
         window.Close();
     }
 
+    // Tests of timers, races, repairs and recovery supply already prepared fragments.
+    // MalfAiExtractionTest exercises the actual collection UI, vision and district validation.
+    private void PrepareFinaleFragments()
+    {
+        _rule.RequiredFragmentCount = Math.Min(3, _rule.Required);
+        _rule.PhysicalFragmentSources = true;
+        _rule.Fragments.Clear();
+        var system = SEntMan.System<MalfAiRuleSystem>();
+        foreach (var source in _rule.FinaleLinks.Take(_rule.RequiredFragmentCount))
+        {
+            var area = system.GetFragmentSourceArea(_rule, source);
+            Assert.That(area, Is.Not.Null);
+            _rule.Fragments[source] = area!.Value.Id;
+        }
+    }
+
     private void StartFinale()
     {
         OpenShop();
-        _rule.Window!.HandleMessage(new MalfAiStartMessage(DeceptionState().GetFinaleTargets()));
+        PrepareFinaleFragments();
+        Transmit();
         Assert.That(_rule.Finalizing, Is.True);
     }
 
