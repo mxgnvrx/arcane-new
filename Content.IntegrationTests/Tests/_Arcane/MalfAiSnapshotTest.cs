@@ -14,10 +14,12 @@ using RecoveryAction = Content.Shared.DoAfter.DoAfter;
 using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.GameTicking;
+using Content.Shared.Ghost.Components;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Intellicard;
 using Content.Shared.Lock;
 using Content.Shared.Mind;
+using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Power.EntitySystems;
@@ -26,6 +28,7 @@ using Content.Shared.SurveillanceCamera;
 using Content.Shared.Verbs;
 using Content.Shared.Wires;
 using Robust.Shared.Containers;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Utility;
@@ -262,6 +265,94 @@ public sealed partial class MalfAiTest
             Assert.That(SnapshotCountIntellicards(), Is.Zero);
             Assert.That(SEntMan.Deleted(_core), Is.True);
             Assert.That(SEntMan.Deleted(_brain), Is.True);
+        });
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task SnapshotExpiresOnTransferEvenIfAssignmentSurvives(bool missingContainer, bool paused)
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        await Server.WaitAssertion(() => server = SpawnSnapshotServer());
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            Assert.That(_rule.SnapshotServer, Is.EqualTo(server));
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            meta.SetEntityPaused(uid, paused);
+            if (missingContainer)
+                SEntMan.RemoveComponent<MindContainerComponent>(_brain);
+
+            var minds = SEntMan.System<SharedMindSystem>();
+            minds.TransferTo(_mind, null, createGhost: true);
+            var ghost = SComp<MindComponent>(_mind).OwnedEntity;
+            Assert.That(ghost, Is.Not.Null);
+            Assert.That(SEntMan.HasComponent<GhostComponent>(ghost!.Value), Is.True);
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.True);
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.False);
+            Assert.That(_rule.SnapshotRecorded, Is.True);
+            Assert.That(_rule.SnapshotUsed, Is.False);
+
+            minds.TransferTo(_mind, _brain);
+            meta.SetEntityPaused(uid, false);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Brain, Is.EqualTo(_brain));
+            Assert.That(_rule.SnapshotServer, Is.Null);
+            Assert.That(FindSnapshotPrepareVerb(server), Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task PausedVisitReleasesControlButKeepsSnapshotOnOriginalBrain()
+    {
+        await StartSabotage();
+        EntityUid server = default;
+        await Server.WaitAssertion(() => server = SpawnSnapshotServer());
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            PrepareSnapshotViaVerb(server);
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            var window = _rule.Window;
+            Assert.That(window, Is.Not.Null);
+            meta.SetEntityPaused(uid, true);
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Shop!.Value)!.Value,
+                predicted: false), Is.False);
+            Assert.That(Actions.PerformAction(_brain, Actions.GetAction(_rule.Capture!.Value)!.Value,
+                new MalfAiCaptureEvent { Target = _apc }, predicted: false), Is.False);
+            Assert.That(_rule.Window, Is.SameAs(window));
+
+            var minds = SEntMan.System<SharedMindSystem>();
+            var body = SpawnAtCenter("MobHuman");
+            minds.Visit(_mind, body);
+            Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(body));
+            Assert.That(SComp<MindComponent>(_mind).OwnedEntity, Is.EqualTo(_brain));
+            Assert.That(_rule.Brain, Is.Null);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(ActionCount(body), Is.Zero);
+            minds.UnVisit(_mind);
+            Assert.That(ServerSession.AttachedEntity, Is.EqualTo(_brain));
+            Assert.That(ActionCount(_brain), Is.Zero);
+            meta.SetEntityPaused(uid, false);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.SnapshotServer, Is.EqualTo(server));
+            Assert.That(SEntMan.HasComponent<MalfAiSnapshotComponent>(server), Is.True);
         });
     }
 

@@ -404,7 +404,7 @@ public sealed partial class MalfAiTest
             var state = new MalfAiState
             {
                 Specialization = MalfAiSpecialization.None,
-                Cpu = 50, Capacity = 80, Links = 1, Required = 4, HoldRemaining = 180,
+                Cpu = 50, Capacity = 80, Links = 1, LiveLinks = 1, Required = 4, HoldRemaining = 180,
                 FinaleCount = 1, FinaleLimit = 6,
                 AcceleratorUnlock = 3, LockdownUnlock = 2,
                 MonitorCost = 10, AcceleratorCost = 18, LightsCost = 12, LockdownCost = 20, CamerasCost = 15,
@@ -505,7 +505,11 @@ public sealed partial class MalfAiTest
             {
                 state.Specialization = MalfAiSpecialization.Stealth;
                 state.IncomeInterval = 20;
-                state.Links = 1;
+                // Two breakers are off, but the network has not pruned the links yet.
+                state.Links = 3;
+                state.LiveLinks = 1;
+                state.ProtocolUnlock = 2;
+                state.ProtocolCost = 10;
                 state.Cpu = 50;
                 state.AcceleratorUnlock = 3;
                 state.LockdownUnlock = 2;
@@ -520,6 +524,18 @@ public sealed partial class MalfAiTest
                 Assert.That(accelerator.Disabled, Is.True);
                 Assert.That(lockdown.Text, Does.Contain("1 / 2"));
                 Assert.That(accelerator.Text, Does.Contain("1 / 3"));
+                var protocol = window.FindControl<Button>("Protocol");
+                Assert.That(protocol.Disabled, Is.True);
+                Assert.That(protocol.Text, Does.Contain("1 / 2"));
+                Assert.That(window.FindControl<RichTextLabel>("Balance").Text,
+                    Is.EqualTo(loc.GetString("malf-ai-cpu", ("cpu", 50), ("capacity", 80),
+                        ("links", 3), ("interval", 20), ("limit", 5))));
+                foreach (var name in new[] { "LockdownReason", "AcceleratorReason", "ProtocolReason" })
+                {
+                    Assert.That(window.FindControl<RichTextLabel>(name).Text,
+                        Is.EqualTo(loc.GetString("malf-ai-ui-reason-links", ("count", 1),
+                            ("required", name == "AcceleratorReason" ? 3 : 2))), name);
+                }
 
                 foreach (var language in new[] { "en-US", "ru-RU" })
                 {
@@ -537,13 +553,15 @@ public sealed partial class MalfAiTest
                         ("normal", 15), ("fast", 9), ("required", 3))));
                 }
 
-                state.Links = 2;
+                state.LiveLinks = 2;
+                state.CanBuyProtocol = true;
                 window.UpdateState(state);
+                Assert.That(protocol.Disabled, Is.False);
                 Assert.That(lockdown.Disabled, Is.False);
                 Assert.That(accelerator.Disabled, Is.True);
                 Assert.That(accelerator.Text, Does.Contain("2 / 3"));
 
-                state.Links = 3;
+                state.LiveLinks = 3;
                 state.Cpu = 10;
                 state.SnapshotCost = 20;
                 window.UpdateState(state);
@@ -570,6 +588,8 @@ public sealed partial class MalfAiTest
 
                 state.Accelerator = true;
                 state.Links = 1;
+                state.LiveLinks = 1;
+                state.CanBuyProtocol = false;
                 window.UpdateState(state);
                 Assert.That(accelerator.Text, Is.EqualTo(loc.GetString("malf-ai-accelerator-installed")));
                 Assert.That(accelerator.Disabled, Is.True);
@@ -582,6 +602,8 @@ public sealed partial class MalfAiTest
                 state.CaptureDuration = 12;
                 state.AcceleratedDuration = 7;
                 state.Required = 1;
+                state.ProtocolUnlock = 1;
+                state.CanBuyProtocol = true;
                 state.AcceleratorUnlock = 1;
                 state.LockdownUnlock = 1;
                 window.UpdateState(state);
@@ -600,6 +622,8 @@ public sealed partial class MalfAiTest
 
                 state.Specialization = MalfAiSpecialization.Control;
                 state.Cpu = 5;
+                state.ProtocolUnlock = 2;
+                state.CanBuyProtocol = false;
                 state.Links = 1;
                 state.Required = 2;
                 state.HoldRemaining = 180;
@@ -632,6 +656,8 @@ public sealed partial class MalfAiTest
 
                 state.Cpu = 25;
                 state.Links = 2;
+                state.LiveLinks = 2;
+                state.CanBuyProtocol = true;
                 state.CamerasRemaining = 12;
                 state.Sectors = [med, engKey];
                 SelectShopTab(window, ShopTab.Finale);
@@ -701,8 +727,10 @@ public sealed partial class MalfAiTest
                 Assert.That(network.Text, Is.EqualTo(loc.GetString("malf-ai-network-ready",
                     ("count", state.FinaleCount), ("required", state.Required), ("seconds", state.HoldRemaining))));
                 state.Finalizing = true;
+                state.CanBuyProtocol = false;
                 state.HoldRemaining = 175;
                 state.Links = 3;
+                state.LiveLinks = 3;
                 state.Sectors = [medKey, engKey, sci];
                 window.UpdateState(state);
                 Assert.That(start.Disabled, Is.True);
@@ -736,6 +764,11 @@ public sealed partial class MalfAiTest
                 state.HoldRemaining = 0;
                 state.Sectors = [med, eng, sci];
                 window.UpdateState(state);
+                Assert.That(accelerator.Disabled, Is.False);
+                Assert.That(lockdown.Disabled, Is.False);
+                Assert.That(protocol.Disabled, Is.True);
+                Assert.That(window.FindControl<RichTextLabel>("ProtocolReason").Text,
+                    Is.EqualTo(loc.GetString("malf-ai-ui-reason-protocol-completed")));
                 Assert.That(start.Disabled, Is.True);
                 Assert.That(toggle.Visible, Is.False);
                 Assert.That(hint.Visible, Is.False);

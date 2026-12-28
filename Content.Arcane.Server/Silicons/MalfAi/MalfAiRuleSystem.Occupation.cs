@@ -202,8 +202,7 @@ public sealed partial class MalfAiRuleSystem
             rule.Cured || rule.Outcome != MalfAiOutcome.Pending || rule.Brain is not { } brain ||
             !TryActive(brain, out var current, out var role) || current != rule || role.Completed ||
             Timing.CurTime >= occupation.ActiveUntil ||
-            !TryMajorDomain(rule, occupation.Apc, out var domain, out var sources) ||
-            !ReferenceEquals(occupation.Domain, domain) || !occupation.SourceApcs.SequenceEqual(sources) ||
+            !TryResolveMajorDomain(rule, occupation.Apc, out _, occupation.SourceApcs, occupation.Domain) ||
             IsRemoving(occupation.Node) || Paused(occupation.Node) || IsRemoving(occupation.Grid) ||
             !TryComp<MalfAiOccupationNodeComponent>(occupation.Node, out var marker) ||
             !ReferenceEquals(marker.Occupation, occupation))

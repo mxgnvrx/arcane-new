@@ -19,14 +19,27 @@ public sealed partial class MalfAiBorgWindow : FancyWindow
     {
         RobustXamlLoader.Load(this);
         IoCManager.InjectDependencies(this);
-        AcceptButton.OnPressed += _ => SubmitResponse(true);
-        DeclineButton.OnPressed += _ => SubmitResponse(false);
-        LeaveButton.OnPressed += _ => SubmitResponse(false);
+        AcceptButton.OnPressed += _ =>
+        {
+            if (!AcceptButton.Disabled)
+                SubmitResponse(true, forLinked: false);
+        };
+        DeclineButton.OnPressed += _ =>
+        {
+            if (!DeclineButton.Disabled)
+                SubmitResponse(false, forLinked: false);
+        };
+        LeaveButton.OnPressed += _ =>
+        {
+            if (!LeaveButton.Disabled)
+                SubmitResponse(false, forLinked: true);
+        };
     }
 
-    private void SubmitResponse(bool accept)
+    private void SubmitResponse(bool accept, bool forLinked)
     {
-        if (Disposed || _state is not { Valid: true } state || _submittedRevision == state.Revision)
+        if (Disposed || _state is not { Valid: true } state || state.Linked != forLinked ||
+            _submittedRevision == state.Revision)
             return;
 
         if (state.Linked && accept)

@@ -139,6 +139,21 @@ public sealed partial class MalfAiRuleSystem
         }
     }
 
+    private ApcPowerProviderComponent? BlackoutProvider(EntityUid uid, MalfAiBlackoutComponent effect) =>
+        FinaleDomainStillIntact(uid, effect) ? CompOrNull<ApcPowerProviderComponent>(uid) : null;
+
+    private bool HasRemainingBlackout(MalfAiRuleComponent rule)
+    {
+        var query = AllEntityQuery<MalfAiBlackoutComponent>();
+        while (query.MoveNext(out var uid, out var effect))
+        {
+            if (effect.Rule == rule && !IsRemoving(uid) && BlackoutProvider(uid, effect) != null)
+                return true;
+        }
+
+        return false;
+    }
+
     private void TickBlackout(MalfAiRuleComponent rule)
     {
         if (!HasLiveStation(rule.Station))
@@ -160,8 +175,7 @@ public sealed partial class MalfAiRuleSystem
 
             // It is a committed station incident, independent of the AI's current installation.
             // A reset of ANY feeder, or a rebuilt/split/merged domain, forgives that contour.
-            if (!FinaleDomainStillIntact(uid, effect) ||
-                !TryComp<ApcPowerProviderComponent>(uid, out var provider))
+            if (BlackoutProvider(uid, effect) is not { } provider)
             {
                 RemComp<MalfAiBlackoutComponent>(uid);
                 continue;

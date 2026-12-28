@@ -103,6 +103,7 @@ public sealed partial class MalfAiEui : BaseEui
     [Dependency] private IPlayerManager _player = default!;
 
     private readonly MalfAiWindow _window = new();
+    private bool _closed;
 
     public override void Opened()
     {
@@ -123,64 +124,82 @@ public sealed partial class MalfAiEui : BaseEui
         _window.SelectedApcChanged += OnSelectedApcChanged;
         _window.JumpToCore += JumpToCore;
         _window.OpenCrewMap += OpenCrewMap;
+        if (_systems.TryGetEntitySystem<ActionsSystem>(out var actions))
+            actions.ActionsUpdated += RefreshNavigation;
         if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
             _window.SetPreferredApc(selection.GetRemembered(), selection.RequiresSelection);
         RefreshNavigation();
         _window.OpenCentered();
     }
 
-    private void RequestClose() => SendMessage(new CloseEuiMessage());
+    private void RequestClose()
+    {
+        if (_closed)
+            return;
 
-    private void Specialize(MalfAiSpecialization specialization) => SendMessage(new MalfAiSpecializeMessage(specialization));
+        _closed = true;
+        SendMessage(new CloseEuiMessage());
+    }
 
-    private void Purchase(MalfAiModule module) => SendMessage(new MalfAiPurchaseMessage(module));
+    private void SendIfOpen(EuiMessageBase message)
+    {
+        if (!_closed)
+            SendMessage(message);
+    }
 
-    private void StartFinale(NetEntity[] targets) => SendMessage(new MalfAiStartMessage(targets));
+    private void Specialize(MalfAiSpecialization specialization) => SendIfOpen(new MalfAiSpecializeMessage(specialization));
 
-    private void StartTransmission(NetEntity[] targets) => SendMessage(new MalfAiTransmitMessage(targets));
+    private void Purchase(MalfAiModule module) => SendIfOpen(new MalfAiPurchaseMessage(module));
 
-    private void SelectLink(NetEntity apc, bool selected) => SendMessage(new MalfAiSelectMessage(apc, selected));
+    private void StartFinale(NetEntity[] targets) => SendIfOpen(new MalfAiStartMessage(targets));
 
-    private void CollectFragment(NetEntity apc) => SendMessage(new MalfAiCollectMessage(apc));
+    private void StartTransmission(NetEntity[] targets) => SendIfOpen(new MalfAiTransmitMessage(targets));
 
-    private void PreviewOccupation(NetEntity apc) => SendMessage(new MalfAiOccupationPreviewMessage(apc));
+    private void SelectLink(NetEntity apc, bool selected) => SendIfOpen(new MalfAiSelectMessage(apc, selected));
+
+    private void CollectFragment(NetEntity apc) => SendIfOpen(new MalfAiCollectMessage(apc));
+
+    private void PreviewOccupation(NetEntity apc) => SendIfOpen(new MalfAiOccupationPreviewMessage(apc));
 
     private void StartOccupation(NetEntity apc, Guid previewId) =>
-        SendMessage(new MalfAiAbilityMessage(MalfAiModule.Occupation, apc, occupationPreviewId: previewId));
+        SendIfOpen(new MalfAiAbilityMessage(MalfAiModule.Occupation, apc, occupationPreviewId: previewId));
 
-    private void ScanDevices(NetEntity apc) => SendMessage(new MalfAiDeviceListMessage(apc));
+    private void ScanDevices(NetEntity apc) => SendIfOpen(new MalfAiDeviceListMessage(apc));
 
     private void UseDevice(NetEntity device, NetEntity source, Guid previewId) =>
-        SendMessage(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation, device, source, devicePreviewId: previewId));
+        SendIfOpen(new MalfAiAbilityMessage(MalfAiModule.DeviceIsolation, device, source, devicePreviewId: previewId));
 
-    private void UseAbility(MalfAiModule module, NetEntity apc) => SendMessage(new MalfAiAbilityMessage(module, apc));
+    private void UseAbility(MalfAiModule module, NetEntity apc) => SendIfOpen(new MalfAiAbilityMessage(module, apc));
 
-    private void InviteBorg(NetEntity apc) => SendMessage(new MalfAiBorgInviteMessage(apc));
+    private void InviteBorg(NetEntity apc) => SendIfOpen(new MalfAiBorgInviteMessage(apc));
 
-    private void CancelBorg() => SendMessage(new MalfAiBorgCancelMessage());
+    private void CancelBorg() => SendIfOpen(new MalfAiBorgCancelMessage());
 
     private void OnSelectedApcChanged(NetEntity? apc)
     {
-        if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
+        if (!_closed && _systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
             selection.Remember(apc, _window.RequiresSelection);
     }
 
     private void JumpToCore()
     {
-        if (TryFindAction(IsJumpToCoreAction, out var action, out _, out var enabled) &&
+        if (!_closed && TryFindAction(IsJumpToCoreAction, out var action, out _, out var enabled) &&
             enabled && _systems.TryGetEntitySystem<ActionsSystem>(out var actions))
             actions.TriggerAction(action);
     }
 
     private void OpenCrewMap()
     {
-        if (TryFindAction(IsCrewMapAction, out var action, out _, out var enabled) &&
+        if (!_closed && TryFindAction(IsCrewMapAction, out var action, out _, out var enabled) &&
             enabled && _systems.TryGetEntitySystem<ActionsSystem>(out var actions))
             actions.TriggerAction(action);
     }
 
     private void RefreshNavigation()
     {
+        if (_closed)
+            return;
+
         TryFindAction(IsJumpToCoreAction, out _, out var hasCore, out var canCore);
         TryFindAction(IsCrewMapAction, out _, out var hasCrewMap, out var canCrewMap);
         _window.SetNavigationAvailability(hasCore, canCore, hasCrewMap, canCrewMap);
@@ -217,7 +236,7 @@ public sealed partial class MalfAiEui : BaseEui
 
     public override void HandleState(EuiStateBase state)
     {
-        if (state is not MalfAiState data)
+        if (_closed || state is not MalfAiState data)
             return;
 
         if (data.Capacity <= 0)
@@ -225,6 +244,7 @@ public sealed partial class MalfAiEui : BaseEui
             if (_systems.TryGetEntitySystem<MalfAiSelectionSystem>(out var selection))
                 selection.Clear();
             _window.Close();
+            RequestClose();
             return;
         }
 
@@ -241,6 +261,9 @@ public sealed partial class MalfAiEui : BaseEui
 
     public override void Closed()
     {
+        _closed = true;
+        if (_systems.TryGetEntitySystem<ActionsSystem>(out var actions))
+            actions.ActionsUpdated -= RefreshNavigation;
         _window.OnClose -= RequestClose;
         _window.Specialize -= Specialize;
         _window.Purchase -= Purchase;

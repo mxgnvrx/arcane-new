@@ -32,6 +32,7 @@ using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Light.Components;
 using Content.Shared.Lock;
 using Content.Shared.Mind;
+using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Objectives.Systems;
@@ -518,9 +519,11 @@ public sealed partial class MalfAiTest : GameTest
         });
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task BackupRestoresOnlySurvivingActionsWhenPowerReturns(bool expired)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task BackupRestoresOnlySurvivingActionsWhenPowerReturns(bool expired, bool detached)
     {
         await StartNetwork();
         var power = SEntMan.System<SharedPowerReceiverSystem>();
@@ -541,7 +544,15 @@ public sealed partial class MalfAiTest : GameTest
             var actions = _rule.BackupActions!.Value;
             shop = actions.Shop;
             capture = actions.Capture;
-            SEntMan.QueueDeleteEntity(shop);
+            if (detached)
+            {
+                SEntMan.System<ActionContainerSystem>().RemoveAction(shop);
+                Assert.That(Actions.GetAction(shop)!.Value.Comp.Container, Is.Null);
+                Actions.GrantContainedAction(_brain, _brain, capture);
+                Assert.That(Actions.GetAction(capture)!.Value.Comp.AttachedEntity, Is.EqualTo(_brain));
+            }
+            else
+                SEntMan.QueueDeleteEntity(shop);
             power.SetNeedsPower(_core, false);
         });
         await RunTicksSync(4);
@@ -766,8 +777,9 @@ public sealed partial class MalfAiTest : GameTest
         });
     }
 
-    [Test]
-    public async Task RapidBreakerResetInterruptsCaptureAndFinaleOnlyAfterAccessIsGranted()
+    [TestCase(false, TestName = nameof(RapidBreakerResetInterruptsCaptureAndFinaleOnlyAfterAccessIsGranted))]
+    [TestCase(true)]
+    public async Task RapidBreakerResetInterruptsCaptureAndFinaleOnlyAfterAccessIsGranted(bool paused)
     {
         await StartNetwork();
         await Server.WaitAssertion(() =>
@@ -775,6 +787,9 @@ public sealed partial class MalfAiTest : GameTest
             Specialize(MalfAiSpecialization.Control);
             Capture();
             Assert.That(_rule.Target, Is.EqualTo(_apc));
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            meta.SetEntityPaused(uid, paused);
             var user = SpawnAtCenter("MobHuman");
             void Toggle() => SEntMan.EventBus.RaiseLocalEvent(_apc, new ApcToggleMainBreakerMessage { Actor = user });
             Toggle();
@@ -784,6 +799,7 @@ public sealed partial class MalfAiTest : GameTest
             Toggle();
             Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.True);
             Assert.That(_rule.Target, Is.Null);
+            meta.SetEntityPaused(uid, false);
         });
         await RunSeconds(0.6f);
         await Server.WaitAssertion(Capture);
@@ -791,6 +807,9 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             StartFinale();
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            meta.SetEntityPaused(uid, paused);
             var user = SpawnAtCenter("MobHuman");
             for (var i = 0; i < 2; i++)
                 SEntMan.EventBus.RaiseLocalEvent(_apc, new ApcToggleMainBreakerMessage { Actor = user });
@@ -800,6 +819,8 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(_rule.Links, Is.Empty);
             Assert.That(_rule.FinaleLinks, Is.Empty);
             Assert.That(_role.Completed, Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
+            meta.SetEntityPaused(uid, false);
         });
     }
 
@@ -1240,8 +1261,111 @@ public sealed partial class MalfAiTest : GameTest
             won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task DisablingPausedRuleEndsAssignmentAndPreservesResult(bool won)
+    {
+        await StartSabotage();
+        if (won)
+        {
+            await Server.WaitAssertion(() =>
+            {
+                _rule.HoldDuration = 0.001f;
+                StartFinale();
+            });
+            await RunTicksSync(3);
+            await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Takeover));
+        }
+
+        var expected = won ? MalfAiOutcome.Won : MalfAiOutcome.Cancelled;
+        await Server.WaitAssertion(() =>
+        {
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            meta.SetEntityPaused(uid, true);
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+            meta.SetEntityPaused(uid, false);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+            Assert.That(_rule.Outcome, Is.EqualTo(expected));
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Window, Is.Null);
+            AssertNoRole();
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, true);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            AssertNoRole();
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            EndRoundWithReport();
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => AssertReportedOutcome(
+            expected, won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PausedRuleReleasesControlOnDeathOrHeldRemoval(bool removeHeld)
+    {
+        await StartSabotage();
+        await Server.WaitAssertion(() =>
+        {
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            meta.SetEntityPaused(uid, true);
+            if (removeHeld)
+                SEntMan.RemoveComponent<StationAiHeldComponent>(_brain);
+            else
+                SEntMan.System<MobStateSystem>().ChangeMobState(_brain, MobState.Dead);
+
+            Assert.That(_rule.Brain, Is.Null);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiLinkedComponent>(_apc), Is.False);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            meta.SetEntityPaused(uid, false);
+        });
+    }
+
     [Test]
-    public async Task DeletingBrainWhileVisitingCrewDoesNotTransferMalfRole()
+    public async Task ReconnectingWhilePausedDoesNotRestoreControlUntilResume()
+    {
+        await StartSabotage();
+        EntityUid uid = default;
+        var cpu = 0;
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.HandleMessage(new MalfAiPurchaseMessage(MalfAiModule.Accelerator));
+            Assert.That(_role.Accelerator, Is.True);
+            cpu = _role.Cpu;
+            uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            SEntMan.System<MetaDataSystem>().SetEntityPaused(uid, true);
+        });
+        await CheckDisconnect(cpu, uid);
+    }
+
+    [Test]
+    public async Task MissingOldMindContainerDoesNotLetCrewInheritTheAssignment()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            var body = SpawnAtCenter("MobHuman");
+            SEntMan.RemoveComponent<MindContainerComponent>(_brain);
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.True);
+            SEntMan.System<SharedMindSystem>().TransferTo(_mind, body);
+            Assert.That(SComp<MindComponent>(_mind).OwnedEntity, Is.EqualTo(body));
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task VisitingCrewKeepsAssignmentOnlyIfTheBrainSurvives(bool deleteBrain)
     {
         await StartNetwork();
         await Server.WaitAssertion(() =>
@@ -1252,6 +1376,14 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(body));
             Assert.That(SComp<MindComponent>(_mind).OwnedEntity, Is.EqualTo(_brain));
             Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.True);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            Assert.That(ActionCount(body), Is.Zero);
+            if (!deleteBrain)
+            {
+                minds.UnVisit(_mind);
+                Assert.That(ServerSession.AttachedEntity, Is.EqualTo(_brain));
+                return;
+            }
 
             SEntMan.DeleteEntity(_brain);
             Assert.That(SComp<MindComponent>(_mind).OwnedEntity, Is.EqualTo(body));
@@ -1260,7 +1392,18 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(ActionCount(body), Is.Zero);
         });
         await RunTicksSync(3);
-        await Server.WaitAssertion(() => Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.EqualTo(!deleteBrain));
+            if (deleteBrain)
+                return;
+
+            Assert.That(_rule.Brain, Is.EqualTo(_brain));
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind, out var role), Is.True);
+            Assert.That(role!.Value.Owner, Is.EqualTo(_rule.Role));
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            AssertObjectiveProgress(0);
+        });
     }
 
     [Test]
@@ -1898,6 +2041,11 @@ public sealed partial class MalfAiTest : GameTest
             Capture();
         });
         await RunSeconds(0.7f);
+        await CheckDisconnect(cpu);
+    }
+
+    private async Task CheckDisconnect(int cpu, EntityUid? pausedRule = null)
+    {
         var name = ServerSession!.Name;
         var net = Client.ResolveDependency<IClientNetManager>();
         await Client.WaitPost(() => net.ClientDisconnect("Malf AI network test"));
@@ -1917,9 +2065,21 @@ public sealed partial class MalfAiTest : GameTest
         await Client.WaitPost(() => net.ClientConnect(null!, 0, name));
         await RunTicksSync(20);
         await RunUntilSynced();
+        if (pausedRule is { } uid)
+        {
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(_brain));
+                Assert.That(ActionCount(_brain), Is.Zero);
+                Assert.That(_rule.Window, Is.Null);
+                SEntMan.System<MetaDataSystem>().SetEntityPaused(uid, false);
+            });
+            await RunTicksSync(3);
+        }
         await Server.WaitAssertion(() =>
         {
             Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            Assert.That(_rule.Links, Is.Empty);
             Assert.That(_role.Specialization, Is.EqualTo(MalfAiSpecialization.Control));
             Assert.That(_role.Accelerator, Is.True);
         });

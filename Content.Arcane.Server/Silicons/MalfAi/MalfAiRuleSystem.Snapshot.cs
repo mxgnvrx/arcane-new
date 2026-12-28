@@ -74,13 +74,16 @@ public sealed partial class MalfAiRuleSystem
     internal static int SnapshotActivationCpuLoss(int cpu) =>
         cpu <= 0 ? 0 : (cpu + 1) / 2;
 
-    private void OnSnapshotMindRemoved(Entity<MindComponent> ent, ref MindGotRemovedEvent args)
+    private void OnSnapshotMindRemoved(Entity<MindComponent> ent, ref MindGotRemovedEvent args) =>
+        ClearMindSnapshots(ent.Owner);
+
+    private void ClearMindSnapshots(EntityUid mind)
     {
-        // Moving the same brain to a card preserves the backup. Transferring its mind does not.
-        var rules = QueryActiveRules();
+        // Carding and visiting preserve the owned brain. A mind transfer invalidates its backup.
+        var rules = QueryRulesForCleanup();
         while (rules.MoveNext(out _, out var rule, out _, out _))
         {
-            if (rule.Mind == ent.Owner && rule.SnapshotServer != null)
+            if (rule.Mind == mind)
                 ClearSnapshot(rule);
         }
     }

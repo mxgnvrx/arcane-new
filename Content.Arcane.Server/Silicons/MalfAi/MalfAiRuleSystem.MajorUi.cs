@@ -18,7 +18,6 @@ public sealed partial class MalfAiRuleSystem
         if (role.Specialization == MalfAiSpecialization.None || role.Completed)
             return;
 
-        state.LiveLinks = ActiveLinks(rule);
         var isolation = SecondsLeft(rule.MajorIsolationReady);
         state.Operations =
         [
@@ -144,7 +143,8 @@ public sealed partial class MalfAiRuleSystem
             window.DeviceNetwork is { } network &&
             TryGetEntity(request.Apc, out var uid) && uid is { } receiver &&
             TryComp<ApcPowerReceiverComponent>(receiver, out var power) &&
-            MajorReceiverInSector(rule, receiver, apc, power, window.DeviceSources, network))
+            MajorReceiverInSector(rule, receiver, apc, power, window.DeviceSources, network) &&
+            power.Powered && _power.IsPoweredCalculate(power) && MajorMachinePriority(receiver) >= 0)
         {
             source = apc;
             return true;

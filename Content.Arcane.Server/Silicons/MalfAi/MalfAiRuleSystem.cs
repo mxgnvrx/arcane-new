@@ -61,6 +61,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         UpdatesAfter.Add(typeof(DoAfterSystem));
         Subs.CVar(_config, ArcaneCVars.MalfAiEnabled, OnEnabledChanged);
         SubscribeLocalEvent<MindContainerComponent, BeforeMindRemovedMessage>(OnBeforeMindRemoved);
+        SubscribeLocalEvent<MindComponent, MindGotAddedEvent>(OnMindGotAdded);
         SubscribeLocalEvent<RoleRemovedEvent>(OnRoleRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, ComponentShutdown>(OnRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, PlayerDetachedEvent>(OnDetached);
@@ -88,7 +89,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
 
     private void OnOccupationEnabledChanged(bool enabled)
     {
-        var rules = QueryActiveRules();
+        var rules = QueryRulesForCleanup();
         while (rules.MoveNext(out _, out var rule, out _, out _))
         {
             if (!enabled)
@@ -100,12 +101,16 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         }
     }
 
+    // Pausing a rule stops its ticks, but must not defer revocation of the assignment.
+    private AllEntityQueryEnumerator<MalfAiRuleComponent, ActiveGameRuleComponent, GameRuleComponent> QueryRulesForCleanup() =>
+        AllEntityQuery<MalfAiRuleComponent, ActiveGameRuleComponent, GameRuleComponent>();
+
     private void OnEnabledChanged(bool enabled)
     {
         if (enabled)
             return;
 
-        var rules = QueryActiveRules();
+        var rules = QueryRulesForCleanup();
         while (rules.MoveNext(out var uid, out _, out _, out var gameRule))
             GameTicker.EndGameRule((uid, gameRule));
     }
@@ -113,7 +118,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     private void OnRoleRemoved(RoleRemovedEvent args)
     {
         // The role is already gone. Revoke its effects before another system can use them this tick.
-        var rules = QueryActiveRules();
+        var rules = QueryRulesForCleanup();
         while (rules.MoveNext(out var uid, out var rule, out _, out var gameRule))
         {
             if (!rule.Cured && rule.Mind == args.MindId && !args.Mind.MindRoleContainer.Contains(rule.Role))
@@ -127,17 +132,33 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             DisconnectBorg(ent.Owner);
 
         // WipeMind clears OwnedEntity before UserId. Remove the role while it still has a body.
-        // A ghost or a BORIS shell can return to the AI. A new crew body must never inherit the role.
-        // Deleting the AI while visiting another body transfers ownership to that body.
-        if (EntityManager.ShuttingDown || (args.TransferEntity == null && TerminatingOrDeleted(ent.Owner)) ||
-            args.TransferEntity is { } target && (HasComp<GhostComponent>(target) ||
-                HasComp<StationAiHeldComponent>(target) || HasComp<BorisControllerComponent>(target)))
+        if (args.TransferEntity == null && TerminatingOrDeleted(ent.Owner))
             return;
 
-        var rules = QueryActiveRules();
+        CheckMindTransfer(args.Mind.Owner, args.TransferEntity);
+    }
+
+    private void OnMindGotAdded(Entity<MindComponent> ent, ref MindGotAddedEvent args)
+    {
+        // A missing previous container skips both BeforeMindRemovedMessage and MindGotRemovedEvent.
+        if (HasComp<MindContainerComponent>(args.TransferEntity))
+            return;
+
+        ClearMindSnapshots(ent.Owner);
+        CheckMindTransfer(ent.Owner, args.Container.Owner);
+    }
+
+    private void CheckMindTransfer(EntityUid mind, EntityUid? destination)
+    {
+        // A ghost or a BORIS shell can return to the AI. A new crew body must never inherit the role.
+        if (EntityManager.ShuttingDown || destination is { } target && (HasComp<GhostComponent>(target) ||
+            HasComp<StationAiHeldComponent>(target) || HasComp<BorisControllerComponent>(target)))
+            return;
+
+        var rules = QueryRulesForCleanup();
         while (rules.MoveNext(out var uid, out var rule, out _, out var gameRule))
         {
-            if (!rule.Cured && rule.Mind == args.Mind.Owner)
+            if (!rule.Cured && rule.Mind == mind)
                 EndAssignment((uid, gameRule), rule);
         }
     }
@@ -217,8 +238,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
             EnsureComp<MalfAiSnapshotCoreComponent>(core);
             if (rule.BackupActions is { } actions)
             {
-                rule.Shop = RestoreBackupAction(actions.Shop);
-                rule.Capture = RestoreBackupAction(actions.Capture);
+                rule.Shop = RestoreBackupAction(brain, actions.Shop);
+                rule.Capture = RestoreBackupAction(brain, actions.Capture);
                 rule.BackupActions = null;
             }
 
@@ -230,12 +251,23 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         TickBorg(rule, role);
     }
 
-    private EntityUid? RestoreBackupAction(EntityUid action)
+    private EntityUid? RestoreBackupAction(EntityUid brain, EntityUid action)
     {
-        // AddAction would reuse a queued entity that disappears at the end of this tick.
-        if (IsRemoving(action))
+        // AddAction requires a live action in the original container, even after a long outage.
+        if (IsRemoving(action) || _actions.GetAction(action, logError: false) is not { } saved)
             return null;
 
+        if (saved.Comp.Container != brain)
+        {
+            if (saved.Comp.Container == null && saved.Comp.AttachedEntity == null)
+                QueueDel(action);
+            return null;
+        }
+
+        // Re-granting a container can attach this action during backup. AddAction would
+        // remove it again and queue it for deletion if it were already temporary.
+        if (saved.Comp.AttachedEntity != null)
+            _actions.RemoveAction(action);
         _actions.SetTemporary(action, true);
         return action;
     }
@@ -444,15 +476,25 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
     }
 
     private void OnRemoved(Entity<StationAiHeldComponent> ent, ref ComponentShutdown args) =>
-        Release(FindRule(ent.Owner));
+        ReleaseController(ent.Owner);
 
     private void OnDetached(Entity<StationAiHeldComponent> ent, ref PlayerDetachedEvent args) =>
-        Release(FindRule(ent.Owner));
+        ReleaseController(ent.Owner);
 
     private void OnMobState(Entity<StationAiHeldComponent> ent, ref MobStateChangedEvent args)
     {
         if (args.NewMobState != MobState.Alive)
-            Release(FindRule(ent.Owner));
+            ReleaseController(ent.Owner);
+    }
+
+    private void ReleaseController(EntityUid brain)
+    {
+        var rules = QueryRulesForCleanup();
+        while (rules.MoveNext(out var uid, out var rule, out _, out _))
+        {
+            if (rule.Brain == brain && !IsRemoving(uid))
+                Release(rule);
+        }
     }
 
     private void Suspend(MalfAiRuleComponent rule, bool cleanup = false)

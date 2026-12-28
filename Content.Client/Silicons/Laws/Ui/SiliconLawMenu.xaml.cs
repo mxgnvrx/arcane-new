@@ -70,6 +70,14 @@ public sealed partial class SiliconLawMenu : FancyWindow
         }
 
         var law = _queuedLaws.Dequeue().law;
+        // Arcane-Start
+        if (!_entityManager.TryGetComponent<SpeechComponent>(_owner, out _) ||
+            !_entityManager.System<ActionBlockerSystem>().CanSpeak(_owner))
+        {
+            _queuedLaws.Clear();
+            return;
+        }
+        // Arcane-End
         var identifier = law.LawIdentifierOverride ?? $"{law.Order}";
         var lawIdentifier = Loc.GetString("laws-ui-law-header", ("id", identifier));
         var lawDescription = Loc.GetString(law.LawString);
@@ -99,6 +107,7 @@ public sealed partial class SiliconLawMenu : FancyWindow
 
         state.Laws.Sort();
         // Arcane-Start
+        var hadQueued = _queuedLaws.Count > 0;
         _selectedLaws.IntersectWith(state.Laws);
         for (var remaining = _queuedLaws.Count; remaining > 0; remaining--)
         {
@@ -146,6 +155,13 @@ public sealed partial class SiliconLawMenu : FancyWindow
             else
                 _selectedChatChannelIdx = SelectableChatChannels.Count + newIndex;
         }
+
+        if (hadQueued && _queuedLaws.Count == 0)
+        {
+            _nextAllowedAnnouncePress = TimeSpan.Zero;
+            LawAnnounceButton.Disabled = false;
+            LawChatChannelOption.Disabled = false;
+        }
         // Arcane-End
         LawChatChannelOption.Select(_selectedChatChannelIdx);
 
@@ -191,10 +207,22 @@ public sealed partial class SiliconLawMenu : FancyWindow
         }
     }
 
+    // Arcane-Start
+    protected override void ExitedTree()
+    {
+        _queuedLaws.Clear();
+        base.ExitedTree();
+    }
+    // Arcane-End
+
     private void OnLawChatChannelSelected(OptionButton.ItemSelectedEventArgs obj)
     {
+        // Arcane-Edit-Start: Ignore stale or mid-announcement channel selections
+        if (LawChatChannelOption.Disabled || _queuedLaws.Count > 0 || !LawChatChannelOption.TrySelectId(obj.Id))
+            return;
+
         _selectedChatChannelIdx = LawChatChannelOption.GetIdx(obj.Id);
-        LawChatChannelOption.Select(_selectedChatChannelIdx);
+        // Arcane-Edit-End
     }
 
     private void OnLawAnnounceButtonPressed(BaseButton.ButtonEventArgs obj)
@@ -202,7 +230,7 @@ public sealed partial class SiliconLawMenu : FancyWindow
         // If you have no laws selected, or you can't talk, you can't state your laws...
         var cannotSpeak = !_entityManager.TryGetComponent<SpeechComponent>(_owner, out _)
                           || !_entityManager.System<ActionBlockerSystem>().CanSpeak(_owner);
-        if (_selectedLaws.Count < 1 || cannotSpeak)
+        if (_selectedLaws.Count < 1 || cannotSpeak || _timing.CurTime < _nextAllowedAnnouncePress) // Arcane-Edit: no cooldown guard > guard duplicate clicks before FrameUpdate
             return;
 
         var toAnnounce = _selectedLaws.ToList();
@@ -220,5 +248,9 @@ public sealed partial class SiliconLawMenu : FancyWindow
 
         // Disable button until all laws announced, plus an additional cooldown
         _nextAllowedAnnouncePress = _timing.CurTime + totalChatCooldown + AnnounceBaseCooldown;
+        // Arcane-Start
+        LawAnnounceButton.Disabled = true;
+        LawChatChannelOption.Disabled = true;
+        // Arcane-End
     }
 }

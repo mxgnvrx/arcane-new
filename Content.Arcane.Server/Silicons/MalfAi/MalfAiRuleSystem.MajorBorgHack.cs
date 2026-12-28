@@ -107,7 +107,8 @@ public sealed partial class MalfAiRuleSystem
         var borgs = EntityQueryEnumerator<BorgChassisComponent, ActorComponent>();
         while (borgs.MoveNext(out var uid, out _, out _))
         {
-            if (IsRemoving(uid) || !InBorgRange(target, uid) || HasComp<MalfAiBorgHackComponent>(uid) ||
+            if (IsRemoving(uid) || !InBorgRange(target, uid) || !HasComp<SiliconLawBoundComponent>(uid) ||
+                HasComp<MalfAiBorgHackComponent>(uid) ||
                 HasComp<MalfAiBorgLinkComponent>(uid) || FindBorgRule(uid) != null ||
                 !TryBorgIdentity(rule, uid, out var identity))
                 continue;
@@ -142,7 +143,7 @@ public sealed partial class MalfAiRuleSystem
 
     private bool MajorBorgIdentityValid(MalfAiBorgHackComponent hack, MalfAiRuleComponent rule) =>
         rule.Brain == hack.Controller && rule.Outcome == MalfAiOutcome.Pending && rule.BackupUntil == null &&
-        !IsRemoving(rule.Core) && IsLiveLink(rule, hack.Apc) &&
+        !IsRemoving(rule.Core) && IsLiveLink(rule, hack.Apc) && HasComp<SiliconLawBoundComponent>(hack.Identity.Body) &&
         TryBorgIdentity(rule, hack.Identity.Body, out var identity) && identity == hack.Identity &&
         identity.Player == hack.Identity.Player;
 
@@ -210,7 +211,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void RefreshMajorBorgLaws(EntityUid borg)
     {
-        if (TryComp<SiliconLawProviderComponent>(borg, out var provider))
+        if (HasComp<SiliconLawBoundComponent>(borg) && TryComp<SiliconLawProviderComponent>(borg, out var provider))
             _hackLaws.NotifyLawsChanged((borg, provider), provider.LawUploadSound);
     }
 

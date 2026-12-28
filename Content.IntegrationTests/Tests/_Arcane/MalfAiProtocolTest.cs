@@ -60,6 +60,7 @@ public sealed partial class MalfAiTest
             _role.Cpu = 10;
             Assert.That(DeceptionState().CanBuyProtocol, Is.True);
             StartFinale();
+            Assert.That(DeceptionState().LiveLinks, Is.EqualTo(1));
             AssertProtocolRejected();
         });
         await RunSeconds(0.5f);
@@ -67,6 +68,9 @@ public sealed partial class MalfAiTest
         {
             Assert.That(_role.Completed, Is.True);
             Assert.That(_rule.Finalizing, Is.False);
+            var completed = DeceptionState();
+            Assert.That((completed.Completed, completed.Links, completed.LiveLinks), Is.EqualTo((true, 1, 1)));
+            Assert.That(completed.Operations, Is.Empty);
             AssertProtocolRejected();
         });
     }
@@ -91,6 +95,8 @@ public sealed partial class MalfAiTest
             var apcs = SEntMan.System<ApcSystem>();
             Assert.That(DeceptionState().CanBuyProtocol, Is.True);
             apcs.ApcToggleBreaker(second);
+            var interrupted = DeceptionState();
+            Assert.That((interrupted.Links, interrupted.LiveLinks), Is.EqualTo((2, 1)));
             AssertProtocolRejected();
             apcs.ApcToggleBreaker(second);
 

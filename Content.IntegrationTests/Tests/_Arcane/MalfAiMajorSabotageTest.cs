@@ -83,6 +83,51 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task OnlyCurrentDeviceScanIsInvalidatedWhenMachineIsSwitchedOff()
+    {
+        await StartSabotage();
+        var power = SEntMan.System<SharedPowerReceiverSystem>();
+        EntityUid machine = default;
+        Guid previous = default;
+        await Server.WaitAssertion(() =>
+        {
+            machine = SpawnInSector("Autolathe");
+            power.SetNeedsPower(machine, false);
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.HandleMessage(new MalfAiDeviceListMessage(_netApc));
+            previous = DeceptionState().DevicePreviewId;
+            Assert.That(previous, Is.Not.EqualTo(Guid.Empty));
+        });
+        await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            var window = _rule.Window!;
+            window.HandleMessage(new MalfAiDeviceListMessage(_netApc));
+            var scan = DeceptionState();
+            Assert.That(scan.DevicePreviewId, Is.Not.EqualTo(Guid.Empty).And.Not.EqualTo(previous));
+            Assert.That(scan.Devices.Select(x => x.Id), Does.Contain(SEntMan.GetNetEntity(machine)));
+            var balance = (_role.Cpu, _rule.CpuSpent, _rule.MajorIsolationReady);
+
+            power.SetPowerDisabled(machine, true);
+            UseMajorDevice(machine, previewId: previous);
+            Assert.That(DeceptionState().DevicePreviewId, Is.EqualTo(scan.DevicePreviewId));
+
+            UseMajorDevice(machine, previewId: scan.DevicePreviewId);
+            Assert.That(window.PendingStateUpdate, Is.True);
+            var state = DeceptionState();
+            Assert.That(state.DevicePreviewId, Is.EqualTo(Guid.Empty));
+            Assert.That(state.DeviceSector, Is.Null);
+            Assert.That(state.DeviceSources, Is.Empty);
+            Assert.That(state.Devices, Is.Empty);
+            Assert.That((_role.Cpu, _rule.CpuSpent, _rule.MajorIsolationReady), Is.EqualTo(balance));
+            Assert.That(_rule.MajorIsolations, Is.Empty);
+        });
+    }
+
+    [Test]
     public async Task MajorIsolationAffectsTheChosenMachineAndHonorsItsLocalSwitchAfterRecovery()
     {
         await StartSabotage();

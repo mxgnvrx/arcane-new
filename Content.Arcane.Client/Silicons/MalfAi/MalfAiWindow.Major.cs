@@ -21,37 +21,47 @@ public sealed partial class MalfAiWindow
     {
         MajorOperation.OnItemSelected += args =>
         {
-            MajorOperation.SelectId(args.Id);
-            _majorModule = (MalfAiModule) args.Id;
+            if (Disposed || !MajorOperation.TrySelectId(args.Id))
+                return;
+
+            var module = (MalfAiModule) args.Id;
+            if (module is not (MalfAiModule.DeviceIsolation or MalfAiModule.SectorIsolation or
+                MalfAiModule.SectorSilence or MalfAiModule.Bastion or MalfAiModule.BorgHack or MalfAiModule.Occupation))
+                return;
+
+            _majorModule = module;
             RefreshAbilityButtons();
         };
         MajorDevice.OnItemSelected += args =>
         {
-            MajorDevice.SelectId(args.Id);
+            if (Disposed || !MajorDevice.TrySelectId(args.Id))
+                return;
+
             _majorDevice = args.Id > 0 && args.Id <= _majorDevices.Count ? _majorDevices[args.Id - 1].Id : null;
             RefreshAbilityButtons();
         };
         MajorScan.OnPressed += _ =>
         {
-            if (!HasActiveSectorSelection() || _selectedApc is not { } apc || !IsSpecialized())
+            if (Disposed || MajorScan.Disabled || !HasActiveSectorSelection() || _selectedApc is not { } apc || !IsSpecialized())
                 return;
             if (_majorModule == MalfAiModule.Occupation)
                 PreviewOccupation?.Invoke(apc);
-            else
+            else if (_majorModule == MalfAiModule.DeviceIsolation)
                 ScanDevices?.Invoke(apc);
         };
         MajorExecute.OnPressed += _ =>
         {
-            if (MajorExecute.Disabled || !HasActiveSectorSelection() || _selectedApc is not { } apc || !IsSpecialized())
+            if (Disposed || MajorExecute.Disabled || !HasActiveSectorSelection() || _selectedApc is not { } apc || !IsSpecialized())
                 return;
             if (_majorModule == MalfAiModule.DeviceIsolation)
             {
-                if (_majorDevice is { } device && _state is { } scan && scan.DeviceSector == apc)
+                if (_majorDevice is { } device && _state is { } scan &&
+                    scan.DeviceSector == apc && scan.DevicePreviewId != Guid.Empty)
                     UseDevice?.Invoke(device, apc, scan.DevicePreviewId);
             }
             else if (_majorModule == MalfAiModule.Occupation)
             {
-                if (_state is { } state && state.OccupationPreviewApc == apc)
+                if (_state is { OccupationTargetReady: true } state && state.OccupationPreviewApc == apc)
                     StartOccupation?.Invoke(apc, state.OccupationPreviewId);
             }
             else
@@ -95,11 +105,19 @@ public sealed partial class MalfAiWindow
         MajorPanel.Visible = state.Operations.Count > 0 && IsSpecialized() && !state.Completed;
         if (!MajorPanel.Visible)
         {
+            _majorSector = null;
+            _majorDevice = null;
+            _majorDevices.Clear();
+            MajorDevice.Clear();
+            MajorScan.Disabled = true;
+            MajorExecute.Disabled = true;
             MajorOperation.ToolTip = null;
             MajorDevice.ToolTip = null;
             MajorExecute.ToolTip = null;
             MajorExecute.RemoveStyleClass(StyleClass.Negative);
             SetReason(MajorImpact, null);
+            SetReason(MajorWarning, null);
+            SetReason(MajorStatus, null);
             SetReason(MajorDeviceDetails, null);
             return;
         }
@@ -135,7 +153,7 @@ public sealed partial class MalfAiWindow
         }
 
         MajorScan.Visible = isDevice || isOccupation;
-        MajorScan.Disabled = !hasSelection || isOccupation && !state.OccupationCanStart;
+        MajorScan.Disabled = !hasSelection || isOccupation && (!state.OccupationCanStart || state.OccupationStage > 0 || state.Finalizing);
         MajorScan.Text = Loc.GetString(isOccupation ? "malf-ai-major-ui-occupation-check" : "malf-ai-major-ui-scan");
         MajorDevice.Visible = isDevice && hasScan && _majorDevices.Count > 0;
         MajorDevice.ToolTip = MajorDevice.Visible ? MajorDevice.SelectedMetadata as string : null;

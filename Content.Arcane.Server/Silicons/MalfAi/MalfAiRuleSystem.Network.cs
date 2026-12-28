@@ -53,7 +53,7 @@ public sealed partial class MalfAiRuleSystem
 
         RemComp<MalfAiSignalComponent>(uid);
         RemComp<MalfAiBlackoutComponent>(uid);
-        var rules = QueryActiveRules();
+        var rules = QueryRulesForCleanup();
         while (rules.MoveNext(out _, out var rule, out _, out _))
         {
             if (rule.Target == uid && rule.Brain is { } brain)

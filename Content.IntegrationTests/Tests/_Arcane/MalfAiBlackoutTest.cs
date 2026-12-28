@@ -539,6 +539,50 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task LosingLastOwnedGridReleasesSurvivingFuseWithoutRestoringPower()
+    {
+        await WinWithBlackout();
+        await Server.WaitPost(() => _rule.CrisisDeadline = SGameTiming.CurTime);
+        await RunSeconds(1.5f);
+        RecoveryAction reset = null!;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
+            const string resetKey = "malf-ai-crisis-fuse-reset";
+            var (user, tool) = StartRepairAt(_apc, verbKey: resetKey);
+            reset = RunningToolAction(user, tool, _apc);
+            var fuse = SComp<MalfAiTrippedFuseComponent>(_apc);
+            var seconds = (int) Math.Ceiling((fuse.Expires - SGameTiming.CurTime).TotalSeconds);
+            var warning = Loc.GetString("malf-ai-crisis-fuse-examine", ("seconds", seconds));
+            var examine = SEntMan.System<ExamineSystemShared>();
+            Assert.That(examine.GetExamineText(_apc, user).ToString(), Does.Contain(warning));
+
+            // Keep the breached APC on a member grid after the last owned grid is gone.
+            var stations = SEntMan.System<ServerStationSystem>();
+            stations.RemoveGridFromStation(_rule.Station, _center.EntityId);
+            stations.AddGridToStation(_rule.Station, _center.EntityId, owned: false);
+            Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Is.Empty);
+            Assert.That(stations.GetOwningStation(_apc), Is.EqualTo(_rule.Station));
+            var attempt = new ApcToggleMainBreakerAttemptEvent();
+            SEntMan.EventBus.RaiseLocalEvent(_apc, ref attempt);
+            Assert.That(attempt.Cancelled, Is.False);
+            Assert.That(examine.GetExamineText(_apc, user).ToString(), Does.Not.Contain(warning));
+            Assert.That(SEntMan.System<SharedVerbSystem>().GetLocalVerbs(_apc, user, typeof(AlternativeVerb))
+                .Select(v => v.Text), Does.Not.Contain(Loc.GetString(resetKey)));
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(reset.Cancelled, Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiTrippedFuseComponent>(_apc), Is.False);
+            Assert.That(_rule.Fuses, Is.Empty);
+            Assert.That(_rule.FuseExpiry, Is.Null);
+            Assert.That(SComp<ApcComponent>(_apc).MainBreakerEnabled, Is.False);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Breached));
+        });
+    }
+
+    [Test]
     public async Task BlackoutDarknessEndsBetweenPulsesAndOnLocalReset()
     {
         var light = await WinWithBlackoutLight();
@@ -762,6 +806,14 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.Fuses, Is.Empty);
             Assert.That(SEntMan.System<MalfAiRuleSystem>().RequestCrisisEvacuation(
                 _rule.Station, MalfAiCrisisOutcome.Breached), Is.False);
+
+            // A station recovering later must not turn a cancelled incident into containment.
+            stations.RemoveGridFromStation(_rule.Station, shuttle.Grid);
+            stations.AddGridToStation(_rule.Station, shuttle.Grid, owned: true);
+            Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Does.Contain(shuttle.Grid));
+            EndRoundWithReport();
+            AssertReportedOutcome(MalfAiOutcome.Won, MalfAiRoute.Takeover);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
         });
     }
 }

@@ -153,11 +153,10 @@ public sealed partial class SiliconLawSystem : SharedSiliconLawSystem
         {
             ent.Comp.Lawset = args.Lawset;
 
-            // gotta tell player to check their laws
-            NotifyLawsChanged(ent, ent.Comp.LawUploadSound);
-
-            // Show the silicon has been subverted.
+            // Arcane-Edit-Start: Effective laws must see the new subversion state during notification.
             ent.Comp.Subverted = true;
+            NotifyLawsChanged(ent, ent.Comp.LawUploadSound);
+            // Arcane-Edit-End
 
             // new laws may allow antagonist behaviour so make it clear for admins
             if(_mind.TryGetMind(ent, out var mindId, out _))

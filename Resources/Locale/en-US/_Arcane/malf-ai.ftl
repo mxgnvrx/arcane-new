@@ -16,7 +16,7 @@ malf-ai-spec-expansion-summary =
     - Extra load appears on power monitors starting at the 1st linked APC instead of the 2nd.
 malf-ai-spec-control-name = Control
 malf-ai-spec-control-summary =
-    + All sector abilities have 20% shorter cooldowns.
+    + All 7 sector abilities have 20% shorter cooldowns (not Major operations).
     - Linking takes 18 s (11 s accelerated) instead of 15 s (9 s).
 malf-ai-spec-confirm-idle = Select a specialization above, then confirm. You cannot change it later.
 malf-ai-spec-confirm-hint = Selected: { $spec }. Confirming locks this specialization for the round.
@@ -49,7 +49,7 @@ malf-ai-cpu = CPU { $cpu } / { $capacity } · Linked APCs: { $links }. Up to { $
 malf-ai-upgrades-header = Passive upgrades
 malf-ai-monitor = Wire monitor · { $cost } CPU
 malf-ai-monitor-installed = Wire monitor installed
-malf-ai-monitor-hint = Reports cut AI wires, lost APC links by sector and completion of the crew’s recovery patch.
+malf-ai-monitor-hint = Reports cut AI wires, lost APC links by sector, lost emergency backup and completion of the crew’s recovery patch.
 malf-ai-accelerator = Link accelerator · { $cost } CPU
 malf-ai-accelerator-installed = Link accelerator installed
 malf-ai-accelerator-hint = Shorten future links from { $normal } to { $fast } seconds.
@@ -140,7 +140,7 @@ malf-ai-spoof-cooldown = False fault report · { $seconds } s
 malf-ai-spoof-hint = Report a false fault in another area on this grid. Both areas need distinct stock beacon names. Only you receive the target APC number. Close inspection of that unlinked APC reveals the lie for { $duration } s. Cooldown { $cooldown } s.
 malf-ai-sensor = False sensor alert · { $cost } CPU
 malf-ai-sensor-cooldown = False sensor alert · { $seconds } s
-malf-ai-sensor-hint = Trigger a local false alert on an atmospheric sensor powered by the selected APC for { $duration } s without causing a real hazard or affecting automation. Cooldown { $cooldown } s.
+malf-ai-sensor-hint = Trigger a local false alert on an atmospheric sensor powered by the selected APC for { $duration } s without causing a real hazard or affecting automation. Cooldown { $cooldown } s. Only one alert at a time.
 malf-ai-specialization-required = Choose a specialization in Private diagnostics before linking APCs.
 malf-ai-denied = Link unavailable. Check your current link, camera, access and APC power.
 malf-ai-start = Linking APC. Maintain camera contact for { $seconds } s.

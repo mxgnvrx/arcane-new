@@ -118,17 +118,17 @@ public sealed partial class MalfAiWindow : FancyWindow
         ConfirmSpecialization.OnPressed += _ => SubmitSpecialization();
         Monitor.OnPressed += _ =>
         {
-            if (IsSpecialized())
+            if (!Disposed && !Monitor.Disabled && IsSpecialized())
                 Purchase?.Invoke(MalfAiModule.WireMonitor);
         };
         Accelerator.OnPressed += _ =>
         {
-            if (IsSpecialized())
+            if (!Disposed && !Accelerator.Disabled && IsSpecialized())
                 Purchase?.Invoke(MalfAiModule.Accelerator);
         };
         Protocol.OnPressed += _ =>
         {
-            if (IsSpecialized() && _state is { Protocol: false, CanBuyProtocol: true })
+            if (!Disposed && !Protocol.Disabled && IsSpecialized() && _state is { Protocol: false, CanBuyProtocol: true })
                 Purchase?.Invoke(MalfAiModule.Protocol);
         };
         StartFinaleButton.OnPressed += _ => RequestLaunch(MalfAiRoute.Takeover);
@@ -138,12 +138,14 @@ public sealed partial class MalfAiWindow : FancyWindow
         SectionTabs.OnTabChanged += _ => ClearLaunch();
         ToggleLink.OnPressed += _ =>
         {
-            if (IsSpecialized() && HasActiveSectorSelection() && _selectedApc is { } apc)
+            if (!Disposed && !ToggleLink.Disabled && IsSpecialized() && HasActiveSectorSelection() &&
+                _selectedApc is { } apc)
                 SelectLink?.Invoke(apc, !_sectors[SectorSelection.SelectedId].Selected);
         };
         CollectFragmentButton.OnPressed += _ =>
         {
-            if (!IsSpecialized() || _state is not { Completed: false, Finalizing: false } state ||
+            if (Disposed || CollectFragmentButton.Disabled || !IsSpecialized() ||
+                _state is not { Completed: false, Finalizing: false } state ||
                 state.Route == MalfAiRoute.Takeover)
                 return;
 
@@ -158,47 +160,67 @@ public sealed partial class MalfAiWindow : FancyWindow
                 _sectors[SectorSelection.SelectedId] is { Fragment: false, CanCollect: true })
                 CollectFragment?.Invoke(apc);
         };
-        Lights.OnPressed += _ => InvokeAbility(MalfAiModule.Lights);
-        Lockdown.OnPressed += _ => InvokeAbility(MalfAiModule.Lockdown);
-        Cameras.OnPressed += _ => InvokeAbility(MalfAiModule.Cameras);
-        Decoy.OnPressed += _ => InvokeAbility(MalfAiModule.Decoy);
-        Mask.OnPressed += _ => InvokeAbility(MalfAiModule.Mask);
-        Spoof.OnPressed += _ => InvokeAbility(MalfAiModule.Spoof);
-        Sensor.OnPressed += _ => InvokeAbility(MalfAiModule.Sensor);
+        Lights.OnPressed += _ => InvokeAbility(MalfAiModule.Lights, Lights);
+        Lockdown.OnPressed += _ => InvokeAbility(MalfAiModule.Lockdown, Lockdown);
+        Cameras.OnPressed += _ => InvokeAbility(MalfAiModule.Cameras, Cameras);
+        Decoy.OnPressed += _ => InvokeAbility(MalfAiModule.Decoy, Decoy);
+        Mask.OnPressed += _ => InvokeAbility(MalfAiModule.Mask, Mask);
+        Spoof.OnPressed += _ => InvokeAbility(MalfAiModule.Spoof, Spoof);
+        Sensor.OnPressed += _ => InvokeAbility(MalfAiModule.Sensor, Sensor);
         Siege.OnPressed += _ =>
         {
-            if (IsSpecialized() && TryGetSiegeAnchor(out var apc))
+            if (!Disposed && !Siege.Disabled && IsSpecialized() && TryGetSiegeAnchor(out var apc))
                 UseAbility?.Invoke(MalfAiModule.Siege, apc);
         };
         BorgInvite.OnPressed += _ =>
         {
-            if (!BorgInvite.Disabled && IsSpecialized() && HasActiveSectorSelection() &&
+            if (!Disposed && !BorgInvite.Disabled && IsSpecialized() && HasActiveSectorSelection() &&
                 _state is { Completed: false, BorgPending: false, BorgLinked: false, BorgRemaining: <= 0 } &&
                 _selectedApc is { } apc)
                 InviteBorg?.Invoke(apc);
         };
         BorgCancel.OnPressed += _ =>
         {
-            if (IsSpecialized() && _state is { } state && (state.BorgPending || state.BorgLinked))
+            if (!Disposed && !BorgCancel.Disabled && IsSpecialized() && _state is { } state &&
+                (state.BorgPending || state.BorgLinked))
                 CancelBorg?.Invoke();
         };
         NavJumpCore.OnPressed += _ =>
         {
-            if (!NavJumpCore.Disabled && IsSpecialized())
+            if (!Disposed && !NavJumpCore.Disabled && IsSpecialized())
                 JumpToCore?.Invoke();
         };
         NavCrewMap.OnPressed += _ =>
         {
-            if (!NavCrewMap.Disabled && IsSpecialized())
+            if (!Disposed && !NavCrewMap.Disabled && IsSpecialized())
                 OpenCrewMap?.Invoke();
         };
-        SectorFilterAll.OnPressed += _ => SetSectorFilter(SectorFilterMode.All);
-        SectorFilterKey.OnPressed += _ => SetSectorFilter(SectorFilterMode.Key);
-        SectorFilterAlert.OnPressed += _ => SetSectorFilter(SectorFilterMode.Alert);
+        SectorFilterAll.OnPressed += _ =>
+        {
+            if (!SectorFilterAll.Disabled)
+                SetSectorFilter(SectorFilterMode.All);
+        };
+        SectorFilterKey.OnPressed += _ =>
+        {
+            if (!SectorFilterKey.Disabled)
+                SetSectorFilter(SectorFilterMode.Key);
+        };
+        SectorFilterAlert.OnPressed += _ =>
+        {
+            if (!SectorFilterAlert.Disabled)
+                SetSectorFilter(SectorFilterMode.Alert);
+        };
         SectorSearch.OnTextChanged += OnSectorSearchChanged;
-        SectorNextAlert.OnPressed += _ => SelectNextPrioritySector();
+        SectorNextAlert.OnPressed += _ =>
+        {
+            if (!SectorNextAlert.Disabled)
+                SelectNextPrioritySector();
+        };
         ClearSectorAlert.OnPressed += _ =>
         {
+            if (Disposed || !ClearSectorAlert.Visible)
+                return;
+
             _lostSectors.Clear();
             _lostOverflow = false;
             RefreshSectorAlert();
@@ -313,7 +335,8 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     private void OnSectorSelected(OptionButton.ItemSelectedEventArgs args)
     {
-        if (args.Id < 0 || args.Id >= _sectors.Count)
+        if (Disposed || !IsSpecialized() || _showingEmptyPlaceholder || _showingNoFilterMatch ||
+            args.Id < 0 || args.Id >= _sectors.Count || !_visibleSectorIndices.Contains(args.Id))
             return;
 
         ClearLaunch();
@@ -323,11 +346,10 @@ public sealed partial class MalfAiWindow : FancyWindow
         {
             SyncSectors(state, fromServerUpdate: false, forceRebuild: true);
         }
-        else
+        else if (SectorSelection.TrySelectId(args.Id))
         {
-            SectorSelection.SelectId(args.Id);
             RefreshSelectedSectorDetails();
-            SelectedApcChanged?.Invoke(IsSpecialized() ? _selectedApc : null);
+            SelectedApcChanged?.Invoke(_selectedApc);
         }
 
         RefreshSectorFlags();
@@ -465,7 +487,7 @@ public sealed partial class MalfAiWindow : FancyWindow
 
     private void SubmitLaunch(MalfAiRoute route, NetEntity[] targets)
     {
-        if (!CanLaunch(route))
+        if (Disposed || !CanLaunch(route))
             return;
 
         ClearLaunch();
@@ -508,9 +530,9 @@ public sealed partial class MalfAiWindow : FancyWindow
             : "malf-ai-ui-launch-takeover");
     }
 
-    private void InvokeAbility(MalfAiModule module)
+    private void InvokeAbility(MalfAiModule module, Button button)
     {
-        if (IsSpecialized() && HasActiveSectorSelection() && _selectedApc is { } apc)
+        if (!Disposed && !button.Disabled && IsSpecialized() && HasActiveSectorSelection() && _selectedApc is { } apc)
             UseAbility?.Invoke(module, apc);
     }
 
@@ -706,6 +728,12 @@ public sealed partial class MalfAiWindow : FancyWindow
         if (sectors.Count == 0)
         {
             _preferredApc = null;
+            _sectorFilter = SectorFilterMode.All;
+            _renderedFilter = SectorFilterMode.All;
+            _sectorSearch = string.Empty;
+            _renderedSearch = string.Empty;
+            if (SectorSearch.Text.Length > 0)
+                SectorSearch.SetText(string.Empty);
             _awaitingExplicitSectorSelection = specialized && (_awaitingExplicitSectorSelection || desiredApc != null);
             if (!_showingEmptyPlaceholder || _showingNoFilterMatch || _showingSelectPlaceholder ||
                 _sectors.Count > 0 || SectorSelection.ItemCount == 0)
@@ -772,7 +800,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         SectorSelection.Clear();
         if (_visibleSectorIndices.Count == 0)
         {
-            if (specialized && desiredApc != null)
+            if (fromServerUpdate && !_showingNoFilterMatch && specialized && desiredApc != null)
                 _awaitingExplicitSectorSelection = true;
             _showingNoFilterMatch = true;
             _showingSelectPlaceholder = false;
@@ -1331,12 +1359,12 @@ public sealed partial class MalfAiWindow : FancyWindow
             : null);
         Monitor.Text = Loc.GetString(state.Monitor ? "malf-ai-monitor-installed" : "malf-ai-monitor",
             ("cost", state.MonitorCost));
-        var acceleratorLocked = !state.Accelerator && state.AcceleratorUnlock > 0 && state.Links < state.AcceleratorUnlock;
+        var acceleratorLocked = !state.Accelerator && state.AcceleratorUnlock > 0 && state.LiveLinks < state.AcceleratorUnlock;
         Accelerator.Text = state.Accelerator
             ? Loc.GetString("malf-ai-accelerator-installed")
             : acceleratorLocked
                 ? Loc.GetString("malf-ai-accelerator-locked", ("cost", state.AcceleratorCost),
-                    ("count", state.Links), ("required", state.AcceleratorUnlock))
+                    ("count", state.LiveLinks), ("required", state.AcceleratorUnlock))
                 : Loc.GetString("malf-ai-accelerator", ("cost", state.AcceleratorCost));
         BackupPanel.Visible = specialized && !state.Completed;
         if (BackupPanel.Visible)
@@ -1348,7 +1376,9 @@ public sealed partial class MalfAiWindow : FancyWindow
         SetReason(BackupReason, !BackupPanel.Visible || state.SnapshotStored || state.SnapshotSpent
             ? null
             : GetAbilityReason(true, 0, state.Cpu, state.SnapshotCost) ?? Loc.GetString("malf-ai-ui-backup-servers"));
-        SetReason(PatchWarning, state.PatchDetected ? Loc.GetString("malf-ai-investigation-detected") : null);
+        SetReason(PatchWarning, specialized && !state.Completed && state.PatchDetected && !SectorAlertRow.Visible
+            ? Loc.GetString("malf-ai-investigation-detected")
+            : null);
         Monitor.Disabled = !specialized || state.Monitor || state.Cpu < state.MonitorCost;
         var monitorReason = !specialized || state.Monitor || state.Cpu >= state.MonitorCost
             ? null
@@ -1360,7 +1390,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         var acceleratorReason = !specialized || state.Accelerator
             ? null
             : acceleratorLocked
-                ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.Links), ("required", state.AcceleratorUnlock))
+                ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.LiveLinks), ("required", state.AcceleratorUnlock))
                 : state.Cpu < state.AcceleratorCost
                     ? Loc.GetString("malf-ai-ui-reason-cpu", ("missing", state.AcceleratorCost - state.Cpu),
                         ("cpu", state.Cpu), ("cost", state.AcceleratorCost))
@@ -1409,6 +1439,8 @@ public sealed partial class MalfAiWindow : FancyWindow
             Network.Text = Loc.GetString("malf-ai-network", ("count", state.FinaleCount), ("required", state.Required),
                 ("seconds", state.HoldRemaining));
         }
+
+        Network.ToolTip = Network.Text;
 
         SetRichText(RouteStatus, state.Completed
             ? Loc.GetString(state.Route == MalfAiRoute.Extraction
@@ -1598,12 +1630,12 @@ public sealed partial class MalfAiWindow : FancyWindow
         }
 
         var protocolName = Loc.GetString(ProtocolNameKey(state.Specialization));
-        var protocolLocked = !state.Protocol && state.ProtocolUnlock > 0 && state.Links < state.ProtocolUnlock;
+        var protocolLocked = !state.Protocol && state.ProtocolUnlock > 0 && state.LiveLinks < state.ProtocolUnlock;
         Protocol.Text = state.Protocol
             ? Loc.GetString("malf-ai-protocol-installed", ("protocol", protocolName))
             : protocolLocked
                 ? Loc.GetString("malf-ai-protocol-locked", ("protocol", protocolName),
-                    ("cost", state.ProtocolCost), ("count", state.Links), ("required", state.ProtocolUnlock))
+                    ("cost", state.ProtocolCost), ("count", state.LiveLinks), ("required", state.ProtocolUnlock))
                 : Loc.GetString("malf-ai-protocol", ("protocol", protocolName), ("cost", state.ProtocolCost));
         Protocol.Disabled = state.Protocol || !state.CanBuyProtocol;
         SetReason(ProtocolRisk, state.Protocol ? null : Loc.GetString("malf-ai-ui-protocol-risk"));
@@ -1616,7 +1648,7 @@ public sealed partial class MalfAiWindow : FancyWindow
                     : state.CaptureRemaining > 0
                         ? Loc.GetString("malf-ai-ui-reason-protocol-capturing", ("seconds", state.CaptureRemaining))
                         : protocolLocked
-                            ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.Links),
+                            ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.LiveLinks),
                                 ("required", state.ProtocolUnlock))
                             : state.Cpu < state.ProtocolCost
                                 ? Loc.GetString("malf-ai-ui-reason-cpu", ("missing", state.ProtocolCost - state.Cpu),
@@ -1707,9 +1739,8 @@ public sealed partial class MalfAiWindow : FancyWindow
                 : Loc.GetString("malf-ai-ui-reason-key-limit", ("count", state.FinaleCount),
                     ("max", state.FinaleLimit)));
         RefreshCollection(state, specialized, hasSelection, sector);
-        SetReason(ActionsUnavailable, specialized && !hasSelection
-            ? GetNoSelectionReason()
-            : null);
+        var noSelectionReason = specialized && !hasSelection ? GetNoSelectionReason() : null;
+        SetReason(ActionsUnavailable, noSelectionReason);
 
         Lights.Text = state.LightsRemaining > 0
             ? Loc.GetString("malf-ai-lights-cooldown", ("seconds", state.LightsRemaining))
@@ -1718,24 +1749,26 @@ public sealed partial class MalfAiWindow : FancyWindow
         var lightsReason = GetAbilityReason(specialized && hasSelection, state.LightsRemaining, state.Cpu,
             state.LightsCost);
         SetReason(LightsReason, lightsReason);
-        SetSpendToolTip(Lights, !Lights.Disabled, state.Cpu, state.LightsCost, SpendTargetKind.Target, targetName, lightsReason);
+        SetSpendToolTip(Lights, !Lights.Disabled, state.Cpu, state.LightsCost, SpendTargetKind.Target, targetName,
+            lightsReason ?? noSelectionReason);
 
-        var lockdownLocked = state.LockdownUnlock > 0 && state.Links < state.LockdownUnlock;
+        var lockdownLocked = state.LockdownUnlock > 0 && state.LiveLinks < state.LockdownUnlock;
         Lockdown.Text = state.LockdownRemaining > 0
             ? Loc.GetString("malf-ai-lockdown-cooldown", ("seconds", state.LockdownRemaining))
             : lockdownLocked
                 ? Loc.GetString("malf-ai-lockdown-locked", ("cost", state.LockdownCost),
-                    ("count", state.Links), ("required", state.LockdownUnlock))
+                    ("count", state.LiveLinks), ("required", state.LockdownUnlock))
                 : Loc.GetString("malf-ai-lockdown", ("cost", state.LockdownCost));
         Lockdown.Disabled = !specialized || !hasSelection || lockdownLocked || state.LockdownRemaining > 0 ||
                             state.Cpu < state.LockdownCost;
         var lockdownReason = !specialized || !hasSelection || state.LockdownRemaining > 0
             ? GetAbilityReason(specialized && hasSelection, state.LockdownRemaining, state.Cpu, state.LockdownCost)
             : lockdownLocked
-                ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.Links), ("required", state.LockdownUnlock))
+                ? Loc.GetString("malf-ai-ui-reason-links", ("count", state.LiveLinks), ("required", state.LockdownUnlock))
                 : GetAbilityReason(true, 0, state.Cpu, state.LockdownCost);
         SetReason(LockdownReason, lockdownReason);
-        SetSpendToolTip(Lockdown, !Lockdown.Disabled, state.Cpu, state.LockdownCost, SpendTargetKind.Target, targetName, lockdownReason);
+        SetSpendToolTip(Lockdown, !Lockdown.Disabled, state.Cpu, state.LockdownCost, SpendTargetKind.Target, targetName,
+            lockdownReason ?? noSelectionReason);
 
         Cameras.Text = state.CamerasRemaining > 0
             ? Loc.GetString("malf-ai-cameras-cooldown", ("seconds", state.CamerasRemaining))
@@ -1744,7 +1777,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         var camerasReason = GetAbilityReason(specialized && hasSelection, state.CamerasRemaining, state.Cpu,
             state.CamerasCost);
         SetReason(CamerasReason, camerasReason);
-        SetSpendToolTip(Cameras, !Cameras.Disabled, state.Cpu, state.CamerasCost, SpendTargetKind.Target, targetName, camerasReason);
+        SetSpendToolTip(Cameras, !Cameras.Disabled, state.Cpu, state.CamerasCost, SpendTargetKind.Target, targetName,
+            camerasReason ?? noSelectionReason);
 
         Decoy.Text = state.DecoyRemaining > 0
             ? Loc.GetString("malf-ai-decoy-cooldown", ("seconds", state.DecoyRemaining))
@@ -1753,7 +1787,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         var decoyReason = GetAbilityReason(specialized && hasSelection, state.DecoyRemaining, state.Cpu,
             state.DecoyCost);
         SetReason(DecoyReason, decoyReason);
-        SetSpendToolTip(Decoy, !Decoy.Disabled, state.Cpu, state.DecoyCost, SpendTargetKind.Source, targetName, decoyReason);
+        SetSpendToolTip(Decoy, !Decoy.Disabled, state.Cpu, state.DecoyCost, SpendTargetKind.Source, targetName,
+            decoyReason ?? noSelectionReason);
 
         Mask.Text = state.MaskRemaining > 0
             ? Loc.GetString("malf-ai-mask-cooldown", ("seconds", state.MaskRemaining))
@@ -1768,7 +1803,8 @@ public sealed partial class MalfAiWindow : FancyWindow
                     ? Loc.GetString("malf-ai-ui-reason-mask-finale")
                     : GetAbilityReason(true, 0, state.Cpu, state.MaskCost);
         SetReason(MaskReason, maskReason);
-        SetSpendToolTip(Mask, !Mask.Disabled, state.Cpu, state.MaskCost, SpendTargetKind.Target, targetName, maskReason);
+        SetSpendToolTip(Mask, !Mask.Disabled, state.Cpu, state.MaskCost, SpendTargetKind.Target, targetName,
+            maskReason ?? noSelectionReason);
 
         var spoofMissingBeacon = hasSelection && string.IsNullOrWhiteSpace(sector.Beacon);
         Spoof.Text = state.SpoofRemaining > 0
@@ -1782,7 +1818,8 @@ public sealed partial class MalfAiWindow : FancyWindow
                 ? Loc.GetString("malf-ai-ui-reason-spoof-no-beacon")
                 : GetAbilityReason(true, 0, state.Cpu, state.SpoofCost);
         SetReason(SpoofReason, spoofReason);
-        SetSpendToolTip(Spoof, !Spoof.Disabled, state.Cpu, state.SpoofCost, SpendTargetKind.Source, targetName, spoofReason);
+        SetSpendToolTip(Spoof, !Spoof.Disabled, state.Cpu, state.SpoofCost, SpendTargetKind.Source, targetName,
+            spoofReason ?? noSelectionReason);
 
         Sensor.Text = state.SensorRemaining > 0
             ? Loc.GetString("malf-ai-sensor-cooldown", ("seconds", state.SensorRemaining))
@@ -1791,7 +1828,8 @@ public sealed partial class MalfAiWindow : FancyWindow
         var sensorReason = GetAbilityReason(specialized && hasSelection, state.SensorRemaining, state.Cpu,
             state.SensorCost);
         SetReason(SensorReason, sensorReason);
-        SetSpendToolTip(Sensor, !Sensor.Disabled, state.Cpu, state.SensorCost, SpendTargetKind.Target, targetName, sensorReason);
+        SetSpendToolTip(Sensor, !Sensor.Disabled, state.Cpu, state.SensorCost, SpendTargetKind.Target, targetName,
+            sensorReason ?? noSelectionReason);
 
         var hasBorg = state.BorgPending || state.BorgLinked;
         SetRichText(BorgStatus, state.BorgLinked

@@ -346,7 +346,9 @@ public sealed partial class MalfAiTest
                 state.Finalizing = true;
                 state.OccupationStage = 2;
                 state.OccupationSeconds = 180;
+                state.OccupationCanStart = true;
                 window.UpdateState(state);
+                Assert.That(scan.Disabled, Is.True, "Active occupation or finale must disable occupation checks even if canStart stayed true.");
                 Assert.That(status.Text, Is.EqualTo(loc.GetString("malf-ai-major-ui-occupation-active",
                     ("seconds", 180), ("sector", state.Sectors[0].DisplayName()))),
                     "A pre-existing occupation is still visible during the finale.");
@@ -358,6 +360,13 @@ public sealed partial class MalfAiTest
                 Assert.That(window.FindControl<RichTextLabel>("MajorWarning").Visible, Is.False);
                 Assert.That(operations.ToolTip, Is.EqualTo(loc.GetString("malf-ai-major-ui-device")));
                 Assert.That(fire.Disabled, Is.True);
+
+                state.Completed = true;
+                window.UpdateState(state);
+                Assert.That(window.FindControl<PanelContainer>("MajorPanel").Visible, Is.False);
+                Assert.That(scan.Disabled, Is.True);
+                Assert.That(fire.Disabled, Is.True);
+                Assert.That(status.Visible, Is.False);
             });
         }
         finally

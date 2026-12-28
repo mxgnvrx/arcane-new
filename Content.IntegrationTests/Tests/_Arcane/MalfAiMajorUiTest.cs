@@ -599,23 +599,26 @@ public sealed partial class MalfAiTest
             // Search with zero matches disables actions without losing remembered selection by ID once cleared.
             await Client.WaitAssertion(() =>
             {
+                var loc = Client.ResolveDependency<ILocalizationManager>();
                 search.SetText("zzz-missing", invokeEvent: true);
                 Assert.That(sectors.Disabled, Is.True);
                 Assert.That(lights.Disabled, Is.True);
-
-                search.SetText("#73", invokeEvent: true);
-                Assert.That(sectors.SelectedId, Is.EqualTo(-1));
-                Assert.That(sectors.GetItemId(1), Is.EqualTo(3));
-                Assert.That(lights.Disabled, Is.True);
+                Assert.That(lights.ToolTip, Is.EqualTo(loc.GetString("malf-ai-ui-filter-no-match")));
 
                 search.SetText(string.Empty, invokeEvent: true);
                 Assert.That(sectors.Disabled, Is.False);
                 Assert.That(sectors.SelectedId, Is.EqualTo(0), "Clearing empty search must restore the previously selected APC by ID.");
 
-                // Search by numeric ID finds #73 even under Key filter.
+                // Typing # -> #7 -> #73 character-by-character matches direct #73 paste under Key filter.
+                search.SetText("#", invokeEvent: true);
+                search.SetText("#7", invokeEvent: true);
+                Assert.That(sectors.Disabled, Is.True);
+                Assert.That(lights.Disabled, Is.True);
+
                 search.SetText("#73", invokeEvent: true);
                 Assert.That(sectors.ItemCount, Is.EqualTo(1));
                 Assert.That(sectors.SelectedId, Is.EqualTo(3));
+                Assert.That(lights.Disabled, Is.False);
                 search.SetText(string.Empty, invokeEvent: true);
             });
 
@@ -860,6 +863,56 @@ public sealed partial class MalfAiTest
             {
                 Assert.That(used, Has.Count.EqualTo(3));
                 Assert.That(used[2], Is.EqualTo((MalfAiModule.Lights, apc173)));
+
+                // Typing #73 character-by-character from #173 through empty #7 must match direct #73 paste.
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                search.SetText("#", invokeEvent: true);
+                Assert.That(sectors.SelectedId, Is.EqualTo(1));
+                search.SetText("#7", invokeEvent: true);
+                Assert.That(sectors.Disabled, Is.True);
+                Assert.That(lights.Disabled, Is.True);
+                Assert.That(lights.ToolTip, Is.EqualTo(loc.GetString("malf-ai-ui-filter-no-match")));
+
+                // An unrelated server state tick while paused at #7 must not arm explicit reselection.
+                state.Cpu = 59;
+                state.Sectors = [new(apc73, "Engineering", Selected: true), new(apc173, "Science")];
+                window.UpdateState(state);
+
+                search.SetText("#73", invokeEvent: true);
+                Assert.That(sectors.Disabled, Is.False);
+                Assert.That(sectors.ItemCount, Is.EqualTo(1));
+                Assert.That(sectors.SelectedId, Is.EqualTo(0));
+                Assert.That(lights.Disabled, Is.False);
+            });
+
+            await ClickButton(lights);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(used, Has.Count.EqualTo(4));
+                Assert.That(used[3], Is.EqualTo((MalfAiModule.Lights, apc73)));
+                search.SetText(string.Empty, invokeEvent: true);
+            });
+
+            await PickSectorOption(sectors, 1);
+            await Client.WaitAssertion(() =>
+            {
+                // Real server loss of #173 must still force explicit reselection even after typing # -> #7 -> #73.
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                state.Links = 2;
+                state.LiveLinks = 2;
+                state.Sectors = [new(apc73, "Engineering", Selected: true), new(new NetEntity(273), "Medical")];
+                window.UpdateState(state);
+
+                search.SetText("#", invokeEvent: true);
+                search.SetText("#7", invokeEvent: true);
+                Assert.That(sectors.Disabled, Is.True);
+                search.SetText("#73", invokeEvent: true);
+                Assert.That(sectors.Disabled, Is.False);
+                Assert.That(sectors.ItemCount, Is.EqualTo(2));
+                Assert.That(sectors.SelectedId, Is.EqualTo(-1));
+                Assert.That(sectors.IsItemDisabled(0), Is.True);
+                Assert.That(lights.Disabled, Is.True);
+                Assert.That(lights.ToolTip, Is.EqualTo(loc.GetString("malf-ai-ui-select-sector-reason")));
             });
         }
         finally
@@ -1222,5 +1275,216 @@ public sealed partial class MalfAiTest
                 window.Dispose();
             });
         }
+    }
+
+    [Test]
+    public async Task EmptySectorsResetFilterPatchWarningDoesNotDuplicateAndNetworkFitsMinWidth()
+    {
+        MalfAiWindow window = null!;
+        string culture = string.Empty;
+        BoxContainer tools = null!, alertRow = null!;
+        Button filterKey = null!, lights = null!;
+        LineEdit search = null!;
+        OptionButton sectors = null!;
+        Label network = null!;
+        RichTextLabel alert = null!, patchWarning = null!;
+        var apc1 = new MalfAiSector(new NetEntity(120), "Engineering", Selected: true);
+        var apc2 = new MalfAiSector(new NetEntity(121), "Medical");
+        var state = new MalfAiState
+        {
+            Specialization = MalfAiSpecialization.Control,
+            Cpu = 80,
+            Capacity = 120,
+            Links = 2,
+            LiveLinks = 2,
+            Required = 14,
+            FinaleCount = 14,
+            FinaleLimit = 16,
+            Route = MalfAiRoute.Extraction,
+            Fragments = 3,
+            TransmissionDuration = 150,
+            HoldRemaining = 150,
+            LightsCost = 10,
+            Monitor = true,
+            PatchDetected = true,
+            IncomeInterval = 15,
+            IncomeLimit = 8,
+            Sectors = [apc1, apc2],
+        };
+
+        await Client.WaitPost(() =>
+        {
+            culture = Client.CfgMan.GetCVar(CVars.LocCultureName);
+            window = new MalfAiWindow();
+            window.SetNavigationAvailability(true, true, true, true);
+            window.OpenCentered();
+            window.UpdateState(state);
+            tools = window.FindControl<BoxContainer>("SectorTools");
+            alertRow = window.FindControl<BoxContainer>("SectorAlertRow");
+            alert = window.FindControl<RichTextLabel>("SectorAlert");
+            patchWarning = window.FindControl<RichTextLabel>("PatchWarning");
+            filterKey = window.FindControl<Button>("SectorFilterKey");
+            search = window.FindControl<LineEdit>("SectorSearch");
+            sectors = window.FindControl<OptionButton>("SectorSelection");
+            lights = window.FindControl<Button>("Lights");
+            network = window.FindControl<Label>("Network");
+        });
+
+        try
+        {
+            await ClickButton(filterKey);
+            await Client.WaitAssertion(() =>
+            {
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                var patchText = loc.GetString("malf-ai-investigation-detected");
+
+                // PatchDetected stays visible in the shared banner across all tabs without duplicating inside ModulesTab.
+                foreach (var tab in new[] { ShopTab.Actions, ShopTab.Modules, ShopTab.Finale })
+                {
+                    SelectShopTab(window, tab);
+                    Assert.That(alertRow.VisibleInTree, Is.True);
+                    Assert.That(alert.Text, Does.Contain(patchText));
+                    Assert.That(patchWarning.Visible, Is.False);
+                }
+
+                // Long Russian and English network status strings must clip cleanly at 540x560 and expose full tooltip.
+                foreach (var language in new[] { "ru-RU", "en-US" })
+                {
+                    Client.CfgMan.SetCVar(CVars.LocCultureName, language);
+                    CheckShopLayout(window, network);
+                    Assert.That(network.ClipText, Is.True);
+                    Assert.That(network.ToolTip, Is.EqualTo(network.Text));
+                }
+
+                // Dropping to zero linked APCs must clear stale filter/search so the toolbar hides and future APCs are not hidden.
+                search.SetText("Eng", invokeEvent: true);
+                state.Links = 0;
+                state.LiveLinks = 0;
+                state.FinaleCount = 0;
+                state.Sectors = [];
+                window.UpdateState(state);
+
+                Assert.That(tools.Visible, Is.False);
+                Assert.That(search.Text, Is.Empty);
+                Assert.That(sectors.Disabled, Is.True);
+                Assert.That(lights.Disabled, Is.True);
+                Assert.That(lights.ToolTip, Is.EqualTo(loc.GetString("malf-ai-ui-actions-no-sector")));
+
+                // Capturing a non-key Medical APC later must not be trapped behind the old Key + "Eng" filter.
+                state.Links = 1;
+                state.LiveLinks = 1;
+                state.Sectors = [apc2];
+                window.UpdateState(state);
+
+                Assert.That(tools.Visible, Is.False);
+                Assert.That(sectors.Disabled, Is.False);
+                Assert.That(sectors.SelectedId, Is.EqualTo(-1), "Recovering after losing the prior target still requires explicit selection.");
+                Assert.That(sectors.ItemCount, Is.EqualTo(2));
+                Assert.That(lights.ToolTip, Is.EqualTo(loc.GetString("malf-ai-ui-select-sector-reason")));
+            });
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                Client.CfgMan.SetCVar(CVars.LocCultureName, culture);
+                window.Close();
+                window.Dispose();
+            });
+        }
+    }
+
+    [Test]
+    public async Task RealEuiTracksLiveNavigationActionsAndIgnoresPostCloseState()
+    {
+        await StartNetwork();
+        var capacity = 0;
+        EntityUid second = default;
+        NetEntity netSecond = default;
+        await Server.WaitAssertion(() =>
+        {
+            _rule.IncomeInterval = 300;
+            capacity = _rule.CpuCapacity;
+            _role.Cpu = 0;
+            Specialize(MalfAiSpecialization.Control);
+            second = SEntMan.SpawnAttachedTo("APCBasic", _center.Offset(new Vector2(2, 0)));
+            netSecond = SEntMan.GetNetEntity(second);
+            Capture();
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() => Capture(second));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(OpenShop);
+        await RunTicksSync(5);
+
+        MalfAiWindow GetWindow() =>
+            Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<MalfAiWindow>().Single();
+
+        OptionButton sectors = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow();
+            sectors = window.FindControl<OptionButton>("SectorSelection");
+            Assert.That(window.FindControl<Button>("NavJumpCore").Disabled, Is.False);
+        });
+
+        await PickSectorOption(sectors, 1);
+
+        // Toggle JumpToCore enabled state without sending a MalfAiState tick; real EUI must live-update NavJumpCore.
+        await Server.WaitAssertion(() =>
+        {
+            var jump = Actions.GetActions(_brain).Single(a => Actions.GetEvent(a.Owner) is JumpToCoreEvent);
+            Actions.SetEnabled(jump.AsNullable(), false);
+            Assert.That(_rule.Window!.PendingStateUpdate, Is.False);
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+            Assert.That(GetWindow().FindControl<Button>("NavJumpCore").Disabled, Is.True));
+
+        await Server.WaitAssertion(() =>
+        {
+            var jump = Actions.GetActions(_brain).Single(a => Actions.GetEvent(a.Owner) is JumpToCoreEvent);
+            Actions.SetEnabled(jump.AsNullable(), true);
+            Assert.That(_rule.Window!.PendingStateUpdate, Is.False);
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+            Assert.That(GetWindow().FindControl<Button>("NavJumpCore").Disabled, Is.False));
+
+        // Send the final balance before the server processes the close request.
+        await Client.WaitPost(() => GetWindow().Close());
+        await Server.WaitAssertion(() =>
+        {
+            var window = _rule.Window!;
+            _role.Cpu = capacity;
+            window.MarkDirty();
+            window.Manager.SendUpdates();
+            Assert.That(window.PendingStateUpdate, Is.False);
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+        {
+            var tracker = CEntMan.System<MalfAiSelectionSystem>();
+            Assert.That(tracker.GetRemembered(), Is.EqualTo(netSecond));
+            Assert.That(tracker.TrackCpuCap(new MalfAiState
+            {
+                Specialization = MalfAiSpecialization.Control,
+                Capacity = capacity,
+                Cpu = capacity,
+            }), Is.True, "A late state must not consume the CPU notification after local close.");
+        });
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Window, Is.Null);
+            OpenShop();
+        });
+        await RunTicksSync(5);
+        await Client.WaitAssertion(() =>
+        {
+            var reopened = GetWindow();
+            Assert.That(reopened.FindControl<OptionButton>("SectorSelection").SelectedId, Is.EqualTo(1));
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.EqualTo(netSecond));
+            Assert.That(reopened.FindControl<Button>("NavJumpCore").Disabled, Is.False);
+        });
     }
 }

@@ -128,6 +128,32 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task MajorBorgHackRequiresALawBoundChassis()
+    {
+        await PrepareMajorBorgHack();
+        await Server.WaitAssertion(() =>
+        {
+            SEntMan.RemoveComponent<SiliconLawBoundComponent>(_borg);
+            UseDeception(MalfAiModule.BorgHack);
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.Zero);
+            Assert.That(BorgRules.MajorBorgHackCooldown(_rule), Is.Zero);
+            Assert.That(_role.Cpu, Is.EqualTo(MalfAiRuleSystem.MajorBorgHackCost));
+            Assert.That(_rule.CpuSpent, Is.Zero);
+
+            SEntMan.AddComponent<SiliconLawBoundComponent>(_borg);
+            UseDeception(MalfAiModule.BorgHack);
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.EqualTo(1));
+            SEntMan.RemoveComponent<SiliconLawBoundComponent>(_borg);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(BorgRules.MajorBorgHackStage(_rule), Is.Zero);
+            Assert.That(SEntMan.HasComponent<MalfAiBorgHackComponent>(_borg), Is.False);
+        });
+    }
+
+    [Test]
     public async Task MajorBorgEditorSavesOnlyPermanentLawsEvenAfterExpiry()
     {
         var (player, _) = await PrepareMajorBorgHack();
@@ -320,6 +346,10 @@ public sealed partial class MalfAiTest
                     SEntMan.System<SharedMindSystem>().TransferTo(mind, SpawnInSector("MobHuman", 3));
                     break;
                 case "ion-storm":
+                    var ui = SEntMan.System<SharedUserInterfaceSystem>();
+                    Assert.That(ui.TryOpenUi(_borg, SiliconLawsUiKey.Key, _borg), Is.True);
+                    Assert.That(ui.TryGetUiState<SiliconLawBuiState>(_borg, SiliconLawsUiKey.Key, out var panel), Is.True);
+                    Assert.That(panel!.Laws[0].LawString, Is.EqualTo(MalfAiRuleSystem.MajorBorgDirective));
                     silicon.SetLaws([
                         new SiliconLaw { LawString = "law-crewsimov-1", Order = 1 },
                         new SiliconLaw { LawString = "law-crewsimov-2", Order = 2 },
@@ -329,6 +359,10 @@ public sealed partial class MalfAiTest
                     storm.RandomLawsetChance = storm.RemoveChance = storm.ReplaceChance = 0;
                     SEntMan.System<IonStormSystem>().IonStormTarget((_borg, SComp<SiliconLawBoundComponent>(_borg), storm));
                     Assert.That(SComp<SiliconLawProviderComponent>(_borg).Subverted, Is.True);
+                    Assert.That(ui.TryGetUiState<SiliconLawBuiState>(_borg, SiliconLawsUiKey.Key, out panel), Is.True);
+                    Assert.That(panel!.Laws, Is.EqualTo(silicon.GetEffectiveLaws(_borg)));
+                    Assert.That(panel.Laws[0].Corrupted, Is.True);
+                    ui.CloseUi(_borg, SiliconLawsUiKey.Key);
                     break;
                 case "expiry":
                     var hack = SComp<MalfAiBorgHackComponent>(_borg);

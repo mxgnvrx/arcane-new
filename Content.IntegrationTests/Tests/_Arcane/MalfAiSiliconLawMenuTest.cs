@@ -234,4 +234,95 @@ public sealed partial class MalfAiTest
             });
         }
     }
+
+    [Test]
+    public async Task OpenLawMenuUnlocksControlsAfterChannelLossAndDropsQueueOnClose()
+    {
+        await StartStation();
+        NetEntity brain = default;
+        await Server.WaitPost(() => brain = SEntMan.GetNetEntity(_brain));
+        var lawOne = new SiliconLaw { Order = 1, LawString = "law-crewsimov-1" };
+        var lawTwo = new SiliconLaw { Order = 2, LawString = "law-crewsimov-2" };
+        var spoken = new List<string>();
+        void RecordSpeech(IConsoleShell shell, string command, string raw, string[] args)
+        {
+            if (command is "say" or "whisper")
+                spoken.Add($"{command} {args.Single()}");
+        }
+
+        SiliconLawMenu menu = null!;
+        OptionButton channels = null!;
+        Button selectAll = null!, announce = null!;
+        EntityUid owner = default;
+        await Client.WaitPost(() =>
+        {
+            owner = CEntMan.GetEntity(brain);
+            menu = new SiliconLawMenu();
+            menu.OpenCentered();
+            channels = menu.FindControl<OptionButton>("LawChatChannelOption");
+            selectAll = menu.FindControl<Button>("LawSelectAllButton");
+            announce = menu.FindControl<Button>("LawAnnounceButton");
+            menu.Update(owner, new SiliconLawBuiState([lawOne.ShallowClone(), lawTwo.ShallowClone()], ["Common", "Engineering"], 1));
+            Client.ResolveDependency<IClientConsoleHost>().AnyCommandExecuted += RecordSpeech;
+        });
+
+        try
+        {
+            await ClickButton(selectAll);
+            Button engineeringItem = null!;
+            await Client.WaitAssertion(() =>
+                engineeringItem = ControlDescendants(channels.OptionsScroll).OfType<Button>().ElementAt(3));
+            await ClickButton(channels);
+            await ClickButton(engineeringItem);
+            await ClickButton(announce);
+
+            // Losing the selected radio channel must clear queued laws and unlock controls immediately without waiting out cooldown.
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(announce.Disabled, Is.True);
+                Assert.That(channels.Disabled, Is.True);
+                menu.Update(owner, new SiliconLawBuiState([lawOne.ShallowClone(), lawTwo.ShallowClone()], ["Common"], 2));
+                Assert.That(channels.SelectedId, Is.Zero);
+                Assert.That(channels.Disabled, Is.False);
+                Assert.That(announce.Disabled, Is.False);
+            });
+
+            // Immediately pick Common and announce, then close the window before remaining queued laws fire.
+            Button commonItem = null!;
+            await Client.WaitAssertion(() =>
+                commonItem = ControlDescendants(channels.OptionsScroll).OfType<Button>().ElementAt(2));
+            await ClickButton(channels);
+            await ClickButton(commonItem);
+            await ClickButton(announce);
+            // The first law is immediate. The second cannot be sent for at least one second.
+            await RunSeconds(0.5f);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(spoken, Has.Count.EqualTo(1));
+                Assert.That(spoken.Single(), Does.StartWith($"say {SharedChatSystem.RadioCommonPrefix} "));
+                menu.Close();
+            });
+            await RunSeconds(4);
+
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(spoken, Has.Count.EqualTo(1),
+                    "Closing the law menu must cancel pending queued announcements.");
+                menu.OpenCentered();
+            });
+            await RunSeconds(4);
+            await Client.WaitAssertion(() =>
+                Assert.That(spoken, Has.Count.EqualTo(1),
+                    "Reopening the law menu must not replay cancelled queued announcements."));
+        }
+        finally
+        {
+            await Client.WaitPost(() =>
+            {
+                Client.ResolveDependency<IClientConsoleHost>().AnyCommandExecuted -= RecordSpeech;
+                menu.Close();
+                menu.Dispose();
+            });
+        }
+    }
 }

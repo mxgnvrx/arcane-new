@@ -204,22 +204,24 @@ public sealed partial class MalfAiRuleSystem
         return _crisisRoundEnd.IsRoundEndRequested();
     }
 
+    private bool IsFuseActive(MalfAiTrippedFuseComponent fuse) =>
+        Timing.CurTime < fuse.Expires && fuse.Rule is { } rule && HasLiveStation(rule.Station);
+
     private void OnFuseBreaker(Entity<MalfAiTrippedFuseComponent> ent, ref ApcToggleMainBreakerAttemptEvent args)
     {
-        if (Timing.CurTime < ent.Comp.Expires && ent.Comp.Rule is { } rule && HasLiveStation(rule.Station) &&
-            TryComp<ApcComponent>(ent, out var apc) && !apc.MainBreakerEnabled)
+        if (IsFuseActive(ent.Comp) && TryComp<ApcComponent>(ent, out var apc) && !apc.MainBreakerEnabled)
             args.Cancelled = true;
     }
 
     private void OnFuseExamine(Entity<MalfAiTrippedFuseComponent> ent, ref ExaminedEvent args)
     {
-        if (Timing.CurTime < ent.Comp.Expires)
+        if (IsFuseActive(ent.Comp))
             args.PushText(Loc.GetString("malf-ai-crisis-fuse-examine", ("seconds", SecondsLeft(ent.Comp.Expires))));
     }
 
     private bool CanResetFuse(Entity<MalfAiTrippedFuseComponent> ent, EntityUid user, EntityUid tool)
         => TryComp<MalfAiTrippedFuseComponent>(ent.Owner, out var current) && ReferenceEquals(current, ent.Comp) &&
-           Timing.CurTime < ent.Comp.Expires && CanUseMultitool(ent.Owner, user, tool) &&
+           IsFuseActive(ent.Comp) && CanUseMultitool(ent.Owner, user, tool) &&
            TryComp<WiresPanelComponent>(ent.Owner, out var panel) && panel.Open;
 
     private void OnFuseVerb(Entity<MalfAiTrippedFuseComponent> ent, ref GetVerbsEvent<AlternativeVerb> args)

@@ -457,9 +457,29 @@ public sealed partial class MalfAiTest
         });
     }
 
+    [Test]
+    public async Task ReplacedBorgMarkerDoesNotInheritConsentOrGetRemovedByTheOldLink()
+    {
+        var player = await StartBorgNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            var window = InvitePlayerBorg(player);
+            AcceptBorg(window);
+            SEntMan.RemoveComponent<MalfAiBorgLinkComponent>(_borg);
+            var replacement = SEntMan.AddComponent<MalfAiBorgLinkComponent>(_borg);
+            Assert.That(BorgRules.TryBorgState(window, _borg, out _, out _), Is.False);
+            BorgRules.RespondBorg(window, _borg, false);
+            Assert.That(_rule.BorgWindow, Is.Null);
+            Assert.That(_rule.BorgRefusals, Does.Not.Contain(player.UserId));
+            Assert.That(SComp<MalfAiBorgLinkComponent>(_borg), Is.SameAs(replacement));
+            SEntMan.RemoveComponent<MalfAiBorgLinkComponent>(_borg);
+        });
+    }
+
     [TestCase("body", false)]
     [TestCase("body", true)]
     [TestCase("disconnect", true)]
+    [TestCase("death", false)]
     [TestCase("death", true)]
     [TestCase("brain", true)]
     [TestCase("breaker", false)]
@@ -489,6 +509,7 @@ public sealed partial class MalfAiTest
                     var mobs = SEntMan.System<MobStateSystem>();
                     mobs.ChangeMobState(_borg, MobState.Dead);
                     Assert.That(mobs.IsDead(_borg), Is.True);
+                    Assert.That(_rule.BorgWindow, Is.Null);
                     break;
                 case "brain":
                     Remove(SComp<BorgChassisComponent>(_borg).BrainEntity!.Value);

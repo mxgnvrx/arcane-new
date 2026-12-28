@@ -19,6 +19,7 @@ using Content.Shared.Tools;
 using Content.Shared.Verbs;
 using Content.Shared.Weapons.Ranged.Systems;
 using Content.Shared.Wires;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics;
@@ -126,6 +127,32 @@ public sealed partial class MalfAiTest
             Assert.That(occupation!.Active, Is.True);
         });
         return occupation!;
+    }
+
+    [Test]
+    public async Task DisablingOccupationWhilePausedReleasesMachinesBeforeResume()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        var occupation = await ActivateOccupation(apc);
+        await Server.WaitAssertion(() =>
+        {
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var meta = SEntMan.System<MetaDataSystem>();
+            var receiver = SComp<ApcPowerReceiverComponent>(machine);
+            Assert.That(receiver.ExternalCircuitIsolated, Is.True);
+            meta.SetEntityPaused(uid, true);
+            Config.SetCVar(ArcaneCVars.MalfAiOccupationEnabled, false);
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(receiver.ExternalCircuitIsolated, Is.False);
+            Config.SetCVar(ArcaneCVars.MalfAiOccupationEnabled, true);
+            meta.SetEntityPaused(uid, false);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(occupation.Node), Is.True);
+            Assert.That(_rule.Occupation, Is.Null);
+        });
     }
 
     [Test]

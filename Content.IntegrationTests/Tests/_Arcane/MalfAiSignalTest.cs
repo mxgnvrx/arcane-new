@@ -590,6 +590,11 @@ public sealed partial class MalfAiTest
             Assert.That(_rule.NextIncidentTick, Is.Null);
             Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            EndRoundWithReport();
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            AssertReportedOutcome(MalfAiOutcome.Won, MalfAiRoute.Extraction);
+            Assert.That(SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText,
+                Does.Not.Contain(Loc.GetString("malf-ai-round-crisis-contained")));
         });
     }
 }

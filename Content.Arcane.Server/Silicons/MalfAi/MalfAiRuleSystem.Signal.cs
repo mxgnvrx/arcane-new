@@ -176,16 +176,34 @@ public sealed partial class MalfAiRuleSystem
         DespawnSignalDrones(rule, state);
     }
 
+    private bool SignalSourcesCleared(MalfAiRuleComponent rule)
+    {
+        if (!_signals.TryGetValue(rule, out var state) || state.Station != rule.Station ||
+            state.Phase != MalfAiSignalPhase.Countdown || state.Sources.Count == 0)
+            return false;
+
+        foreach (var source in state.Sources)
+        {
+            if (IsSignalSourceIntact(rule, source))
+                return false;
+        }
+
+        return true;
+    }
+
+    private bool IsSignalSourceIntact(MalfAiRuleComponent rule, SignalSource source) =>
+        !rule.ProtectedUntil.ContainsKey(source.Apc) &&
+        IsSignalSourceActive(rule.Station, source.Apc, source.Grid) &&
+        TryComp<MalfAiSignalComponent>(source.Apc, out var marker) &&
+        ReferenceEquals(marker.Rule, rule);
+
     private void TickSignalCountdown(MalfAiRuleComponent rule, MalfAiSignalState state)
     {
         List<string>? disrupted = null;
         for (var i = state.Sources.Count - 1; i >= 0; i--)
         {
             var source = state.Sources[i];
-            if (!rule.ProtectedUntil.ContainsKey(source.Apc) &&
-                IsSignalSourceActive(state.Station, source.Apc, source.Grid) &&
-                TryComp<MalfAiSignalComponent>(source.Apc, out var marker) &&
-                ReferenceEquals(marker.Rule, rule))
+            if (IsSignalSourceIntact(rule, source))
                 continue;
 
             RemoveSignalMarker(rule, source.Apc);

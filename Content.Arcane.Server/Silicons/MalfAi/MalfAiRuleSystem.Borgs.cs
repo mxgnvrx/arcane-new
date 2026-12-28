@@ -44,7 +44,8 @@ internal sealed record MalfAiBorgConnection(
     MalfAiBorgEui Window,
     TimeSpan Deadline)
 {
-    public bool Linked;
+    public MalfAiBorgLinkComponent? Marker;
+    public bool Linked => Marker != null;
     public int LastSeconds;
 }
 
@@ -167,7 +168,7 @@ public sealed partial class MalfAiRuleSystem
 
     private bool BorgStillValid(MalfAiRuleComponent rule, MalfAiBorgConnection link, bool losingSource = false) =>
         !link.Window.IsShutDown && link.Window.Player == link.Identity.Player &&
-        HasComp<MalfAiBorgLinkComponent>(link.Identity.Body) == link.Linked &&
+        ReferenceEquals(CompOrNull<MalfAiBorgLinkComponent>(link.Identity.Body), link.Marker) &&
         (losingSource || IsLiveLink(rule, link.Apc)) &&
         TryBorgIdentity(rule, link.Identity.Body, out var current) && current == link.Identity &&
         current.Player == link.Identity.Player &&
@@ -213,8 +214,7 @@ public sealed partial class MalfAiRuleSystem
         if (link.Linked)
             return;
 
-        link.Linked = true;
-        EnsureComp<MalfAiBorgLinkComponent>(borg);
+        link.Marker = EnsureComp<MalfAiBorgLinkComponent>(borg);
         window.StateDirty();
         rule.Window?.MarkDirty();
         _popup.PopupCursor(Loc.GetString("malf-ai-borg-accepted"), link.Owner);
@@ -308,7 +308,8 @@ public sealed partial class MalfAiRuleSystem
 
         // Close invokes Closed synchronously. Invalidate the handle before either callback can run.
         rule.Borg = null;
-        if (link.Linked && !TerminatingOrDeleted(link.Identity.Body))
+        if (link.Linked && !TerminatingOrDeleted(link.Identity.Body) &&
+            ReferenceEquals(CompOrNull<MalfAiBorgLinkComponent>(link.Identity.Body), link.Marker))
             RemComp<MalfAiBorgLinkComponent>(link.Identity.Body);
         if (!closed && !link.Window.IsShutDown && link.Identity.Player.Status != SessionStatus.Disconnected)
             link.Window.Close();
@@ -339,9 +340,9 @@ public sealed partial class MalfAiRuleSystem
         DisconnectBorg(ent.Owner);
 
     [SubscribeLocalEvent]
-    private void OnBorgMobState(Entity<MalfAiBorgLinkComponent> ent, ref MobStateChangedEvent args)
+    private void OnBorgMobState(Entity<BorgChassisComponent> ent, ref MobStateChangedEvent args)
     {
-        if (args.NewMobState != MobState.Alive)
-            DisconnectBorg(ent.Owner);
+        if (args.NewMobState != MobState.Alive && FindBorgRule(ent.Owner) is { } rule)
+            EndBorg(rule);
     }
 }

@@ -40,7 +40,7 @@
         <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="4" HorizontalExpand="True" VerticalExpand="True" Visible="False">
             <PanelContainer StyleClasses="PanelBackgroundBaseDark">
                 <BoxContainer Orientation="Vertical" Margin="8 4" SeparationOverride="2" HorizontalExpand="True">
-                    <Label Name="Network" StyleClasses="LabelKeyText"/>
+                    <Label Name="Network" StyleClasses="LabelKeyText" HorizontalExpand="True" ClipText="True"/>
                     <RichTextLabel Name="Balance" HorizontalExpand="True" Modulate="#9befff"/>
                     <ProgressBar Name="CpuProgress" HorizontalExpand="True" MinHeight="8" MaxHeight="8" MinValue="0" MaxValue="100" Value="0" Visible="False"/>
                     <RichTextLabel Name="CpuCapNotice" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
@@ -51,7 +51,7 @@
             </PanelContainer>
             <BoxContainer Orientation="Vertical" SeparationOverride="2" HorizontalExpand="True">
                 <BoxContainer Orientation="Horizontal" SeparationOverride="4" HorizontalExpand="True">
-                    <Label Name="SectorLabel" StyleClasses="LabelSubText" VerticalAlignment="Center" HorizontalExpand="True"/>
+                    <Label Name="SectorLabel" StyleClasses="LabelSubText" VerticalAlignment="Center" HorizontalExpand="True" ClipText="True"/>
                     <Button Name="NavJumpCore" StyleClasses="ButtonSmall" Visible="False"/>
                     <Button Name="NavCrewMap" StyleClasses="ButtonSmall" Visible="False"/>
                 </BoxContainer>
@@ -163,7 +163,7 @@
                         </PanelContainer>
                         <Label Name="UpgradesHeader" StyleClasses="LabelSubText"/>
                         <PanelContainer Name="BackupPanel" StyleClasses="PanelBackgroundBaseDark">
-                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <RichTextLabel Name="BackupStatus" HorizontalExpand="True" Modulate="#9befff"/>
                                 <RichTextLabel Name="BackupReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                             </BoxContainer>
@@ -196,7 +196,7 @@
                 <ScrollContainer Name="FinaleTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="6" HorizontalExpand="True">
                         <PanelContainer Name="LaunchConfirmation" StyleClasses="PanelBackgroundBaseDark" Visible="False">
-                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="6">
+                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="6" HorizontalExpand="True">
                                 <RichTextLabel Name="LaunchWarning" HorizontalExpand="True" Modulate="#ffbc82"/>
                                 <Button Name="CancelLaunch" HorizontalExpand="True"/>
                                 <Button Name="ConfirmLaunch" HorizontalExpand="True"/>

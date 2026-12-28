@@ -144,7 +144,9 @@ public sealed partial class MalfAiTest
     [TestCase(MalfAiRoute.Takeover, "tick")]
     [TestCase(MalfAiRoute.Extraction, "tick")]
     [TestCase(MalfAiRoute.Takeover, "disable")]
+    [TestCase(MalfAiRoute.Extraction, "disable")]
     [TestCase(MalfAiRoute.Takeover, "round-end")]
+    [TestCase(MalfAiRoute.Extraction, "round-end")]
     public async Task RoleLossBetweenRepairAndIncidentTickPreservesRepair(MalfAiRoute route, string ending)
     {
         if (route == MalfAiRoute.Takeover)
@@ -175,16 +177,27 @@ public sealed partial class MalfAiTest
 
             if (ending == "disable")
                 Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
-            else if (ending == "round-end")
-                Ticker.EndRound();
+            if (ending != "tick")
+                EndRoundWithReport();
         });
         if (ending == "tick")
             await RunSeconds(1);
         await Server.WaitAssertion(() =>
         {
-            if (ending == "tick")
-                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
+            Assert.That(_rule.Crisis, Is.EqualTo(ending == "disable"
+                ? MalfAiCrisisOutcome.Pending
+                : MalfAiCrisisOutcome.Contained));
+            if (ending != "tick")
+            {
+                AssertReportedOutcome(MalfAiOutcome.Won, route);
+                var text = SEntMan.System<MalfAiRoundEndProbeSystem>().LastRoundEndText!;
+                Assert.That(text.Contains(Loc.GetString("malf-ai-round-crisis-contained"), StringComparison.Ordinal),
+                    Is.EqualTo(ending == "round-end"));
+            }
             Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(_rule.Fuses, Is.Empty);
+            Assert.That(GetSignalDrones(), Is.Empty);
             Assert.That(_rule.NextIncidentTick, Is.Null);
             Assert.That(_rule.ProtectedUntil, Is.Empty);
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(source), Is.False);

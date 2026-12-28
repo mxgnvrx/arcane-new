@@ -18,6 +18,7 @@ using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Pinpointer;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.SurveillanceCamera.Components;
+using Content.Shared.VendingMachines.Components;
 using Content.Shared.Verbs;
 using Content.Shared.Wires;
 using Robust.Shared.Audio;
@@ -48,6 +49,46 @@ public sealed partial class MalfAiTest
         var verb = verbs.GetLocalVerbs(target, user, typeof(AlternativeVerb)).Single(v => v.Text == label);
         verbs.ExecuteVerb(verb, user, target);
         return (user, tool);
+    }
+
+    [TestCase(MalfAiRoute.Undecided)]
+    [TestCase(MalfAiRoute.Takeover)]
+    [TestCase(MalfAiRoute.Extraction)]
+    public async Task PausedAssignmentIsCleanedAndReportedOnceWithoutResumingIt(MalfAiRoute route)
+    {
+        EntityUid? vendor = null;
+        if (route == MalfAiRoute.Takeover)
+            vendor = await WinWithBlackout();
+        else if (route == MalfAiRoute.Extraction)
+            await WinExtractionAsync();
+        else
+            await StartSabotage();
+
+        await Server.WaitAssertion(() =>
+        {
+            var uid = Ticker.GetActiveGameRules<MalfAiRuleComponent>().Single().Owner;
+            var won = route != MalfAiRoute.Undecided;
+            if (won)
+                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            if (route == MalfAiRoute.Extraction)
+                Assert.That(GetSignalSources(), Is.Not.Empty);
+            Assert.That(_rule.Links, Is.Not.Empty);
+            SEntMan.System<MetaDataSystem>().SetEntityPaused(uid, true);
+            EndRoundWithReport();
+
+            Assert.That(SComp<MetaDataComponent>(uid).EntityPaused, Is.True);
+            AssertReportedOutcome(won ? MalfAiOutcome.Won : MalfAiOutcome.Defended, route);
+            Assert.That(_rule.Crisis, Is.EqualTo(won ? MalfAiCrisisOutcome.Pending : MalfAiCrisisOutcome.None));
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(_rule.Fuses, Is.Empty);
+            Assert.That(GetSignalSources(), Is.Empty);
+            Assert.That(GetSignalDrones(), Is.Empty);
+            if (vendor is { } machine)
+            {
+                Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+                Assert.That(SComp<VendingMachineEjectComponent>(machine).SuppressOrderPrediction, Is.False);
+            }
+        });
     }
 
     [Test]

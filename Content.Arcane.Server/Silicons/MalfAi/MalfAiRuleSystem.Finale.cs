@@ -17,9 +17,12 @@ public sealed partial class MalfAiRuleSystem
         if (args.Old != GameRunLevel.InRound || args.New != GameRunLevel.PostRound)
             return;
 
-        var rules = QueryActiveRules();
-        while (rules.MoveNext(out _, out var rule, out _, out _))
+        var rules = QueryRulesForCleanup();
+        while (rules.MoveNext(out var uid, out var rule, out _, out _))
         {
+            if (!IsRemoving(uid))
+                ResolveFinalContainment(rule);
+
             if (!rule.Cured && rule.Mind != null && !HasAiAssignment(rule))
             {
                 ClearRule(rule);
@@ -31,6 +34,23 @@ public sealed partial class MalfAiRuleSystem
             ClearRecovery(rule);
             Release(rule, cleanup: true);
         }
+    }
+
+    private void ResolveFinalContainment(MalfAiRuleComponent rule)
+    {
+        // The last repair can precede the next incident tick. Never run a pulse or landing during scoring.
+        if (rule.Outcome != MalfAiOutcome.Won || rule.Crisis != MalfAiCrisisOutcome.Pending ||
+            rule.NextIncidentTick == null || !HasLiveStation(rule.Station))
+            return;
+
+        var contained = rule.Route switch
+        {
+            MalfAiRoute.Takeover => rule.CrisisDeadline != default && !HasRemainingBlackout(rule),
+            MalfAiRoute.Extraction => SignalSourcesCleared(rule),
+            _ => false,
+        };
+        if (contained)
+            rule.Crisis = MalfAiCrisisOutcome.Contained;
     }
 
     private static bool TryResolveOutcome(MalfAiRuleComponent rule, MalfAiOutcome outcome)
@@ -158,7 +178,7 @@ public sealed partial class MalfAiRuleSystem
 
     private void TickIncident(MalfAiRuleComponent rule)
     {
-        if (rule.FuseExpiry is { } expiry && (Timing.CurTime >= expiry || IsRemoving(rule.Station)))
+        if (rule.FuseExpiry is { } expiry && (Timing.CurTime >= expiry || !HasLiveStation(rule.Station)))
             ClearCrisisFuses(rule);
         if (rule.NextIncidentTick is not { } next || Timing.CurTime < next)
             return;
@@ -263,8 +283,22 @@ public sealed partial class MalfAiRuleSystem
 
         return area != null;
     }
+}
 
-    protected override void AppendRoundEndText(Entity<MalfAiRuleComponent> rule, ref RoundEndTextAppendEvent args)
+/// <summary>
+/// Reports every Malf AI assignment once, including paused rules skipped by GameRuleSystem's round-end query.
+/// </summary>
+public sealed partial class MalfAiRoundEndSystem : EntitySystem
+{
+    [SubscribeLocalEvent]
+    private void OnRoundEndText(ref RoundEndTextAppendEvent args)
+    {
+        var rules = AllEntityQuery<MalfAiRuleComponent>();
+        while (rules.MoveNext(out var uid, out var rule))
+            AppendRoundEndText((uid, rule), ref args);
+    }
+
+    private void AppendRoundEndText(Entity<MalfAiRuleComponent> rule, ref RoundEndTextAppendEvent args)
     {
         // Ended rules can outlive their mind role. Never report a failed assignment.
         if (rule.Comp.Outcome == MalfAiOutcome.Pending)
