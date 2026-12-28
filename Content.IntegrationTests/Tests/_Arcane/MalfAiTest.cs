@@ -100,6 +100,13 @@ public sealed partial class MalfAiTest : GameTest
     private ServerGameTicker Ticker => SEntMan.System<ServerGameTicker>();
     private IConfigurationManager Config => Server.ResolveDependency<IConfigurationManager>();
 
+    private EntityUid CreateTestStation(EntityUid grid)
+    {
+        var station = SEntMan.SpawnEntity("TestStation", MapCoordinates.Nullspace);
+        SEntMan.System<ServerStationSystem>().AddGridToStation(station, grid, owned: true);
+        return station;
+    }
+
     private async Task StartStation()
     {
         await Server.WaitPost(() =>
@@ -117,8 +124,7 @@ public sealed partial class MalfAiTest : GameTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(Ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
-            var station = SpawnAtCenter("TestStation");
-            SEntMan.System<ServerStationSystem>().AddGridToStation(station, map.Grid);
+            var station = CreateTestStation(map.Grid);
             for (var x = 1; x <= 3; x++)
                 SEntMan.System<SharedMapSystem>().SetTile(map.Grid, new Vector2i(x, 0), map.Tile.Tile);
             var jobs = SEntMan.System<ServerStationJobsSystem>();
@@ -509,6 +515,44 @@ public sealed partial class MalfAiTest : GameTest
             Assert.That(ActionCount(_brain), Is.Zero);
             Assert.That(Actions.GetAction(shop), Is.Null);
             Assert.That(Actions.GetAction(capture), Is.Null);
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task BackupRestoresOnlySurvivingActionsWhenPowerReturns(bool expired)
+    {
+        await StartNetwork();
+        var power = SEntMan.System<SharedPowerReceiverSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            if (expired)
+                _rule.BackupGrace = TimeSpan.FromSeconds(0.5);
+            power.SetNeedsPower(_core, true);
+            SEntMan.System<ApcSystem>().ApcToggleBreaker(_apc);
+        });
+        await RunSeconds(1.3f);
+        EntityUid shop = default, capture = default;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.BackupUntil == null, Is.EqualTo(expired));
+            Assert.That(_rule.BackupActions, Is.Not.Null);
+            Assert.That(ActionCount(_brain), Is.Zero);
+            var actions = _rule.BackupActions!.Value;
+            shop = actions.Shop;
+            capture = actions.Capture;
+            SEntMan.QueueDeleteEntity(shop);
+            power.SetNeedsPower(_core, false);
+        });
+        await RunTicksSync(4);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(shop), Is.True);
+            Assert.That(_rule.Shop, Is.Not.EqualTo(shop));
+            Assert.That(_rule.Capture, Is.EqualTo(capture));
+            Assert.That(ActionCount(_brain), Is.EqualTo(2));
+            OpenShop();
+            Assert.That(_rule.Window, Is.Not.Null);
         });
     }
 
@@ -1146,6 +1190,77 @@ public sealed partial class MalfAiTest : GameTest
             SEntMan.EventBus.RaiseLocalEvent(_ruleId, ref summary);
             Assert.That(summary.Minds, Is.Empty, "A failed assignment must not register the AI as an antagonist.");
         });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LostRoleClearsAssignmentWithoutCancellingWonIncident(bool won)
+    {
+        await StartSabotage();
+        if (won)
+        {
+            await Server.WaitAssertion(() =>
+            {
+                _rule.HoldDuration = 0.001f;
+                StartFinale();
+            });
+            await RunTicksSync(3);
+        }
+
+        await Server.WaitAssertion(() =>
+        {
+            if (won)
+            {
+                AssertVictory(MalfAiRoute.Takeover);
+                Assert.That(_rule.NextIncidentTick, Is.Not.Null);
+                // Direct deletion bypasses RoleRemovedEvent and must be caught on the next tick.
+                SEntMan.DeleteEntity(_rule.Role);
+                Assert.That(SEntMan.Deleted(_rule.Role), Is.True);
+            }
+            else
+                SEntMan.RemoveComponent<MalfAiRoleComponent>(_rule.Role);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Mind, Is.Null);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(Roles.MindIsAntagonist(_mind), Is.False);
+            AssertNoRole();
+            Assert.That(_rule.Links, Is.Empty);
+            Assert.That(_rule.Window, Is.Null);
+            Assert.That(_rule.NextIncidentTick != null, Is.EqualTo(won));
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.EqualTo(won));
+            EndRoundWithReport();
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => AssertReportedOutcome(
+            won ? MalfAiOutcome.Won : MalfAiOutcome.Cancelled,
+            won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided));
+    }
+
+    [Test]
+    public async Task DeletingBrainWhileVisitingCrewDoesNotTransferMalfRole()
+    {
+        await StartNetwork();
+        await Server.WaitAssertion(() =>
+        {
+            var body = SpawnAtCenter("MobHuman");
+            var minds = SEntMan.System<SharedMindSystem>();
+            minds.Visit(_mind, body);
+            Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(body));
+            Assert.That(SComp<MindComponent>(_mind).OwnedEntity, Is.EqualTo(_brain));
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.True);
+
+            SEntMan.DeleteEntity(_brain);
+            Assert.That(SComp<MindComponent>(_mind).OwnedEntity, Is.EqualTo(body));
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
+            Assert.That(ActionCount(body), Is.Zero);
+        });
+        await RunTicksSync(3);
+        await Server.WaitAssertion(() => Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False));
     }
 
     [Test]

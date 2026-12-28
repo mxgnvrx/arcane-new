@@ -2,7 +2,6 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Chat.Managers;
 using Content.Server.Silicons.Laws;
 using Content.Shared.Examine;
-using Content.Shared.GameTicking;
 using Content.Shared.Hands.Components;
 using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
@@ -232,8 +231,8 @@ public sealed partial class MalfAiRuleSystem
     private void OnReadMajorBorgLaws(Entity<MalfAiBorgHackComponent> ent, ref GetEffectiveSiliconLawsEvent args)
     {
         var hack = ent.Comp;
-        if (GameTicker.RunLevel != GameRunLevel.InRound ||
-            !hack.Installed || hack.Rule is not { } rule || Timing.CurTime >= hack.Deadline ||
+        if (!hack.Installed || hack.Rule is not { } rule || Timing.CurTime >= hack.Deadline ||
+            !TryActive(hack.Controller, out var active, out _) || active != rule ||
             !MajorBorgIdentityValid(hack, rule))
             return;
 

@@ -141,6 +141,57 @@ public sealed partial class MalfAiTest
         });
     }
 
+    [TestCase(MalfAiRoute.Takeover, "tick")]
+    [TestCase(MalfAiRoute.Extraction, "tick")]
+    [TestCase(MalfAiRoute.Takeover, "disable")]
+    [TestCase(MalfAiRoute.Takeover, "round-end")]
+    public async Task RoleLossBetweenRepairAndIncidentTickPreservesRepair(MalfAiRoute route, string ending)
+    {
+        if (route == MalfAiRoute.Takeover)
+            await WinWithBlackout();
+        else
+            await WinExtractionAsync();
+
+        EntityUid source = default;
+        RecoveryAction repair = null!;
+        await Server.WaitAssertion(() =>
+        {
+            source = route == MalfAiRoute.Takeover ? _apc : GetSignalSources().Single();
+            var (user, tool) = StartRepairAt(source);
+            repair = RunningToolAction(user, tool, source);
+            // Leave a deterministic window for role removal after the actual repair completes.
+            _rule.NextIncidentTick = repair.StartTime + repair.Args.Delay + TimeSpan.FromSeconds(0.75);
+        });
+        await RunSeconds((float) repair.Args.Delay.TotalSeconds + 0.25f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(repair.Completed, Is.True);
+            Assert.That(_rule.Repairs, Is.EqualTo(1));
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(_rule.ProtectedUntil.ContainsKey(source), Is.True);
+            Assert.That(Roles.MindRemoveRole<MalfAiRoleComponent>(_mind), Is.True);
+            Assert.That(_rule.Mind, Is.Null);
+            Assert.That(_rule.ProtectedUntil.ContainsKey(source), Is.True);
+
+            if (ending == "disable")
+                Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+            else if (ending == "round-end")
+                Ticker.EndRound();
+        });
+        if (ending == "tick")
+            await RunSeconds(1);
+        await Server.WaitAssertion(() =>
+        {
+            if (ending == "tick")
+                Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Contained));
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(_rule.ProtectedUntil, Is.Empty);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(source), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiSignalComponent>(source), Is.False);
+        });
+    }
+
     [Test]
     public async Task DisablingDuringFinaleCancelsBothRepairsAndClosesAlliance()
     {

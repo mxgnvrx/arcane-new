@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Client.Stylesheets;
 
 namespace Content.Arcane.Client.Silicons.MalfAi;
 
@@ -32,7 +33,7 @@ public sealed partial class MalfAiWindow
         };
         MajorScan.OnPressed += _ =>
         {
-            if (_selectedApc is not { } apc || !IsSpecialized())
+            if (!HasActiveSectorSelection() || _selectedApc is not { } apc || !IsSpecialized())
                 return;
             if (_majorModule == MalfAiModule.Occupation)
                 PreviewOccupation?.Invoke(apc);
@@ -41,7 +42,7 @@ public sealed partial class MalfAiWindow
         };
         MajorExecute.OnPressed += _ =>
         {
-            if (MajorExecute.Disabled || _selectedApc is not { } apc || !IsSpecialized())
+            if (MajorExecute.Disabled || !HasActiveSectorSelection() || _selectedApc is not { } apc || !IsSpecialized())
                 return;
             if (_majorModule == MalfAiModule.DeviceIsolation)
             {
@@ -96,6 +97,9 @@ public sealed partial class MalfAiWindow
         {
             MajorOperation.ToolTip = null;
             MajorDevice.ToolTip = null;
+            MajorExecute.ToolTip = null;
+            MajorExecute.RemoveStyleClass(StyleClass.Negative);
+            SetReason(MajorImpact, null);
             SetReason(MajorDeviceDetails, null);
             return;
         }
@@ -143,7 +147,7 @@ public sealed partial class MalfAiWindow
             Loc.GetString("malf-ai-major-ui-stats", ("links", operation.Links), ("seconds", operation.Duration),
                 ("cooldown", operation.Cooldown)) + (isOccupation
                 ? "\n" + Loc.GetString("malf-ai-major-ui-occupation-warmup", ("seconds", state.OccupationWarmup))
-                : string.Empty) + MajorPreviewDetails(state, hasScan, isDevice, isOccupation));
+                : string.Empty) + MajorPreviewDetails(state, hasSelection, hasScan, isDevice, isOccupation));
         MajorExecute.Text = Loc.GetString("malf-ai-major-ui-activate", ("cost", operation.Cpu));
         string? reason = isOccupation && state.OccupationStage > 0
             ? Loc.GetString(state.OccupationStage == 1
@@ -151,7 +155,7 @@ public sealed partial class MalfAiWindow
                     : "malf-ai-major-ui-occupation-active",
                 ("seconds", state.OccupationSeconds),
                 ("sector", state.OccupationAnchor is { } anchor ? GetSectorDisplayName(anchor) : "—"))
-            : !hasSelection ? Loc.GetString("malf-ai-ui-actions-no-sector")
+            : !hasSelection ? GetNoSelectionReason()
             : isOccupation && state.Finalizing ? Loc.GetString("malf-ai-major-ui-occupation-finale")
             : _majorModule == MalfAiModule.BorgHack && (state.BorgPending || state.BorgLinked)
                 ? Loc.GetString("malf-ai-major-borg-conflict")
@@ -175,16 +179,82 @@ public sealed partial class MalfAiWindow
             : isDevice && _majorDevices.Count == 0 ? Loc.GetString("malf-ai-major-ui-no-devices")
             : isDevice && _majorDevice == null ? Loc.GetString("malf-ai-major-ui-select-device")
             : null;
-        MajorExecute.Disabled = reason != null || operation.Module != _majorModule;
+        var hasOperation = operation.Module == _majorModule;
+        MajorExecute.Disabled = reason != null || !hasOperation;
         SetReason(MajorStatus, reason);
+
+        var impact = hasOperation ? FormatMajorImpact(state, operation, hasSelection, isDevice, isOccupation) : null;
+        MajorImpact.Modulate = _majorModule is MalfAiModule.Occupation or MalfAiModule.BorgHack
+            ? AlertColor
+            : AccentColor;
+        SetReason(MajorImpact, impact);
+        MajorExecute.ToolTip = reason ?? impact;
+        if (hasOperation && _majorModule is MalfAiModule.Occupation or MalfAiModule.BorgHack)
+            MajorExecute.AddStyleClass(StyleClass.Negative);
+        else
+            MajorExecute.RemoveStyleClass(StyleClass.Negative);
     }
 
-    private string MajorPreviewDetails(MalfAiState state, bool hasScan, bool isDevice, bool isOccupation)
+    private string FormatMajorImpact(MalfAiState state, MalfAiOperation operation, bool hasSelection, bool isDevice,
+        bool isOccupation)
+    {
+        var target = "—";
+        if (isDevice && hasSelection && _majorDevice is { } selectedDevice)
+        {
+            for (var i = 0; i < _majorDevices.Count; i++)
+            {
+                if (_majorDevices[i].Id != selectedDevice)
+                    continue;
+                target = TruncatePreview(Loc.GetString("malf-ai-major-ui-device-id",
+                    ("name", _majorDevices[i].Name), ("id", _majorDevices[i].Id.ToString())), MaxSectorOptionLength);
+                break;
+            }
+        }
+        else if (hasSelection && _selectedApc is { } selectedApc)
+        {
+            target = TruncatePreview(GetSectorDisplayName(selectedApc), MaxSectorOptionLength);
+        }
+
+        var costLine = state.Cpu >= operation.Cpu
+            ? Loc.GetString("malf-ai-ui-spend-preview-target",
+                ("cost", operation.Cpu), ("before", state.Cpu), ("after", state.Cpu - operation.Cpu), ("target", target))
+            : Loc.GetString("malf-ai-ui-spend-short-target",
+                ("cost", operation.Cpu), ("before", state.Cpu), ("target", target));
+
+        var consequence = _majorModule switch
+        {
+            MalfAiModule.DeviceIsolation => Loc.GetString("malf-ai-major-ui-impact-device",
+                ("seconds", operation.Duration), ("cooldown", operation.Cooldown)),
+            MalfAiModule.SectorIsolation => Loc.GetString("malf-ai-major-ui-impact-department",
+                ("seconds", operation.Duration), ("cooldown", operation.Cooldown)),
+            MalfAiModule.SectorSilence => Loc.GetString("malf-ai-major-ui-impact-silence",
+                ("seconds", operation.Duration)),
+            MalfAiModule.Bastion => Loc.GetString("malf-ai-major-ui-impact-bastion",
+                ("seconds", operation.Duration)),
+            MalfAiModule.BorgHack => Loc.GetString("malf-ai-major-ui-impact-borg",
+                ("cost", operation.Cpu), ("cooldown", operation.Cooldown)),
+            MalfAiModule.Occupation => Loc.GetString("malf-ai-major-ui-impact-occupation",
+                ("cost", operation.Cpu), ("cooldown", operation.Cooldown),
+                ("warmup", state.OccupationWarmup), ("seconds", operation.Duration)),
+            _ => string.Empty,
+        };
+
+        if (hasSelection && isOccupation && state.OccupationPreviewApc == _selectedApc &&
+            state.OccupationTargetReady && state.OccupationStage == 0)
+        {
+            consequence += " " + Loc.GetString("malf-ai-major-ui-impact-occupation-ready",
+                ("devices", state.OccupationDevices.Count), ("sources", state.OccupationSources.Length));
+        }
+
+        return string.IsNullOrEmpty(consequence) ? costLine : $"{costLine}\n{consequence}";
+    }
+
+    private string MajorPreviewDetails(MalfAiState state, bool hasSelection, bool hasScan, bool isDevice, bool isOccupation)
     {
         if (isDevice && hasScan && state.DeviceSources.Length > 0)
             return "\n" + MajorSourceDescription(state.DeviceSources);
 
-        if (!isOccupation || state.OccupationPreviewApc != _selectedApc ||
+        if (!hasSelection || !isOccupation || state.OccupationPreviewApc != _selectedApc ||
             !state.OccupationTargetReady || state.OccupationStage > 0)
             return string.Empty;
 

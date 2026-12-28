@@ -2,6 +2,8 @@
 using System.Linq;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Goobstation.Shared.GameTicking.Rules;
+using Content.Server.Communications;
 using Content.Server.Pinpointer;
 using Content.Server.Power.EntitySystems;
 using Content.Server.RoundEnd;
@@ -27,6 +29,8 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
+    private static readonly EntProtoId BlobRuleProto = "BlobRule";
+
     private (EntityUid User, EntityUid Tool) StartRepairAt(EntityUid target, Vector2 offset = default,
         string verbKey = "malf-ai-repair")
     {
@@ -87,6 +91,72 @@ public sealed partial class MalfAiTest
         {
             await Server.WaitPost(() =>
             {
+                var end = SEntMan.System<RoundEndSystem>();
+                if (end.IsRoundEndRequested())
+                    end.CancelRoundEndCountdown(forceRecall: true);
+                Config.SetCVar(CCVars.EmergencyShuttleEnabled, wasEnabled);
+            });
+        }
+    }
+
+    [Test]
+    public async Task CrisisEvacuationRespectsActiveBlobAndExternalShuttleLocks()
+    {
+        var wasEnabled = Config.GetCVar(CCVars.EmergencyShuttleEnabled);
+        var probe = Server.System<MalfAiShuttleBlockerProbeSystem>();
+        await Server.WaitPost(() => Config.SetCVar(CCVars.EmergencyShuttleEnabled, true));
+        try
+        {
+            await StartNetwork();
+            await Server.WaitAssertion(() =>
+            {
+                var sys = SEntMan.System<MalfAiRuleSystem>();
+                var end = SEntMan.System<RoundEndSystem>();
+                var stations = SEntMan.EntityQueryEnumerator<StationEmergencyShuttleComponent>();
+                var eligible = EntityUid.Invalid;
+                while (stations.MoveNext(out var uid, out var dock))
+                {
+                    if (dock.EmergencyShuttle != null)
+                        eligible = uid;
+                }
+                Assert.That(eligible, Is.Not.EqualTo(EntityUid.Invalid));
+
+                // External threat shuttle-call locks (War Ops, Revolutionaries, Cosmic Cult) block new crisis calls
+                // and also prevent locking an already running ordinary evacuation.
+                probe.Block = true;
+                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
+                Assert.That(end.IsRoundEndRequested(), Is.False);
+
+                end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
+                Assert.That(end.CantRecall, Is.False);
+                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
+                Assert.That(end.CantRecall, Is.False);
+                end.CancelRoundEndCountdown(forceRecall: true);
+                probe.Block = false;
+
+                // An active Blob outbreak force-recalls the shuttle: neither call nor lock CantRecall.
+                Assert.That(Ticker.StartGameRule(BlobRuleProto, out var blobRule), Is.True);
+                SComp<BlobRuleComponent>(blobRule!.Value.Owner).Stage = BlobStage.Begin;
+                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
+                Assert.That(end.IsRoundEndRequested(), Is.False);
+
+                end.RequestRoundEnd(TimeSpan.FromMinutes(2), checkCooldown: false);
+                Assert.That(end.CantRecall, Is.False);
+                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.False);
+                Assert.That(end.CantRecall, Is.False);
+                end.CancelRoundEndCountdown(forceRecall: true);
+
+                Assert.That(Ticker.EndGameRule(blobRule.Value.Owner), Is.True);
+                Assert.That(sys.RequestCrisisEvacuation(eligible, MalfAiCrisisOutcome.Breached), Is.True);
+                Assert.That(end.IsRoundEndRequested(), Is.True);
+                Assert.That(end.CantRecall, Is.True);
+            });
+        }
+        finally
+        {
+            await Server.WaitPost(() =>
+            {
+                probe.Block = false;
                 var end = SEntMan.System<RoundEndSystem>();
                 if (end.IsRoundEndRequested())
                     end.CancelRoundEndCountdown(forceRecall: true);
@@ -1120,5 +1190,22 @@ public sealed partial class MalfAiRoundEndProbeSystem : EntitySystem
     private void OnRoundEnd(RoundEndMessageEvent args)
     {
         LastRoundEndText = args.RoundEndText;
+    }
+}
+
+public sealed partial class MalfAiShuttleBlockerProbeSystem : EntitySystem
+{
+    public bool Block;
+
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeLocalEvent<CommunicationConsoleCallShuttleAttemptEvent>(OnAttempt);
+    }
+
+    private void OnAttempt(ref CommunicationConsoleCallShuttleAttemptEvent args)
+    {
+        if (Block)
+            args.Cancelled = true;
     }
 }

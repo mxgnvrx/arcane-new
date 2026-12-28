@@ -235,6 +235,93 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
+    public async Task WrenchCannotResetOccupationButLossOfAnchoringStillReleasesMachines()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        var occupation = await ActivateOccupation(apc);
+        EntityUid guard = default;
+        await Server.WaitAssertion(() =>
+        {
+            guard = FindOccupationGuard(occupation);
+            var position = SComp<TransformComponent>(occupation.Node).Coordinates;
+            var engineer = SEntMan.SpawnAttachedTo("MobHuman", position);
+            var wrench = SEntMan.SpawnAttachedTo("Wrench", position);
+            Assert.That(SEntMan.System<SharedHandsSystem>().TryPickupAnyHand(engineer, wrench), Is.True);
+            Assert.That(SEntMan.System<SharedInteractionSystem>().InteractUsing(engineer, wrench, occupation.Node, position),
+                Is.False);
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Occupation, Is.SameAs(occupation));
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.True);
+            SEntMan.System<SharedTransformSystem>().Unanchor(occupation.Node);
+            Assert.That(SComp<TransformComponent>(occupation.Node).Anchored, Is.False);
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(occupation.Node), Is.True);
+            Assert.That(SEntMan.Deleted(guard), Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiOccupiedApcComponent>(apc), Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).Powered, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task DrainingTheAnchorBatteryEndsBothOccupationAndBastion()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        var occupation = await ActivateOccupation(apc);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.Window!.HandleMessage(new MalfAiAbilityMessage(MalfAiModule.Bastion, SEntMan.GetNetEntity(apc)));
+            Assert.That(_rule.Bastion?.Apc, Is.EqualTo(apc));
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.True);
+            SEntMan.System<SharedBatterySystem>().SetCharge(apc, 0);
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcComponent>(apc).MainBreakerEnabled, Is.True);
+            Assert.That(SComp<PowerNetworkBatteryComponent>(apc).NetworkBattery.CurrentStorage, Is.Zero);
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(SEntMan.Deleted(occupation.Node), Is.True);
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+            Assert.That(_rule.Bastion, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiBastionComponent>(_core), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBastionComponent>(apc), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task OccupationCannotFollowItsLastMachineToAnotherGrid()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        var occupation = await ActivateOccupation(apc);
+        var other = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.True);
+            var transform = SEntMan.System<SharedTransformSystem>();
+            transform.Unanchor(machine);
+            transform.SetCoordinates(machine, other.GridCoords.Offset(new Vector2(0.5f, 0.5f)));
+            Assert.That(transform.AnchorEntity(machine), Is.True);
+            Assert.That(SComp<TransformComponent>(machine).GridUid, Is.EqualTo(other.Grid.Owner));
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.Occupation, Is.Null);
+            Assert.That(SEntMan.Deleted(occupation.Node), Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiMachineIsolationComponent>(machine), Is.False);
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.False);
+        });
+    }
+
+    [Test]
     public async Task OccupationNodeCanBeDestroyedByOrdinaryDamage()
     {
         var (apc, machine, _) = await StartOccupationNetwork();

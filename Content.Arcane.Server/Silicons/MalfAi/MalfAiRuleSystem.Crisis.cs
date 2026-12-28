@@ -1,4 +1,6 @@
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Goobstation.Shared.GameTicking.Rules;
+using Content.Server.Communications;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.RoundEnd;
@@ -7,9 +9,12 @@ using Content.Server.Shuttles.Systems;
 using Content.Shared.CCVar;
 using Content.Shared.Examine;
 using Content.Shared.GameTicking;
+using Content.Shared.GameTicking.Components;
 using Content.Shared.Shuttles.Components;
+using Content.Shared.Station.Components;
 using Content.Shared.Verbs;
 using Content.Shared.Wires;
+using Robust.Shared.Map.Components;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
@@ -57,9 +62,62 @@ public sealed partial class MalfAiRuleSystem
         SubscribeLocalEvent<MalfAiTrippedFuseComponent, ComponentShutdown>(OnFuseShutdown);
     }
 
+    private bool HasLiveStation(EntityUid station)
+    {
+        if (IsRemoving(station) || !TryComp<StationDataComponent>(station, out var data))
+            return false;
+
+        // Check actual station-owned grids, not non-owned member grids like cargo shuttles or split debris.
+        foreach (var grid in data.OwnedGrids)
+        {
+            if (!IsRemoving(grid) && HasComp<MapGridComponent>(grid))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool HasActiveBlobOutbreak()
+    {
+        var query = EntityQueryEnumerator<BlobRuleComponent, ActiveGameRuleComponent>();
+        while (query.MoveNext(out var uid, out var blob, out _))
+        {
+            if (!IsRemoving(uid) && blob.Stage != BlobStage.Default)
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool IsCrisisEvacuationBlocked(EntityUid station)
+    {
+        if (HasActiveBlobOutbreak())
+            return true;
+
+        var consoleUid = station;
+        CommunicationsConsoleComponent? console = null;
+        var consoles = EntityQueryEnumerator<CommunicationsConsoleComponent>();
+        while (consoles.MoveNext(out var uid, out var comp))
+        {
+            if (IsRemoving(uid) || !comp.CanShuttle || _stations.GetOwningStation(uid) != station)
+                continue;
+
+            consoleUid = uid;
+            console = comp;
+            break;
+        }
+
+        var attempt = new CommunicationConsoleCallShuttleAttemptEvent(
+            consoleUid,
+            console ?? new CommunicationsConsoleComponent(),
+            null);
+        RaiseLocalEvent(ref attempt);
+        return attempt.Cancelled;
+    }
+
     private void ContainStation(MalfAiRuleComponent rule)
     {
-        if (rule.Crisis != MalfAiCrisisOutcome.Pending)
+        if (rule.Crisis != MalfAiCrisisOutcome.Pending || !HasLiveStation(rule.Station))
             return;
 
         rule.Crisis = MalfAiCrisisOutcome.Contained;
@@ -73,7 +131,7 @@ public sealed partial class MalfAiRuleSystem
         // The antagonistic victory was awarded at transmission/takeover. This is the crew's
         // independent containment outcome, not another way to win or cancel the AI's objective.
         if (rule.Crisis != MalfAiCrisisOutcome.Pending || rule.Outcome != MalfAiOutcome.Won ||
-            GameTicker.RunLevel != GameRunLevel.InRound || IsRemoving(rule.Station))
+            GameTicker.RunLevel != GameRunLevel.InRound || !HasLiveStation(rule.Station))
             return;
 
         var sectors = new List<string>(nodes.Count);
@@ -113,7 +171,7 @@ public sealed partial class MalfAiRuleSystem
     // evacuation, recall policy, or timer, and never fall back to a hard round end.
     internal bool RequestCrisisEvacuation(EntityUid station, MalfAiCrisisOutcome crisis = MalfAiCrisisOutcome.None)
     {
-        if (GameTicker.RunLevel != GameRunLevel.InRound || IsRemoving(station) ||
+        if (GameTicker.RunLevel != GameRunLevel.InRound || !HasLiveStation(station) ||
             !_config.GetCVar(CCVars.EmergencyShuttleEnabled) || _crisisShuttle.EmergencyShuttleArrived ||
             !TryComp<StationEmergencyShuttleComponent>(station, out var home) ||
             home.EmergencyShuttle is not { } shuttle || IsRemoving(shuttle) || !HasComp<ShuttleComponent>(shuttle))
@@ -125,6 +183,9 @@ public sealed partial class MalfAiRuleSystem
             if (uid != station && !IsRemoving(uid) && other.EmergencyShuttle is { } second && !IsRemoving(second))
                 return false;
         }
+
+        if (IsCrisisEvacuationBlocked(station))
+            return false;
 
         if (_crisisRoundEnd.IsRoundEndRequested())
         {
@@ -145,7 +206,8 @@ public sealed partial class MalfAiRuleSystem
 
     private void OnFuseBreaker(Entity<MalfAiTrippedFuseComponent> ent, ref ApcToggleMainBreakerAttemptEvent args)
     {
-        if (Timing.CurTime < ent.Comp.Expires && TryComp<ApcComponent>(ent, out var apc) && !apc.MainBreakerEnabled)
+        if (Timing.CurTime < ent.Comp.Expires && ent.Comp.Rule is { } rule && HasLiveStation(rule.Station) &&
+            TryComp<ApcComponent>(ent, out var apc) && !apc.MainBreakerEnabled)
             args.Cancelled = true;
     }
 

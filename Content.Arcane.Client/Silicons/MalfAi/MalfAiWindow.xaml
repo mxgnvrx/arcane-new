@@ -2,7 +2,7 @@
                 xmlns:ui="clr-namespace:Content.Client.UserInterface.Controls;assembly=Content.Client"
                 MinSize="540 560"
                 SetSize="580 640">
-    <BoxContainer Orientation="Vertical" Margin="10" SeparationOverride="6" HorizontalExpand="True" VerticalExpand="True">
+    <BoxContainer Orientation="Vertical" Margin="8" SeparationOverride="4" HorizontalExpand="True" VerticalExpand="True">
         <RichTextLabel Name="Directive" HorizontalExpand="True" Modulate="#ffbc82" StyleClasses="LabelHeading"/>
         <RichTextLabel Name="Priority" HorizontalExpand="True"/>
         <BoxContainer Name="SpecializationSetup" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" VerticalExpand="True" Visible="False">
@@ -37,22 +37,42 @@
                 </BoxContainer>
             </PanelContainer>
         </BoxContainer>
-        <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="6" HorizontalExpand="True" VerticalExpand="True" Visible="False">
+        <BoxContainer Name="OperationsSection" Orientation="Vertical" SeparationOverride="4" HorizontalExpand="True" VerticalExpand="True" Visible="False">
             <PanelContainer StyleClasses="PanelBackgroundBaseDark">
-                <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="3" HorizontalExpand="True">
+                <BoxContainer Orientation="Vertical" Margin="8 4" SeparationOverride="2" HorizontalExpand="True">
                     <Label Name="Network" StyleClasses="LabelKeyText"/>
                     <RichTextLabel Name="Balance" HorizontalExpand="True" Modulate="#9befff"/>
-                    <ScrollContainer MaxHeight="64" HScrollEnabled="False" ReturnMeasure="True">
+                    <ProgressBar Name="CpuProgress" HorizontalExpand="True" MinHeight="8" MaxHeight="8" MinValue="0" MaxValue="100" Value="0" Visible="False"/>
+                    <RichTextLabel Name="CpuCapNotice" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
+                    <ScrollContainer MaxHeight="44" HScrollEnabled="False" ReturnMeasure="True">
                         <RichTextLabel Name="Capture" HorizontalExpand="True"/>
                     </ScrollContainer>
                 </BoxContainer>
             </PanelContainer>
             <BoxContainer Orientation="Vertical" SeparationOverride="2" HorizontalExpand="True">
-                <Label Name="SectorLabel" StyleClasses="LabelSubText"/>
+                <BoxContainer Orientation="Horizontal" SeparationOverride="4" HorizontalExpand="True">
+                    <Label Name="SectorLabel" StyleClasses="LabelSubText" VerticalAlignment="Center" HorizontalExpand="True"/>
+                    <Button Name="NavJumpCore" StyleClasses="ButtonSmall" Visible="False"/>
+                    <Button Name="NavCrewMap" StyleClasses="ButtonSmall" Visible="False"/>
+                </BoxContainer>
+                <BoxContainer Name="SectorTools" Orientation="Horizontal" SeparationOverride="4" HorizontalExpand="True" Visible="False">
+                    <Button Name="SectorFilterAll" ToggleMode="True" StyleClasses="ButtonSmall"/>
+                    <Button Name="SectorFilterKey" ToggleMode="True" StyleClasses="ButtonSmall"/>
+                    <Button Name="SectorFilterAlert" ToggleMode="True" StyleClasses="ButtonSmall"/>
+                    <LineEdit Name="SectorSearch" HorizontalExpand="True" MinWidth="60"/>
+                    <Button Name="SectorNextAlert" StyleClasses="ButtonSmall"/>
+                </BoxContainer>
                 <OptionButton Name="SectorSelection" HorizontalExpand="True" RectClipContent="True" Disabled="True"/>
-                <ScrollContainer MaxHeight="64" HScrollEnabled="False" ReturnMeasure="True">
+                <ScrollContainer MaxHeight="48" HScrollEnabled="False" ReturnMeasure="True">
                     <RichTextLabel Name="SectorDetails" HorizontalExpand="True" Modulate="#c8d2dc" Visible="False"/>
                 </ScrollContainer>
+                <RichTextLabel Name="SectorFlags" HorizontalExpand="True" Modulate="#9befff" Visible="False"/>
+                <BoxContainer Name="SectorAlertRow" Orientation="Horizontal" SeparationOverride="4" HorizontalExpand="True" Visible="False">
+                    <ScrollContainer MaxHeight="40" HScrollEnabled="False" ReturnMeasure="True" HorizontalExpand="True">
+                        <RichTextLabel Name="SectorAlert" HorizontalExpand="True" Modulate="#ffbc82" MouseFilter="Pass"/>
+                    </ScrollContainer>
+                    <Button Name="ClearSectorAlert" StyleClasses="ButtonSmall" VerticalAlignment="Center"/>
+                </BoxContainer>
             </BoxContainer>
             <TabContainer Name="SectionTabs" HorizontalExpand="True" VerticalExpand="True">
                 <ScrollContainer Name="ActionsTab" HScrollEnabled="False" HorizontalExpand="True" VerticalExpand="True">
@@ -63,6 +83,7 @@
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <Label Name="MajorHeader" StyleClasses="LabelSubText"/>
                                 <OptionButton Name="MajorOperation" RectClipContent="True" HorizontalExpand="True"/>
+                                <RichTextLabel Name="MajorImpact" Visible="False" HorizontalExpand="True" Modulate="#9befff"/>
                                 <Button Name="MajorScan" Visible="False" Disabled="True" HorizontalExpand="True"/>
                                 <OptionButton Name="MajorDevice" Visible="False" RectClipContent="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="MajorWarning" Visible="False" HorizontalExpand="True" Modulate="#ffbc82"/>

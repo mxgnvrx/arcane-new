@@ -1,5 +1,6 @@
 #nullable enable
 using System.Linq;
+using Content.Arcane.Common.CCVar;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.Containers.ItemSlots;
@@ -114,6 +115,27 @@ public sealed partial class MalfAiTest
             Assert.That(ServerSession.AttachedEntity, Is.EqualTo(_brain));
             AssertObjectiveProgress(won ? 1f : 0f);
             AssertNoRole();
+
+            var body = SpawnInSector("MobHuman");
+            SEntMan.System<SharedMindSystem>().TransferTo(_mind, body);
+            Assert.That(ServerSession.AttachedEntity, Is.EqualTo(body));
+            Assert.That(ActionCount(body), Is.Zero);
+            Assert.That(Roles.MindHasRole<MalfAiRoleComponent>(_mind), Is.False);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.True);
+            AssertObjectiveProgress(won ? 1f : 0f);
+            EndRoundWithReport();
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            AssertObjectiveProgress(won ? 1f : 0f);
+            AssertReportedOutcome(won ? MalfAiOutcome.Won : MalfAiOutcome.Defended,
+                won ? MalfAiRoute.Takeover : MalfAiRoute.Undecided);
+
+            Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+            Assert.That(Ticker.IsGameRuleActive<MalfAiRuleComponent>(), Is.False);
+            Assert.That(_rule.Mind, Is.Null);
+            Assert.That(SComp<MindComponent>(_mind).Objectives, Is.Empty);
         });
     }
 }

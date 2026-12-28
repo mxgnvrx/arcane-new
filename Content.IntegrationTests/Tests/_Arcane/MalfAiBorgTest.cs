@@ -685,8 +685,7 @@ public sealed partial class MalfAiTest
             Assert.That(aiPlayer.Status, Is.EqualTo(SessionStatus.InGame));
             Assert.That(borgPlayer.Status, Is.EqualTo(SessionStatus.InGame));
 
-            var station = SpawnAtCenter("TestStation");
-            SEntMan.System<ServerStationSystem>().AddGridToStation(station, map.Grid);
+            var station = CreateTestStation(map.Grid);
             for (var x = 1; x <= 3; x++)
                 SEntMan.System<SharedMapSystem>().SetTile(map.Grid, new Vector2i(x, 0), map.Tile.Tile);
 

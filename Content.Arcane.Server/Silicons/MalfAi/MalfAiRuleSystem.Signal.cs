@@ -9,7 +9,6 @@ using Content.Shared.Interaction;
 using Content.Shared.Maps;
 using Content.Shared.Mobs.Components;
 using Content.Shared.Physics;
-using Content.Shared.Station.Components;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
@@ -70,8 +69,7 @@ public sealed partial class MalfAiRuleSystem
             rule.Route != MalfAiRoute.Extraction ||
             GameTicker.RunLevel != GameRunLevel.InRound ||
             EntityManager.ShuttingDown ||
-            IsRemoving(rule.Station) ||
-            !HasComp<StationDataComponent>(rule.Station))
+            !HasLiveStation(rule.Station))
             return;
 
         var cappedLimit = Math.Clamp(limit, 1, MalfAiRuleComponent.RequiredFragments);
@@ -149,8 +147,7 @@ public sealed partial class MalfAiRuleSystem
 
         if (GameTicker.RunLevel != GameRunLevel.InRound ||
             EntityManager.ShuttingDown ||
-            IsRemoving(state.Station) ||
-            !HasComp<StationDataComponent>(state.Station))
+            !HasLiveStation(state.Station))
         {
             ClearSignal(rule);
             return;
@@ -202,10 +199,12 @@ public sealed partial class MalfAiRuleSystem
             var lost = string.Join(", ", disrupted);
             if (state.Sources.Count == 0)
             {
+                var station = state.Station;
                 state.Phase = MalfAiSignalPhase.Completed;
                 ContainStation(rule);
+                ClearSignal(rule);
                 _chat.DispatchCompactStationAnnouncement(
-                    state.Station,
+                    station,
                     Loc.GetString("malf-ai-signal-cancelled", ("sectors", lost)),
                     playDefaultSound: false);
                 return;
@@ -254,6 +253,10 @@ public sealed partial class MalfAiRuleSystem
             RemoveSignalMarker(rule, source.Apc);
         }
 
+        // Trip surviving beacons before spawning drones/sparks so spawn side effects cannot
+        // convert an active breach into a false containment.
+        BreachStation(rule, landingNodes);
+
         // Give every sector a landing chance before using any spare clear tiles for escorts.
         // Tight corridors get a smaller squad; blocked rooms still suffer the electrical breach.
         for (var wave = 0; wave < state.WaveDepth; wave++)
@@ -262,7 +265,7 @@ public sealed partial class MalfAiRuleSystem
             {
                 if (!TryFindSafeSpawnTile(state.Station, source.Apc, source.Grid, usedTiles, out var coords, out var tile))
                 {
-                    if (wave == 0)
+                    if (wave == 0 && !failedSectors.Contains(source.Sector))
                         failedSectors.Add(source.Sector);
                     continue;
                 }
@@ -278,22 +281,23 @@ public sealed partial class MalfAiRuleSystem
                 marker.ExpiresAt = expiresAt;
                 marker.Sector = source.Sector;
                 state.Drones.Add(drone);
-                if (wave == 0)
+                if (wave == 0 && !spawnedSectors.Contains(source.Sector))
                     spawnedSectors.Add(source.Sector);
                 _sparks.DoSparks(drone, maxSparks: 2);
             }
         }
 
-        BreachStation(rule, landingNodes);
         state.Sources.Clear();
 
         if (state.Drones.Count == 0)
         {
+            var station = state.Station;
             state.Phase = MalfAiSignalPhase.Completed;
+            ClearSignal(rule);
             if (failedSectors.Count > 0)
             {
                 _chat.DispatchCompactStationAnnouncement(
-                    state.Station,
+                    station,
                     Loc.GetString("malf-ai-signal-blocked", ("sectors", string.Join(", ", failedSectors))),
                     playDefaultSound: false);
             }
@@ -346,18 +350,21 @@ public sealed partial class MalfAiRuleSystem
         if (state.Drones.Count == 0)
         {
             state.Phase = MalfAiSignalPhase.Completed;
+            ClearSignal(rule);
             return;
         }
 
         if (Timing.CurTime < state.ExpiryTime)
             return;
 
+        var station = state.Station;
         var hadLiving = DespawnSignalDrones(rule, state);
         state.Phase = MalfAiSignalPhase.Completed;
+        ClearSignal(rule);
         if (hadLiving)
         {
             _chat.DispatchCompactStationAnnouncement(
-                state.Station,
+                station,
                 Loc.GetString("malf-ai-signal-expired"),
                 playDefaultSound: false);
         }

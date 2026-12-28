@@ -5,7 +5,6 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Destructible;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Silicons.StationAi;
-using Content.Server.Station.Systems;
 using Content.Shared.Access.Components;
 using Content.Shared.Access.Systems;
 using Content.Shared.Containers.ItemSlots;
@@ -422,8 +421,7 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             server = SpawnSnapshotServer("ResearchAndDevelopmentServer", offset: 1);
-            var foreignStation = SEntMan.SpawnAttachedTo("TestStation", foreignMap.GridCoords);
-            SEntMan.System<ServerStationSystem>().AddGridToStation(foreignStation, foreignMap.Grid);
+            CreateTestStation(foreignMap.Grid);
             foreignServer = SEntMan.SpawnAttachedTo("ResearchAndDevelopmentServer", foreignMap.GridCoords);
             power.SetNeedsPower(foreignServer, false);
         });

@@ -2,13 +2,16 @@
 using System.Linq;
 using Content.Arcane.Common.CCVar;
 using Content.Arcane.Server.Silicons.MalfAi;
+using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Shared.CombatMode;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Components;
 using Content.Shared.Damage.Systems;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.StatusEffectNew;
 using Content.Shared.Verbs;
+using Content.Shared.Weapons.Melee;
 using Robust.Shared.Localization;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -106,6 +109,43 @@ public sealed partial class MalfAiTest
         });
         await RunSeconds(1);
         await Server.WaitAssertion(() => Assert.That(SEntMan.EntityExists(unrelated), Is.True));
+    }
+
+    [Test]
+    public async Task BreakingTheGuardClearsItsPulseButDoesNotReleaseTheRelay()
+    {
+        var (apc, machine, _) = await StartOccupationNetwork();
+        var occupation = await ActivateOccupation(apc);
+        EntityUid guard = default, user = default, wrench = default;
+        await Server.WaitAssertion(() =>
+        {
+            guard = FindOccupationGuard(occupation);
+            var position = SComp<TransformComponent>(guard).Coordinates;
+            user = SEntMan.SpawnAttachedTo("MobHuman", position);
+            wrench = SEntMan.SpawnAttachedTo("Wrench", position);
+            Assert.That(SEntMan.System<SharedHandsSystem>().TryPickupAnyHand(user, wrench), Is.True);
+            SEntMan.System<SharedCombatModeSystem>().SetInCombatMode(user, true);
+        });
+        await RunSeconds(2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.System<StatusEffectsSystem>().HasStatusEffect(user,
+                MalfAiRuleSystem.OccupationSlowProto), Is.True);
+            var melee = SEntMan.System<SharedMeleeWeaponSystem>();
+            Assert.That(melee.AttemptLightAttack(user, wrench, SComp<MeleeWeaponComponent>(wrench), guard), Is.True);
+            var damage = SEntMan.System<DamageableSystem>();
+            Assert.That(damage.GetTotalDamage(guard).Float(), Is.Positive);
+            damage.ChangeDamage(guard, new DamageSpecifier { DamageDict = { ["Blunt"] = 50 } });
+        });
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(guard), Is.True);
+            Assert.That(SEntMan.System<StatusEffectsSystem>().HasStatusEffect(user,
+                MalfAiRuleSystem.OccupationSlowProto), Is.False);
+            Assert.That(_rule.Occupation, Is.SameAs(occupation));
+            Assert.That(SComp<ApcPowerReceiverComponent>(machine).ExternalCircuitIsolated, Is.True);
+        });
     }
 
     [Test]

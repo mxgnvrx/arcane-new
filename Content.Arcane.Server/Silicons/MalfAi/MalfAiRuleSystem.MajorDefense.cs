@@ -44,6 +44,8 @@ public sealed partial class MalfAiRuleSystem
     private bool IsBastionLive(MalfAiRuleComponent rule, MalfAiBastion shield) =>
         Timing.CurTime < shield.Until && rule.Outcome == MalfAiOutcome.Pending && !rule.Cured &&
         rule.Core == shield.Core && !IsRemoving(shield.Core) && rule.Brain is { } brain &&
+        TryComp<MalfAiBastionComponent>(shield.Core, out var core) && core.Rule == rule &&
+        TryComp<MalfAiBastionComponent>(shield.Apc, out var anchor) && anchor.Rule == rule &&
         TryActive(brain, out var active, out var role) && active == rule && !role.Completed &&
         IsLiveLink(rule, shield.Apc);
 

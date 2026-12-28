@@ -15,6 +15,8 @@ using Content.Shared.Emp;
 using Content.Shared.Examine;
 using Content.Shared.Maps;
 using Content.Shared.Mind;
+using Content.Shared.Station.Components;
+using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 
 namespace Content.IntegrationTests.Tests._Arcane;
@@ -516,6 +518,78 @@ public sealed partial class MalfAiTest
             Assert.That(GetSignalDrones(), Is.Empty);
             Assert.That(sys.SignalDelay, Is.EqualTo(MalfAiRuleSystem.DefaultSignalDelay));
             Assert.That(sys.SignalDuration, Is.EqualTo(MalfAiRuleSystem.DefaultSignalDuration));
+        });
+    }
+
+    [Test]
+    public async Task SignalCancelsDetachedSplitGridBeaconAndAbortsWhenStationGridDisappears()
+    {
+        var apcs = await WinExtractionAsync();
+        var sys = SEntMan.System<MalfAiRuleSystem>();
+        EntityUid gridUid = default, wingApc = default;
+
+        await Server.WaitAssertion(() =>
+        {
+            sys.ClearSignal(_rule);
+            gridUid = _center.EntityId;
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (gridUid, SComp<MapGridComponent>(gridUid));
+            var floor = maps.GetTileRef(grid, _center).Tile;
+
+            for (var x = -2; x <= 0; x++)
+            for (var y = -1; y <= 1; y++)
+                maps.SetTile(grid, new Vector2i(x, y), floor);
+
+            maps.SetTile(grid, new Vector2i(4, 0), floor);
+            maps.SetTile(grid, new Vector2i(5, 0), floor);
+            maps.SetTile(grid, new Vector2i(6, 0), floor);
+            wingApc = SpawnInSector("APCBasic", 5);
+        });
+        await RunTicksSync(5);
+
+        await Server.WaitAssertion(() =>
+        {
+            sys.SignalDelay = TimeSpan.FromSeconds(15);
+            sys.StartSignal(_rule, [apcs[0], wingApc], limit: 2);
+            Assert.That(GetSignalSources(), Is.EquivalentTo(new[] { apcs[0], wingApc }));
+
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (gridUid, SComp<MapGridComponent>(gridUid));
+            maps.SetTile(grid, new Vector2i(4, 0), Tile.Empty);
+        });
+        await RunSeconds(1.5f);
+
+        var shuttle = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            var stations = SEntMan.System<ServerStationSystem>();
+            var wingGrid = SComp<TransformComponent>(wingApc).GridUid;
+            Assert.That(wingGrid, Is.Not.Null.And.Not.EqualTo(gridUid));
+            Assert.That(stations.GetOwningStation(wingApc), Is.EqualTo(_rule.Station));
+            Assert.That(GetSignalSources(), Is.EquivalentTo(new[] { apcs[0] }));
+            Assert.That(SEntMan.HasComponent<MalfAiSignalComponent>(wingApc), Is.False);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+
+            // Keep a non-owned cargo shuttle and split debris attached while deleting the station's owned grid:
+            // the station entity survives in nullspace, and the signal must abort without false containment.
+            stations.AddGridToStation(_rule.Station, shuttle.Grid);
+            SEntMan.QueueDeleteEntity(gridUid);
+        });
+        await RunSeconds(1.5f);
+
+        await Server.WaitAssertion(() =>
+        {
+            var stations = SEntMan.System<ServerStationSystem>();
+            Assert.That(SEntMan.Deleted(gridUid), Is.True);
+            Assert.That(SEntMan.Deleted(_rule.Station), Is.False);
+            Assert.That(SEntMan.Deleted(shuttle.Grid), Is.False);
+            Assert.That(stations.GetOwningStation(shuttle.Grid), Is.EqualTo(_rule.Station));
+            Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Is.Empty);
+            Assert.That(GetSignalSources(), Is.Empty);
+            Assert.That(GetSignalDrones(), Is.Empty);
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
         });
     }
 }

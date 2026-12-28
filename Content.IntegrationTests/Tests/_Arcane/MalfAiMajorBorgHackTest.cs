@@ -248,6 +248,8 @@ public sealed partial class MalfAiTest
     [TestCase("expiry")]
     [TestCase("ion-storm")]
     [TestCase("round-end")]
+    [TestCase("controller-job")]
+    [TestCase("controller-role")]
     public async Task MajorBorgDirectiveIsPersonalReversibleAndKeepsNewLaws(string ending)
     {
         var (player, engineer) = await PrepareMajorBorgHack();
@@ -297,6 +299,16 @@ public sealed partial class MalfAiTest
                     break;
                 case "disable":
                     Config.SetCVar(ArcaneCVars.MalfAiEnabled, false);
+                    break;
+                case "controller-job":
+                    Assert.That(SEntMan.System<ServerStationJobsSystem>()
+                        .TryReleasePlayerJob(_rule.Station, _rule.User, "StationAi"), Is.True);
+                    Assert.That(MajorBorgLaws(), Is.EqualTo(new[] { "law-crewsimov-3" }));
+                    break;
+                case "controller-role":
+                    Assert.That(Roles.MindRemoveRole<MalfAiRoleComponent>(_mind), Is.True);
+                    Assert.That(SEntMan.HasComponent<MalfAiBorgHackComponent>(_borg), Is.False);
+                    Assert.That(MajorBorgLaws(), Is.EqualTo(new[] { "law-crewsimov-3" }));
                     break;
                 case "transfer":
                     SEntMan.System<SharedMindSystem>().TransferTo(mind, SpawnInSector("MobHuman", 3));

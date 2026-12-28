@@ -769,7 +769,8 @@ public sealed partial class MalfAiTest
                 Assert.That(window.FindControl<TabContainer>("SectionTabs").CurrentTab, Is.EqualTo(2));
                 state.Sectors = [med];
                 window.UpdateState(state);
-                Assert.That(sectors.SelectedId, Is.Zero);
+                Assert.That(sectors.SelectedId, Is.EqualTo(-1));
+                Assert.That(lights.Disabled, Is.True, "Sector abilities still cost CPU after the finale.");
                 Assert.That(sectors.Disabled, Is.False);
                 state.Sectors = [];
                 window.UpdateState(state);
@@ -903,21 +904,21 @@ public sealed partial class MalfAiTest
         });
     }
 
-    private async Task PickSectorOption(OptionButton sectors, int index)
+    private async Task PickSectorOption(OptionButton sectors, int index, int? expectedId = null)
     {
         Button item = null!;
         await Client.WaitAssertion(() =>
             item = ControlDescendants(sectors.OptionsScroll).OfType<Button>().ElementAt(index));
         await ClickButton(sectors);
         await ClickButton(item);
-        await Client.WaitAssertion(() => Assert.That(sectors.SelectedId, Is.EqualTo(index)));
+        await Client.WaitAssertion(() => Assert.That(sectors.SelectedId, Is.EqualTo(expectedId ?? index)));
     }
 
     private static IEnumerable<Control> ControlDescendants(Control root) =>
         root.Children.SelectMany(child => ControlDescendants(child).Prepend(child));
 
     [Test]
-    public async Task ReopenDiagnosticsKeepsSelectedAvailableSectorAndResetsWhenUnavailable()
+    public async Task ReopenDiagnosticsKeepsAvailableSectorAndRequiresSelectionAfterLoss()
     {
         await StartNetwork();
         EntityUid second = default;
@@ -987,7 +988,7 @@ public sealed partial class MalfAiTest
         await Client.WaitAssertion(() =>
             Assert.That(GetWindow().FindControl<OptionButton>("SectorSelection").SelectedId, Is.EqualTo(1)));
 
-        // Drop the selected APC while diagnostics is closed; reopen must fall back and forget the stale target.
+        // A new EUI must forget a lost APC without silently targeting its neighbour.
         await Server.WaitAssertion(() =>
         {
             _rule.Window!.Close();
@@ -1005,8 +1006,11 @@ public sealed partial class MalfAiTest
         await Client.WaitAssertion(() =>
         {
             sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
-            Assert.That(sectors.ItemCount, Is.EqualTo(1));
-            Assert.That(sectors.SelectedId, Is.Zero);
+            Assert.That(sectors.ItemCount, Is.EqualTo(2));
+            Assert.That(sectors.SelectedId, Is.EqualTo(-1));
+            Assert.That(sectors.IsItemDisabled(0), Is.True);
+            Assert.That(GetWindow().FindControl<Button>("Lights").Disabled, Is.True);
+            Assert.That(CEntMan.System<MalfAiSelectionSystem>().GetRemembered(), Is.Null);
         });
 
         // Recapturing the previously dropped APC must not spuriously jump back to it on reopen.
@@ -1024,12 +1028,12 @@ public sealed partial class MalfAiTest
         await Client.WaitAssertion(() =>
         {
             sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
-            Assert.That(sectors.ItemCount, Is.EqualTo(2));
-            Assert.That(sectors.SelectedId, Is.Zero);
+            Assert.That(sectors.ItemCount, Is.EqualTo(3));
+            Assert.That(sectors.SelectedId, Is.EqualTo(-1));
         });
 
         // Re-select index 1, then drop every APC so the empty state clears the remembered target.
-        await PickSectorOption(sectors, 1);
+        await PickSectorOption(sectors, 2, expectedId: 1);
         await Server.WaitAssertion(() =>
         {
             _rule.Window!.Close();
@@ -1064,9 +1068,10 @@ public sealed partial class MalfAiTest
         await Client.WaitAssertion(() =>
         {
             sectors = GetWindow().FindControl<OptionButton>("SectorSelection");
-            Assert.That(sectors.ItemCount, Is.EqualTo(2));
-            Assert.That(sectors.SelectedId, Is.Zero);
+            Assert.That(sectors.ItemCount, Is.EqualTo(3));
+            Assert.That(sectors.SelectedId, Is.EqualTo(-1));
         });
+        await PickSectorOption(sectors, 1, expectedId: 0);
     }
 
     [Test]

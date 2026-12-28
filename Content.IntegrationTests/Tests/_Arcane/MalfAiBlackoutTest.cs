@@ -5,6 +5,8 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Server.Light.Components;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
+using Content.Server.Power.NodeGroups;
+using Content.Server.Station.Systems;
 using Content.Shared.APC;
 using Content.Shared.DeviceNetwork.Events;
 using Content.Shared.Emp;
@@ -15,6 +17,7 @@ using Content.Shared.Light.Components;
 using Content.Shared.Light.EntitySystems;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Silicons.StationAi;
+using Content.Shared.Station.Components;
 using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.Tools;
 using Content.Shared.VendingMachines;
@@ -22,6 +25,8 @@ using Content.Shared.VendingMachines.Components;
 using Content.Shared.Verbs;
 using Content.Shared.Wires;
 using Robust.Server.GameObjects;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 using RecoveryAction = Content.Shared.DoAfter.DoAfter;
 
 namespace Content.IntegrationTests.Tests._Arcane;
@@ -654,6 +659,128 @@ public sealed partial class MalfAiTest
             Assert.That(SComp<PointLightComponent>(light).Enabled, Is.False);
             Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(other), Is.True);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task BlackoutClearsDetachedSplitGridApcAndSplitOffLights()
+    {
+        await StartSabotage();
+        EntityUid gridUid = default, wingApc = default, light = default;
+        await Server.WaitAssertion(() =>
+        {
+            gridUid = _center.EntityId;
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (gridUid, SComp<MapGridComponent>(gridUid));
+            var floor = maps.GetTileRef(grid, _center).Tile;
+
+            // Keep a larger anchor block around the main grid so both split-off islands move to new grids.
+            for (var x = -1; x <= 1; x++)
+            for (var y = -2; y <= 0; y++)
+                maps.SetTile(grid, new Vector2i(x, y), floor);
+
+            maps.SetTile(grid, new Vector2i(0, 1), floor);
+            maps.SetTile(grid, new Vector2i(0, 2), floor);
+            maps.SetTile(grid, new Vector2i(4, 0), floor);
+            maps.SetTile(grid, new Vector2i(5, 0), floor);
+            maps.SetTile(grid, new Vector2i(6, 0), floor);
+
+            light = SEntMan.SpawnAttachedTo("Poweredlight", _center.Offset(new Vector2(0, 2)));
+            wingApc = SpawnInSector("APCBasic", 5);
+            var wingCamera = SpawnInSector("SurveillanceCameraEngineering", 5);
+            var power = SEntMan.System<SharedPowerReceiverSystem>();
+            power.SetNeedsPower(light, false);
+            power.SetNeedsPower(wingCamera, false);
+        });
+        await RunTicksSync(5);
+        await Server.WaitAssertion(() => Capture(wingApc));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(_rule.FinaleLinks, Is.EquivalentTo(new[] { _apc, wingApc }));
+            _rule.HoldDuration = 0.001f;
+            StartFinale();
+        });
+        await RunSeconds(3f);
+
+        ApcNet wingNet = null!;
+        await Server.WaitAssertion(() =>
+        {
+            AssertVictory(MalfAiRoute.Takeover);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(wingApc), Is.True);
+            AssertBlackoutLight(light, false);
+            wingNet = (ApcNet) SComp<ApcComponent>(wingApc).Net!;
+
+            var maps = SEntMan.System<SharedMapSystem>();
+            Entity<MapGridComponent> grid = (gridUid, SComp<MapGridComponent>(gridUid));
+            maps.SetTile(grid, new Vector2i(0, 1), Tile.Empty);
+            maps.SetTile(grid, new Vector2i(4, 0), Tile.Empty);
+        });
+        await RunSeconds(1.5f);
+        EntityUid wingGrid = default;
+        ApcNet mainNet = null!;
+        await Server.WaitAssertion(() =>
+        {
+            var stations = SEntMan.System<ServerStationSystem>();
+            var resolvedWingGrid = SComp<TransformComponent>(wingApc).GridUid;
+            Assert.That(resolvedWingGrid, Is.Not.Null.And.Not.EqualTo(gridUid));
+            wingGrid = resolvedWingGrid!.Value;
+            Assert.That(stations.GetOwningStation(wingApc), Is.EqualTo(_rule.Station));
+            Assert.That(wingNet.Removed, Is.True);
+            var currentWingNet = SComp<ApcComponent>(wingApc).Net as ApcNet;
+            Assert.That(currentWingNet, Is.Not.Null.And.Not.SameAs(wingNet));
+            Assert.That(currentWingNet!.Removed, Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(wingApc), Is.False);
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.True);
+
+            Assert.That(SComp<TransformComponent>(light).GridUid, Is.Not.Null.And.Not.EqualTo(gridUid));
+            Assert.That(SEntMan.HasComponent<BlinkingPoweredLightComponent>(light), Is.False);
+            AssertBlackoutLight(light, true);
+
+            // Independently verify the GridUid guard when the ApcNet stays intact and the pinned grid
+            // still belongs to the same station.
+            var mainBlackout = SComp<MalfAiBlackoutComponent>(_apc);
+            mainNet = (ApcNet) SComp<ApcComponent>(_apc).Net!;
+            Assert.That(mainNet.Removed, Is.False);
+            Assert.That(mainBlackout.Domain, Is.SameAs(mainNet));
+            mainBlackout.Grid = wingGrid;
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(mainNet.Removed, Is.False);
+            Assert.That(SComp<ApcComponent>(_apc).Net, Is.SameAs(mainNet));
+            Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task BlackoutAbortsWithoutFalseContainmentWhenStationGridDisappears()
+    {
+        await WinWithBlackout();
+        var shuttle = await Pair.CreateTestMap();
+        await Server.WaitAssertion(() =>
+        {
+            // Keep a non-owned cargo shuttle/auxiliary grid attached to the station when the main grid disappears.
+            SEntMan.System<ServerStationSystem>().AddGridToStation(_rule.Station, shuttle.Grid);
+            SEntMan.QueueDeleteEntity(_center.EntityId);
+        });
+        await RunSeconds(1.5f);
+        await Server.WaitAssertion(() =>
+        {
+            var stations = SEntMan.System<ServerStationSystem>();
+            Assert.That(SEntMan.Deleted(_center.EntityId), Is.True);
+            Assert.That(SEntMan.Deleted(shuttle.Grid), Is.False);
+            Assert.That(stations.GetOwningStation(shuttle.Grid), Is.EqualTo(_rule.Station));
+            Assert.That(SEntMan.Deleted(_rule.Station), Is.False);
+            Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Is.Empty);
+            Assert.That(_rule.Outcome, Is.EqualTo(MalfAiOutcome.Won));
+            Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
+            Assert.That(_rule.NextIncidentTick, Is.Null);
+            Assert.That(_rule.Fuses, Is.Empty);
+            Assert.That(SEntMan.System<MalfAiRuleSystem>().RequestCrisisEvacuation(
+                _rule.Station, MalfAiCrisisOutcome.Breached), Is.False);
         });
     }
 }

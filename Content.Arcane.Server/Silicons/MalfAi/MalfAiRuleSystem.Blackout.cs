@@ -18,6 +18,11 @@ using Content.Shared.VendingMachines.Components;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
+public sealed partial class MalfAiBlackoutComponent
+{
+    internal EntityUid Grid;
+}
+
 public sealed partial class MalfAiRuleSystem
 {
     [Dependency] private SharedPointLightSystem _pointLight = default!;
@@ -54,8 +59,11 @@ public sealed partial class MalfAiRuleSystem
         var seenDomains = new HashSet<ApcNet>();
         foreach (var key in keys)
         {
-            if (IsRemoving(key) || !TryComp<ApcComponent>(key, out var apc) || apc.Net is not ApcNet net ||
-                !TryComp<ApcPowerProviderComponent>(key, out var provider))
+            if (IsRemoving(key) || Paused(key) || !TryComp<ApcComponent>(key, out var apc) ||
+                !apc.MainBreakerEnabled || apc.Net is not ApcNet net || net.Removed ||
+                !TryComp<ApcPowerProviderComponent>(key, out var provider) ||
+                !Transform(key).Anchored || Transform(key).GridUid is not { } grid || IsRemoving(grid) ||
+                _stations.GetOwningStation(grid) != rule.Station || _stations.GetOwningStation(key) != rule.Station)
                 continue;
 
             EntityUid[] sources = [key];
@@ -102,11 +110,14 @@ public sealed partial class MalfAiRuleSystem
             candidates.RemoveAt(best);
             if (sources.Length > limit || sources.Any(source => HasComp<MalfAiBlackoutComponent>(source) ||
                                                                 HasComp<MalfAiBlackoutSourceComponent>(source)) ||
-                IsRemoving(uid) || !TryComp<ApcPowerProviderComponent>(uid, out var provider))
+                IsRemoving(uid) || !TryComp<ApcPowerProviderComponent>(uid, out var provider) ||
+                Transform(uid).GridUid is not { } grid || IsRemoving(grid) ||
+                _stations.GetOwningStation(grid) != rule.Station)
                 continue;
 
             var effect = AddComp<MalfAiBlackoutComponent>(uid);
             effect.Rule = rule;
+            effect.Grid = grid;
             effect.Domain = domain;
             effect.FullDomain = fullDomain;
             effect.SourceApcs = sources;
@@ -129,6 +140,14 @@ public sealed partial class MalfAiRuleSystem
 
     private void TickBlackout(MalfAiRuleComponent rule)
     {
+        if (!HasLiveStation(rule.Station))
+        {
+            ClearBlackout(rule);
+            ClearCrisisFuses(rule);
+            rule.NextIncidentTick = null;
+            return;
+        }
+
         var active = false;
         List<EntityUid>? failed = null;
         List<EntityUid>? failedEffects = null;
@@ -205,8 +224,9 @@ public sealed partial class MalfAiRuleSystem
         foreach (var receiver in provider.LinkedReceivers)
         {
             var uid = receiver.Owner;
+            var xform = Transform(uid);
             if (receiver.Provider != provider || IsRemoving(uid) || Paused(uid) ||
-                !Transform(uid).Anchored || Transform(uid).GridUid != Transform(apc).GridUid)
+                !xform.Anchored || xform.GridUid != effect.Grid || xform.ParentUid != effect.Grid)
                 continue;
 
             // Warn through the standard visualizer before cutting the light output.
@@ -239,7 +259,9 @@ public sealed partial class MalfAiRuleSystem
             if (!IsRemoving(uid))
             {
                 var ours = !blink.Deleted && blink.StopBlinkingTime == effect.PulseEnd;
-                var active = ours && keep != null && Transform(uid).Anchored &&
+                var xform = Transform(uid);
+                var active = ours && keep != null && xform.Anchored &&
+                             xform.GridUid == effect.Grid && xform.ParentUid == effect.Grid &&
                              !HasComp<EmergencyLightComponent>(uid) &&
                              CompOrNull<ApcPowerReceiverComponent>(uid)?.Provider == keep;
                 if (UpdateBlackoutLight(uid, effect, active))
@@ -358,7 +380,9 @@ public sealed partial class MalfAiRuleSystem
 
     private bool FinaleDomainStillIntact(EntityUid source, MalfAiBlackoutComponent effect)
     {
-        if (effect.Domain == null || effect.Domain.Removed || effect.SourceApcs.Length == 0 ||
+        if (!effect.Grid.IsValid() || IsRemoving(effect.Grid) ||
+            _stations.GetOwningStation(effect.Grid) != effect.Rule.Station ||
+            effect.Domain == null || effect.Domain.Removed || effect.SourceApcs.Length == 0 ||
             !effect.PhysicalSources.SequenceEqual(effect.Domain.Apcs.Select(apc => apc.Owner).OrderBy(uid => uid)))
             return false;
 
@@ -367,7 +391,8 @@ public sealed partial class MalfAiRuleSystem
             if (IsRemoving(apcUid) || Paused(apcUid) || effect.Rule.ProtectedUntil.ContainsKey(apcUid) ||
                 !TryComp<ApcComponent>(apcUid, out var apc) ||
                 !ReferenceEquals(apc.Net, effect.Domain) || !apc.MainBreakerEnabled ||
-                !Transform(apcUid).Anchored || _stations.GetOwningStation(apcUid) != effect.Rule.Station)
+                !Transform(apcUid).Anchored || Transform(apcUid).GridUid != effect.Grid ||
+                _stations.GetOwningStation(apcUid) != effect.Rule.Station)
                 return false;
         }
 
