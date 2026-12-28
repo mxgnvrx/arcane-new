@@ -340,9 +340,9 @@ public sealed partial class MalfAiRuleSystem
         DisconnectBorg(ent.Owner);
 
     [SubscribeLocalEvent]
-    private void OnBorgMobState(Entity<BorgChassisComponent> ent, ref MobStateChangedEvent args)
+    private void OnBorgMobState(MobStateChangedEvent args)
     {
-        if (args.NewMobState != MobState.Alive && FindBorgRule(ent.Owner) is { } rule)
+        if (args.NewMobState != MobState.Alive && HasComp<BorgChassisComponent>(args.Target) && FindBorgRule(args.Target) is { } rule)
             EndBorg(rule);
     }
 }

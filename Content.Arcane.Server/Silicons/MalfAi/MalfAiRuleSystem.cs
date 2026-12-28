@@ -61,7 +61,8 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         UpdatesAfter.Add(typeof(DoAfterSystem));
         Subs.CVar(_config, ArcaneCVars.MalfAiEnabled, OnEnabledChanged);
         SubscribeLocalEvent<MindContainerComponent, BeforeMindRemovedMessage>(OnBeforeMindRemoved);
-        SubscribeLocalEvent<MindComponent, MindGotAddedEvent>(OnMindGotAdded);
+        // MindRoleEventSystem owns the MindComponent subscription; observe the same directed transfer.
+        SubscribeLocalEvent<MetaDataComponent, MindGotAddedEvent>(OnMindGotAdded);
         SubscribeLocalEvent<RoleRemovedEvent>(OnRoleRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, ComponentShutdown>(OnRemoved);
         SubscribeLocalEvent<StationAiHeldComponent, PlayerDetachedEvent>(OnDetached);
@@ -138,7 +139,7 @@ public sealed partial class MalfAiRuleSystem : GameRuleSystem<MalfAiRuleComponen
         CheckMindTransfer(args.Mind.Owner, args.TransferEntity);
     }
 
-    private void OnMindGotAdded(Entity<MindComponent> ent, ref MindGotAddedEvent args)
+    private void OnMindGotAdded(Entity<MetaDataComponent> ent, ref MindGotAddedEvent args)
     {
         // A missing previous container skips both BeforeMindRemovedMessage and MindGotRemovedEvent.
         if (HasComp<MindContainerComponent>(args.TransferEntity))

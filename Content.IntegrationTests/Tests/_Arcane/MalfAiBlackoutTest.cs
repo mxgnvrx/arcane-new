@@ -810,7 +810,7 @@ public sealed partial class MalfAiTest
             // A station recovering later must not turn a cancelled incident into containment.
             stations.RemoveGridFromStation(_rule.Station, shuttle.Grid);
             stations.AddGridToStation(_rule.Station, shuttle.Grid, owned: true);
-            Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Does.Contain(shuttle.Grid));
+            Assert.That(SComp<StationDataComponent>(_rule.Station).OwnedGrids, Does.Contain(shuttle.Grid.Owner));
             EndRoundWithReport();
             AssertReportedOutcome(MalfAiOutcome.Won, MalfAiRoute.Takeover);
             Assert.That(_rule.Crisis, Is.EqualTo(MalfAiCrisisOutcome.Pending));
