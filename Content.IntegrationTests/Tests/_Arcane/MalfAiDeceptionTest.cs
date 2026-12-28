@@ -168,15 +168,18 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task DecoyEndsOnBreakerTripEvenWhenResetBeforeNextTick()
+    public async Task DeceptionEndsOnBreakerTripEvenWhenResetBeforeNextTick()
     {
         var other = await StartDeception(MalfAiSpecialization.Control);
         await Server.WaitAssertion(() =>
         {
             UseDeception(MalfAiModule.Decoy);
+            UseDeception(MalfAiModule.Spoof);
+            Assert.That(_rule.Spoof?.Target, Is.EqualTo(other));
             Assert.That(_rule.Decoy?.Target, Is.EqualTo(other));
             Assert.That(SEntMan.HasComponent<MalfAiDisplayComponent>(other), Is.True);
             var ready = _role.DecoyReady;
+            var spoofReady = _role.SpoofReady;
             var cpu = _role.Cpu;
             SEntMan.System<AccessReaderSystem>().TryClearAccesses((other, SComp<AccessReaderComponent>(other)));
             void Toggle() => SEntMan.EventBus.RaiseLocalEvent(other, new ApcToggleMainBreakerMessage { Actor = _brain });
@@ -185,9 +188,12 @@ public sealed partial class MalfAiTest
             Toggle();
             Assert.That(SComp<ApcComponent>(other).MainBreakerEnabled, Is.True);
             Assert.That(_rule.Decoy, Is.Null);
+            Assert.That(_rule.Spoof, Is.Null);
+            Assert.That(SEntMan.HasComponent<MalfAiSpoofComponent>(other), Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiDecoyComponent>(other), Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiDisplayComponent>(other), Is.False);
             Assert.That(_role.DecoyReady, Is.EqualTo(ready));
+            Assert.That(_role.SpoofReady, Is.EqualTo(spoofReady));
             Assert.That(DeceptionState().DecoyRemaining, Is.EqualTo(48));
             Assert.That(_role.Cpu, Is.EqualTo(cpu));
             Assert.That(_rule.Links.Keys.Single(), Is.EqualTo(_apc));

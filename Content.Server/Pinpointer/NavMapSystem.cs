@@ -390,6 +390,13 @@ public sealed partial class NavMapSystem : SharedNavMapSystem
     public bool TryGetNearestBeacon(MapCoordinates coordinates,
         [NotNullWhen(true)] out Entity<NavMapBeaconComponent>? beacon,
         [NotNullWhen(true)] out MapCoordinates? beaconCoords)
+        // Arcane-Start: Preserve map-wide lookup for callers without a grid constraint
+        => TryGetNearestBeacon(coordinates, null, out beacon, out beaconCoords);
+
+    public bool TryGetNearestBeacon(MapCoordinates coordinates, EntityUid? grid,
+        [NotNullWhen(true)] out Entity<NavMapBeaconComponent>? beacon,
+        [NotNullWhen(true)] out MapCoordinates? beaconCoords)
+        // Arcane-End
     {
         beacon = null;
         beaconCoords = null;
@@ -404,7 +411,7 @@ public sealed partial class NavMapSystem : SharedNavMapSystem
             if (navBeacon.Text == null)
                 continue;
 
-            if (coordinates.MapId != xform.MapID)
+            if (coordinates.MapId != xform.MapID || grid != null && xform.GridUid != grid) // Arcane-Edit: Map only > optional grid
                 continue;
 
             var coords = _transformSystem.GetWorldPosition(xform);

@@ -3,6 +3,7 @@ using System.Linq;
 using Content.Arcane.Client.Silicons.MalfAi;
 using Content.Arcane.Server.Silicons.MalfAi;
 using Content.Arcane.Shared.Silicons.MalfAi;
+using Content.Server.Pinpointer;
 using Content.Server.Power.EntitySystems;
 using Content.Shared.Access.Components;
 using Content.Shared.Access.Systems;
@@ -11,6 +12,7 @@ using Content.Shared.Power.EntitySystems;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared;
+using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 
 namespace Content.IntegrationTests.Tests._Arcane;
@@ -399,6 +401,48 @@ public sealed partial class MalfAiTest
             Assert.That(state.Fragments, Is.Zero);
             Assert.That(state.Route, Is.EqualTo(MalfAiRoute.Undecided));
         }
+    }
+
+    [Test]
+    public async Task PassingShuttleBeaconCannotInvalidateStationFragments()
+    {
+        var (apcs, _) = await StartExtractionNetwork(count: 4, beacons: false);
+        await Server.WaitAssertion(() =>
+        {
+            _rule.FragmentDuration = 1;
+            SpawnInSector("DefaultStationBeaconEngineering", 1);
+            SpawnInSector("DefaultStationBeaconMedical", 2);
+            SpawnInSector("DefaultStationBeaconCommand", 3);
+        });
+        await CollectFragments(_apc, apcs[2], apcs[3]);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().CanTransmit, Is.True);
+            var xform = SComp<TransformComponent>(_apc);
+            var maps = SEntMan.System<SharedMapSystem>();
+            var transforms = SEntMan.System<SharedTransformSystem>();
+            var grid = xform.GridUid!.Value;
+            var tile = maps.GetTileRef(grid, SComp<MapGridComponent>(grid), Vector2i.Zero).Tile;
+            var shuttle = maps.CreateGridEntity(xform.MapID);
+            transforms.SetWorldPosition(shuttle.Owner, transforms.GetWorldPosition(_apc) - new Vector2(1.25f, 0.5f));
+            maps.SetTile(shuttle, Vector2i.Zero, tile);
+            var visitor = SEntMan.SpawnAttachedTo("DefaultStationBeaconSecurity",
+                new EntityCoordinates(shuttle.Owner, new Vector2(0.5f, 0.5f)));
+
+            // Other callers intentionally still see the nearest beacon on the whole map.
+            Assert.That(SEntMan.System<NavMapSystem>().TryGetNearestBeacon(_apc, out var nearest, out _), Is.True);
+            Assert.That(nearest!.Value.Owner, Is.EqualTo(visitor));
+            Assert.That(DeceptionState().CanTransmit, Is.True);
+        });
+        await RunSeconds(1.25f);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(DeceptionState().Fragments, Is.EqualTo(3));
+            Transmit();
+            Assert.That(_rule.Finalizing, Is.True);
+            Assert.That(_rule.Route, Is.EqualTo(MalfAiRoute.Extraction));
+        });
     }
 
     [Test]

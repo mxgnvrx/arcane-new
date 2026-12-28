@@ -168,6 +168,9 @@ public sealed partial class MalfAiTest
             edit.Laws[1].LawString = second.LawString;
             editor.HandleMessage(edit);
             Assert.That(silicon.GetEffectiveLaws(_borg).Skip(1), Is.EqualTo(new[] { first, second }));
+            Assert.That(ui.TryGetUiState<SiliconLawBuiState>(_borg, SiliconLawsUiKey.Key, out state), Is.True);
+            Assert.That(state!.Laws.Select(l => l.LawString),
+                Is.EqualTo(new[] { MalfAiRuleSystem.MajorBorgDirective, first.LawString, second.LawString }));
             delayed = Snapshot();
 
             // The same text can also be a real law on a different chassis.
@@ -188,8 +191,11 @@ public sealed partial class MalfAiTest
             delayed.Laws[0].LawString = first.LawString;
             editor.HandleMessage(delayed);
             Assert.That(silicon.GetLaws(_borg).Laws, Is.EqualTo(new[] { first, second }));
+            var ui = SEntMan.System<SharedUserInterfaceSystem>();
+            Assert.That(ui.TryGetUiState<SiliconLawBuiState>(_borg, SiliconLawsUiKey.Key, out var state), Is.True);
+            Assert.That(state!.Laws, Is.EqualTo(new[] { first, second }));
             editor.Close();
-            SEntMan.System<SharedUserInterfaceSystem>().CloseUi(_borg, SiliconLawsUiKey.Key);
+            ui.CloseUi(_borg, SiliconLawsUiKey.Key);
         });
     }
 

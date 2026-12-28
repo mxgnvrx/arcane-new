@@ -5,12 +5,10 @@ using Content.Shared.Examine;
 using Content.Shared.Hands.Components;
 using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
-using Content.Shared.Radio.Components;
 using Content.Shared.Silicons.Borgs.Components;
 using Content.Shared.Silicons.Laws;
 using Content.Shared.Silicons.Laws.Components;
 using Content.Shared.Verbs;
-using Robust.Server.GameObjects;
 using Robust.Shared.Enums;
 using Robust.Shared.Player;
 
@@ -41,7 +39,6 @@ public sealed partial class MalfAiBorgHackCooldownComponent : Component
 public sealed partial class MalfAiRuleSystem
 {
     [Dependency] private SiliconLawSystem _hackLaws = default!;
-    [Dependency] private UserInterfaceSystem _hackUi = default!;
     [Dependency] private IChatManager _hackChat = default!;
 
     internal const int MajorBorgHackCost = 30;
@@ -213,17 +210,8 @@ public sealed partial class MalfAiRuleSystem
 
     private void RefreshMajorBorgLaws(EntityUid borg)
     {
-        if (!TryComp<SiliconLawProviderComponent>(borg, out var provider) ||
-            !TryComp<SiliconLawBoundComponent>(borg, out var bound))
-            return;
-
-        _hackLaws.NotifyLawsChanged((borg, provider), provider.LawUploadSound);
-        if (!_hackUi.IsUiOpen(borg, SiliconLawsUiKey.Key))
-            return;
-
-        TryComp<IntrinsicRadioTransmitterComponent>(borg, out var radio);
-        _hackUi.SetUiState(borg, SiliconLawsUiKey.Key,
-            new SiliconLawBuiState(_hackLaws.GetEffectiveLaws(borg, bound), radio?.Channels, bound.Version));
+        if (TryComp<SiliconLawProviderComponent>(borg, out var provider))
+            _hackLaws.NotifyLawsChanged((borg, provider), provider.LawUploadSound);
     }
 
     // Project the highest-priority law for this occupied chassis only. Never write into a

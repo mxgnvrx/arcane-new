@@ -407,9 +407,11 @@ public sealed partial class MalfAiTest
                 CheckShopLayout(window, impact);
                 Assert.That(impact.VisibleInTree, Is.True);
                 Assert.That(impact.Nodes.All(node => node.IsPlainText), Is.True);
-                Assert.That(impact.Text, Does.Contain("20").And.Contain("60").And.Contain("300"));
+                var displayedImpact = impact.GetFormattedMessage()?.ToString();
+                Assert.That(displayedImpact, Does.Contain("[bold]Main Engineering").And.Not.Contain("\\["));
+                Assert.That(displayedImpact, Does.Contain("20").And.Contain("60").And.Contain("300"));
                 Assert.That(fire.StyleClasses.Contains(StyleClass.Negative), Is.True);
-                Assert.That(fire.ToolTip, Is.EqualTo(impact.Text));
+                Assert.That(fire.ToolTip, Is.EqualTo(displayedImpact));
             });
 
             await ClickButton(operations);

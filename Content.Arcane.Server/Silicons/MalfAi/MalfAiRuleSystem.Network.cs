@@ -60,6 +60,8 @@ public sealed partial class MalfAiRuleSystem
                 CancelCapture(rule, brain);
             if (rule.Decoy?.Target == uid)
                 EndDecoy(rule);
+            if (rule.Spoof?.Target == uid)
+                EndSpoof(rule);
             Unlink(rule, uid);
         }
     }

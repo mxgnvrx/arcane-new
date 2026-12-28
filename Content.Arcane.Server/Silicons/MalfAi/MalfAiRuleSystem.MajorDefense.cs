@@ -2,6 +2,7 @@ using Content.Arcane.Shared.Silicons.MalfAi;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Systems;
 using Content.Shared.Examine;
+using Content.Shared.FixedPoint;
 
 namespace Content.Arcane.Server.Silicons.MalfAi;
 
@@ -64,8 +65,7 @@ public sealed partial class MalfAiRuleSystem
             if (value <= 0)
                 continue;
 
-            var scaled = value / 4;
-            reduced.DamageDict[type] = scaled > 0 ? scaled : value;
+            reduced.DamageDict[type] = FixedPoint2.Max(value / 4, FixedPoint2.Epsilon);
         }
         args.Damage = reduced;
     }

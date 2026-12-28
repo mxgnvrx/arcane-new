@@ -50,5 +50,5 @@ malf-ai-major-ui-impact-department = Disables up to 24 machines on captured circ
 malf-ai-major-ui-impact-silence = Jams crew radio (10 tiles) and fixed cameras for { $seconds } s · AI comms and vision stay active.
 malf-ai-major-ui-impact-bastion = Core and anchor APC take 1/4 normal damage for { $seconds } s · disabling anchor APC drops the shield.
 malf-ai-major-ui-impact-borg = Charges { $cost } CPU and starts { $cooldown } s cooldown immediately on start (12 s write) · warns borg · blocks voluntary ally.
-malf-ai-major-ui-impact-occupation = Charges { $cost } CPU, starts { $cooldown } s cooldown, and alerts the whole station ({ $warmup } s warmup) · relay + sentry for { $seconds } s.
+malf-ai-major-ui-impact-occupation = Charges { $cost } CPU, starts { $cooldown } s cooldown, and alerts the whole station ({ $warmup } s warmup) · relay for { $seconds } s (+ sentry if space permits).
 malf-ai-major-ui-impact-occupation-ready = Confirmed plan: { $devices } machines across { $sources } APCs.

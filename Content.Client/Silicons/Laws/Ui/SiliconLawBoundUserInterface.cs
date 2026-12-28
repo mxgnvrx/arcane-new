@@ -12,7 +12,7 @@ public sealed class SiliconLawBoundUserInterface : BoundUserInterface
     [ViewVariables]
     private SiliconLawMenu? _menu;
     private EntityUid _owner;
-    private List<SiliconLaw>? _laws;
+    private SiliconLawBuiState? _lastState; // Arcane-Edit: Law-only cache > complete panel state
 
     public SiliconLawBoundUserInterface(EntityUid owner, Enum uiKey) : base(owner, uiKey)
     {
@@ -33,23 +33,14 @@ public sealed class SiliconLawBoundUserInterface : BoundUserInterface
         if (state is not SiliconLawBuiState msg)
             return;
 
-        if (_laws != null && _laws.Count == msg.Laws.Count)
-        {
-            var isSame = true;
-            foreach (var law in msg.Laws)
-            {
-                if (_laws.Contains(law))
-                    continue;
-                isSame = false;
-                break;
-            }
+        // Arcane-Edit-Start: Channel order and version can change without changing any laws.
+        if (_lastState is { } last && last.Version == msg.Version && last.Laws.SequenceEqual(msg.Laws) &&
+            (last.RadioChannels == null && msg.RadioChannels == null ||
+             last.RadioChannels != null && msg.RadioChannels != null && last.RadioChannels.SequenceEqual(msg.RadioChannels)))
+            return;
 
-            if (isSame)
-                return;
-        }
-
-        _laws = msg.Laws.ToList();
-
+        _lastState = msg;
+        // Arcane-Edit-End
         _menu?.Update(_owner, msg);
     }
 }

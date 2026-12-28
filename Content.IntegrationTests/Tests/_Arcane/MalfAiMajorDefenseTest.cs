@@ -6,6 +6,7 @@ using Content.Server.Power.EntitySystems;
 using Content.Shared.Damage;
 using Content.Shared.Damage.Systems;
 using Content.Shared.Destructible;
+using Content.Shared.FixedPoint;
 using Robust.Shared.Localization;
 
 namespace Content.IntegrationTests.Tests._Arcane;
@@ -67,6 +68,26 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.HasComponent<MalfAiBastionComponent>(_core), Is.False);
             Assert.That(SEntMan.HasComponent<MalfAiBastionComponent>(_apc), Is.False);
             Assert.That(_role.BastionReady, Is.GreaterThan(TimeSpan.Zero));
+        });
+    }
+
+    [Test]
+    public async Task BastionRoundsPositiveChipDamageToOneHundredth()
+    {
+        var other = await StartDeception();
+        await Server.WaitAssertion(() => Capture(other));
+        await RunSeconds(0.5f);
+        await Server.WaitAssertion(() =>
+        {
+            FixedPoint2 Hit(int hundredths) => SEntMan.System<DamageableSystem>().ChangeDamage(_apc,
+                new DamageSpecifier { DamageDict = { ["Caustic"] = FixedPoint2.FromHundredths(hundredths) } }).GetTotal();
+
+            Assert.That(Hit(3), Is.EqualTo(FixedPoint2.FromHundredths(3)));
+            UseDeception(MalfAiModule.Bastion);
+            Assert.That(Hit(1), Is.EqualTo(FixedPoint2.Epsilon));
+            Assert.That(Hit(3), Is.EqualTo(FixedPoint2.Epsilon), "A weaker hit must not deal more damage than a stronger hit.");
+            Assert.That(Hit(4), Is.EqualTo(FixedPoint2.Epsilon));
+            Assert.That(Hit(8), Is.EqualTo(FixedPoint2.FromHundredths(2)));
         });
     }
 

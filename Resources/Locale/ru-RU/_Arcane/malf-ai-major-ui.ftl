@@ -50,5 +50,5 @@ malf-ai-major-ui-impact-department = Отключает до 24 приборов
 malf-ai-major-ui-impact-silence = Глушит радио экипажа (10 клеток) и стационарные камеры на { $seconds } с · связь и обзор ИИ сохраняются.
 malf-ai-major-ui-impact-bastion = Ядро и этот ЛКП получают четверть обычного урона { $seconds } с · отключение ЛКП снимает защиту.
 malf-ai-major-ui-impact-borg = Сразу списывает { $cost } CPU и запускает перезарядку { $cooldown } с при старте (запись 12 с) · предупреждает борга · несовместимо с союзом.
-malf-ai-major-ui-impact-occupation = Сразу списывает { $cost } CPU, запускает перезарядку { $cooldown } с и оповещает всю станцию (подготовка { $warmup } с) · ретранслятор и сторож на { $seconds } с.
+malf-ai-major-ui-impact-occupation = Сразу списывает { $cost } CPU, запускает перезарядку { $cooldown } с и оповещает всю станцию (подготовка { $warmup } с) · ретранслятор на { $seconds } с, сторож при наличии места.
 malf-ai-major-ui-impact-occupation-ready = План подтверждён: приборов — { $devices }, ЛКП — { $sources }.

@@ -115,11 +115,17 @@ public sealed partial class SiliconLawSystem : SharedSiliconLawSystem
 
     private void OnBoundUIOpened(EntityUid uid, SiliconLawBoundComponent component, BoundUIOpenedEvent args)
     {
-        TryComp(uid, out IntrinsicRadioTransmitterComponent? intrinsicRadio);
-        var radioChannels = intrinsicRadio?.Channels;
+        // Arcane-Edit-Start: Publish the same effective state on open and when laws change.
+        if (args.UiKey is SiliconLawsUiKey.Key)
+            UpdateLawsUi(uid, component);
+    }
 
-        var state = new SiliconLawBuiState(GetEffectiveLaws(uid, component), radioChannels, component.Version); // Arcane-Edit: GetLaws(uid).Laws > GetEffectiveLaws(uid, component)
-        _userInterface.SetUiState(args.Entity, SiliconLawsUiKey.Key, state);
+    private void UpdateLawsUi(EntityUid uid, SiliconLawBoundComponent component)
+    {
+        TryComp<IntrinsicRadioTransmitterComponent>(uid, out var radio);
+        _userInterface.SetUiState(uid, SiliconLawsUiKey.Key,
+            new SiliconLawBuiState(GetEffectiveLaws(uid, component), radio?.Channels, component.Version));
+        // Arcane-Edit-End
     }
 
     private void OnPlayerSpawnComplete(EntityUid uid, SiliconLawBoundComponent component, PlayerSpawnCompleteEvent args)
@@ -277,6 +283,10 @@ public sealed partial class SiliconLawSystem : SharedSiliconLawSystem
         var msg = Loc.GetString("laws-update-notify");
         var wrappedMessage = Loc.GetString("chat-manager-server-wrap-message", ("message", msg));
         UpdateLawVersion(ent.Owner);
+        // Arcane-Start: Keep already-open law panels in sync, not just the next opening.
+        if (_userInterface.IsUiOpen(ent.Owner, SiliconLawsUiKey.Key) && TryComp<SiliconLawBoundComponent>(ent.Owner, out var bound))
+            UpdateLawsUi(ent.Owner, bound);
+        // Arcane-End
         _chatManager.ChatMessageToOne(ChatChannel.Server, msg, wrappedMessage, default, false, actor.PlayerSession.Channel, colorOverride: Color.Red);
 
         if (cue != null && _mind.TryGetMind(ent, out var mindId, out _))

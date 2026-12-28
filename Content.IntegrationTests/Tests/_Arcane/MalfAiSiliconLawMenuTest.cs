@@ -6,6 +6,7 @@ using Content.Shared.Radio;
 using Content.Shared.Silicons.Laws;
 using Content.Shared.Silicons.Laws.Components;
 using Robust.Client.Console;
+using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Console;
 using Robust.Shared.GameObjects;
@@ -15,6 +16,48 @@ namespace Content.IntegrationTests.Tests._Arcane;
 
 public sealed partial class MalfAiTest
 {
+    [Test]
+    public async Task OpenLawBuiDisplaysChannelAndVersionChangesWithoutLawEdits()
+    {
+        await StartStation();
+        await Server.WaitAssertion(() =>
+        {
+            var action = new ToggleLawsScreenEvent();
+            SEntMan.EventBus.RaiseLocalEvent(_brain, action);
+            Assert.That(action.Handled, Is.True);
+        });
+        await RunUntilSynced();
+
+        try
+        {
+            // Exercise the real networked BUI, not just the window's Update method.
+            await Refresh(["Common"], 11);
+            await Refresh(["Common", "Engineering"], 11);
+            await Refresh(["Common", "Engineering"], 12);
+            await Refresh(null, 12);
+        }
+        finally
+        {
+            await Server.WaitPost(() => SEntMan.System<SharedUserInterfaceSystem>().CloseUi(_brain, SiliconLawsUiKey.Key));
+        }
+
+        async Task Refresh(HashSet<ProtoId<RadioChannelPrototype>>? radios, int version)
+        {
+            await Server.WaitPost(() =>
+                SEntMan.System<SharedUserInterfaceSystem>().SetUiState(_brain, SiliconLawsUiKey.Key,
+                    new SiliconLawBuiState([new SiliconLaw { Order = 1, LawString = "law-crewsimov-1" }], radios, version)));
+            await RunTicksSync(3);
+            await RunUntilSynced();
+            await Client.WaitAssertion(() =>
+            {
+                var menu = Client.Resolve<IUserInterfaceManager>().WindowRoot.Children.OfType<SiliconLawMenu>().Single();
+                Assert.That(menu.FindControl<OptionButton>("LawChatChannelOption").ItemCount, Is.EqualTo(2 + (radios?.Count ?? 0)));
+                var loc = Client.ResolveDependency<ILocalizationManager>();
+                Assert.That(menu.FindControl<Label>("Version").Text, Is.EqualTo(loc.GetString("laws-window-footer-right", ("version", version))));
+            });
+        }
+    }
+
     [Test]
     public async Task OpenLawMenuKeepsAnnouncementDestinationAcrossChannelUpdates()
     {

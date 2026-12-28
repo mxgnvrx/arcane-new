@@ -126,9 +126,12 @@ public sealed partial class MalfAiTest
     [Test]
     public async Task ExtractionRejectsDeletedAndForeignGridBeacons()
     {
-        var (_, beacon) = await StartExtractionNetwork();
+        await StartExtractionNetwork(beacons: false);
         await Server.WaitAssertion(() =>
         {
+            var beacon = SpawnAtCenter("DefaultStationBeaconEngineering");
+            var medical = SpawnInSector("DefaultStationBeaconMedical", 1);
+            var command = SpawnInSector("DefaultStationBeaconCommand", 2);
             Assert.That(DeceptionState().CanExtract, Is.True);
             SEntMan.DeleteEntity(beacon);
             Assert.That(DeceptionState().CanExtract, Is.False);
@@ -142,13 +145,28 @@ public sealed partial class MalfAiTest
             Assert.That(SEntMan.System<NavMapSystem>().TryGetNearestBeacon(_apc, out var nearest, out _), Is.True);
             Assert.That(nearest!.Value.Owner, Is.EqualTo(other));
             Assert.That(SComp<TransformComponent>(other).GridUid, Is.Not.EqualTo(_center.EntityId));
-            Assert.That(FragmentSector(_apc).Beacon, Is.Empty);
+            Assert.That(FragmentSector(_apc).Beacon, Is.EqualTo(Loc.GetString("station-beacon-medical")));
             Assert.That(DeceptionState().CanExtract, Is.False);
             Collect(_apc);
             Assert.That(_rule.Collecting, Is.Null);
-            SEntMan.DeleteEntity(other);
+
+            // With no station beacons left, the foreign grid must not supply a district to any APC.
+            SEntMan.DeleteEntity(medical);
+            SEntMan.DeleteEntity(command);
+            var state = DeceptionState();
+            Assert.That(state.Sectors.All(sector => string.IsNullOrEmpty(sector.Beacon) && !sector.CanCollect), Is.True);
+            Assert.That(state.CanExtract, Is.False);
+            Collect(_apc);
+            Assert.That(_rule.Collecting, Is.Null);
+
+            // Restore the three station districts while the foreign beacon is still present.
             SpawnAtCenter("DefaultStationBeaconEngineering");
+            SpawnInSector("DefaultStationBeaconMedical", 1);
+            SpawnInSector("DefaultStationBeaconCommand", 2);
             Assert.That(DeceptionState().CanExtract, Is.True);
+            Assert.That(FragmentSector(_apc).Beacon, Is.EqualTo(Loc.GetString("station-beacon-engineering")));
+            Assert.That(FragmentSector(_apc).CanCollect, Is.True);
+            SEntMan.DeleteEntity(other);
         });
     }
 
