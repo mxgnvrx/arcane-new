@@ -138,15 +138,9 @@ malf-ai-mask-hint = Hide the indicator and extra load for { $duration } s. The l
 malf-ai-spoof = False fault report · { $cost } CPU
 malf-ai-spoof-cooldown = False fault report · { $seconds } s
 malf-ai-spoof-hint = Report a false fault in another area on this grid. Both areas need distinct stock beacon names. Only you receive the target APC number. Close inspection of that unlinked APC reveals the lie for { $duration } s. Cooldown { $cooldown } s.
-malf-ai-scout = Cleanbot scout · { $cost } CPU
-malf-ai-scout-cooldown = Cleanbot scout · { $seconds } s
-malf-ai-scout-hint = Use a cleanbot without a player within 10 tiles of the selected APC for { $duration } s to report how many living visible humanoids are within 6 tiles every 10 s. Cooldown { $cooldown } s.
 malf-ai-sensor = False sensor alert · { $cost } CPU
 malf-ai-sensor-cooldown = False sensor alert · { $seconds } s
 malf-ai-sensor-hint = Trigger a local false alert on an atmospheric sensor powered by the selected APC for { $duration } s without causing a real hazard or affecting automation. Cooldown { $cooldown } s.
-malf-ai-overload = Vendor overload · { $cost } CPU
-malf-ai-overload-cooldown = Vendor overload · { $seconds } s
-malf-ai-overload-hint = Temporarily disable one food or drink vending machine powered by the selected APC for { $duration } s. Cooldown { $cooldown } s.
 malf-ai-specialization-required = Choose a specialization in Private diagnostics before linking APCs.
 malf-ai-denied = Link unavailable. Check your current link, camera, access and APC power.
 malf-ai-start = Linking APC. Maintain camera contact for { $seconds } s.
@@ -201,13 +195,7 @@ malf-ai-ability-failed = Ability unavailable. Check CPU, cooldown, the selected 
 malf-ai-ability-used = Sector directive executed (-{ $cost } CPU).
 malf-ai-decoy-used = False load on { $sector } (-{ $cost } CPU).
 malf-ai-spoof-used = False fault reported at { $sector } (-{ $cost } CPU).
-malf-ai-scout-report =
-    { $count ->
-        [one] Cleanbot scout: { $count } living human in sight nearby.
-       *[other] Cleanbot scout: { $count } living humans in sight nearby.
-    }
 malf-ai-sensor-alert = Atmospheric sensor warning: local anomaly detected.
-malf-ai-overload-blocked = The vending machine is temporarily unresponsive due to a control fault.
 malf-ai-examine = [color=orange]An unexpected remote connection is active.[/color]
 malf-ai-examine-finale = [color=red]This APC is a key node in an unauthorized operation.[/color]
 malf-ai-examine-details = Open the maintenance panel, hold a multitool and right-click the APC. Choose “Clear remote connection” to save a log for analysis and block immediate reconnection.
@@ -216,7 +204,6 @@ malf-ai-spoof-examine = The reported fault is missing from the log. Hold a multi
 malf-ai-verify-signal = Check signal
 malf-ai-decoy-cleared = False load cleared. Check nearby APCs for remote connections.
 malf-ai-spoof-cleared = The fault report was false. Check nearby APCs for remote connections.
-malf-ai-scout-pulse = The cleanbot’s status light flickers in a rapid pattern.
 malf-ai-diagnostic-out-of-range = Diagnostics interrupted. The target moved out of reach.
 malf-ai-spoof-sender = APC diagnostics relay
 malf-ai-spoof-message = Power controller fault detected in { $sector }. Check the local APC.
@@ -226,9 +213,7 @@ malf-ai-repair = Clear remote connection
 malf-ai-restored = Connection cleared. Remote links blocked for { $seconds } s.
 malf-ai-protected = Local repair lockout. Try again in { $seconds } s.
 malf-ai-diagnose = Diagnose and reset
-malf-ai-diagnose-scout = Cleanbot surveillance stopped. Check nearby APCs for remote connections.
 malf-ai-diagnose-sensor = False sensor alert cleared. Check nearby APCs for remote connections.
-malf-ai-diagnose-overload = Vending machine lockout cleared. Check nearby APCs for remote connections.
 malf-ai-borg-header = Voluntary borg alliance
 malf-ai-borg-status-idle = No borg ally connected.
 malf-ai-borg-status-pending = Invitation sent. Waiting for the borg's voluntary response.

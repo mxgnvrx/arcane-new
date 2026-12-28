@@ -92,18 +92,10 @@ public sealed partial class MalfAiRuleSystem
         state.DecoyDuration = rule.DecoyDuration.TotalSeconds;
         state.MaskDuration = mask.Duration.TotalSeconds;
         state.SpoofDuration = rule.SpoofDuration.TotalSeconds;
-        state.ScoutCost = rule.ScoutCost;
         state.SensorCost = rule.SensorCost;
-        state.OverloadCost = rule.OverloadCost;
-        state.ScoutRemaining = SecondsLeft(role.ScoutReady);
         state.SensorRemaining = SecondsLeft(role.SensorReady);
-        state.OverloadRemaining = SecondsLeft(role.OverloadReady);
-        state.ScoutCooldown = EffectiveCooldown(rule.ScoutCooldown, role).TotalSeconds;
         state.SensorCooldown = EffectiveCooldown(rule.SensorCooldown, role).TotalSeconds;
-        state.OverloadCooldown = EffectiveCooldown(rule.OverloadCooldown, role).TotalSeconds;
-        state.ScoutDuration = rule.ScoutDuration.TotalSeconds;
         state.SensorDuration = rule.SensorDuration.TotalSeconds;
-        state.OverloadDuration = rule.OverloadDuration.TotalSeconds;
         state.CameraLimit = rule.CameraLimit;
         state.CameraRadius = rule.CameraRadius;
         FillExtractionState(rule, state);
@@ -203,20 +195,10 @@ public sealed partial class MalfAiRuleSystem
                 feedback = Loc.GetString("malf-ai-spoof-used", ("cost", cost),
                     ("sector", new MalfAiSector(GetNetEntity(spoof), spoofArea).DisplayName()));
                 break;
-            case MalfAiModule.Scout when role.Cpu >= rule.ScoutCost && now >= role.ScoutReady &&
-                                         TryInterfere(rule, target, module, rule.ScoutDuration):
-                role.ScoutReady = now + EffectiveCooldown(rule.ScoutCooldown, role);
-                cost = rule.ScoutCost;
-                break;
             case MalfAiModule.Sensor when role.Cpu >= rule.SensorCost && now >= role.SensorReady &&
-                                          TryInterfere(rule, target, module, rule.SensorDuration):
+                                          TryInterfereWithSensor(rule, target):
                 role.SensorReady = now + EffectiveCooldown(rule.SensorCooldown, role);
                 cost = rule.SensorCost;
-                break;
-            case MalfAiModule.Overload when role.Cpu >= rule.OverloadCost && now >= role.OverloadReady &&
-                                            TryInterfere(rule, target, module, rule.OverloadDuration):
-                role.OverloadReady = now + EffectiveCooldown(rule.OverloadCooldown, role);
-                cost = rule.OverloadCost;
                 break;
             default:
                 _popup.PopupCursor(Loc.GetString("malf-ai-ability-failed"), brain);
@@ -407,7 +389,7 @@ public sealed partial class MalfAiRuleSystem
                            SecondsLeft(role.LightsReady) + SecondsLeft(role.LockdownReady) +
                            SecondsLeft(role.CamerasReady) + SecondsLeft(rule.FinaleReady) +
                            DecoySecondsLeft(rule, role) + SecondsLeft(role.MaskReady) + SecondsLeft(role.SpoofReady) +
-                           SecondsLeft(role.ScoutReady) + SecondsLeft(role.SensorReady) + SecondsLeft(role.OverloadReady);
+                           SecondsLeft(role.SensorReady);
             // A rebuilt LV network can retain all its APCs. Let the next state drop only the stale previews.
             if (rule.LastCooldown != cooldown || !role.Completed &&
                 (window.DeviceNetwork is { Removed: true } || window.OccupationNetwork is { Removed: true }))

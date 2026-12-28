@@ -108,15 +108,9 @@ public sealed partial class MalfAiRuleComponent : Component
     /// </summary>
     [DataField] public TimeSpan SpoofDuration = TimeSpan.FromSeconds(45);
 
-    [DataField] public int ScoutCost = 10;
     [DataField] public int SensorCost = 12;
-    [DataField] public int OverloadCost = 18;
-    [DataField] public TimeSpan ScoutCooldown = TimeSpan.FromSeconds(60);
     [DataField] public TimeSpan SensorCooldown = TimeSpan.FromSeconds(75);
-    [DataField] public TimeSpan OverloadCooldown = TimeSpan.FromSeconds(90);
-    [DataField] public TimeSpan ScoutDuration = TimeSpan.FromSeconds(30);
     [DataField] public TimeSpan SensorDuration = TimeSpan.FromSeconds(20);
-    [DataField] public TimeSpan OverloadDuration = TimeSpan.FromSeconds(25);
 
     [ViewVariables] public int Captures;
     [ViewVariables] public int Repairs;
@@ -188,7 +182,6 @@ public sealed partial class MalfAiRuleComponent : Component
 [RegisterComponent]
 public sealed partial class MalfAiInterferenceComponent : Component
 {
-    public MalfAiModule Module;
     public EntityUid Apc;
     public EntityUid Brain;
     public TimeSpan Until;

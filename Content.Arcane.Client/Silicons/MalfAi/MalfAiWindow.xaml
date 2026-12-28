@@ -137,23 +137,9 @@
                         </PanelContainer>
                         <PanelContainer StyleClasses="PanelBackgroundBaseDark">
                             <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
-                                <Button Name="Scout" Disabled="True" HorizontalExpand="True"/>
-                                <RichTextLabel Name="ScoutReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
-                                <RichTextLabel Name="ScoutHint" HorizontalExpand="True"/>
-                            </BoxContainer>
-                        </PanelContainer>
-                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
-                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
                                 <Button Name="Sensor" Disabled="True" HorizontalExpand="True"/>
                                 <RichTextLabel Name="SensorReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
                                 <RichTextLabel Name="SensorHint" HorizontalExpand="True"/>
-                            </BoxContainer>
-                        </PanelContainer>
-                        <PanelContainer StyleClasses="PanelBackgroundBaseDark">
-                            <BoxContainer Orientation="Vertical" Margin="8 6" SeparationOverride="4" HorizontalExpand="True">
-                                <Button Name="Overload" Disabled="True" HorizontalExpand="True"/>
-                                <RichTextLabel Name="OverloadReason" HorizontalExpand="True" Modulate="#ffbc82" Visible="False"/>
-                                <RichTextLabel Name="OverloadHint" HorizontalExpand="True"/>
                             </BoxContainer>
                         </PanelContainer>
                         <PanelContainer StyleClasses="PanelBackgroundBaseDark">

@@ -164,9 +164,7 @@ public sealed partial class MalfAiWindow : FancyWindow
         Decoy.OnPressed += _ => InvokeAbility(MalfAiModule.Decoy);
         Mask.OnPressed += _ => InvokeAbility(MalfAiModule.Mask);
         Spoof.OnPressed += _ => InvokeAbility(MalfAiModule.Spoof);
-        Scout.OnPressed += _ => InvokeAbility(MalfAiModule.Scout);
         Sensor.OnPressed += _ => InvokeAbility(MalfAiModule.Sensor);
-        Overload.OnPressed += _ => InvokeAbility(MalfAiModule.Overload);
         Siege.OnPressed += _ =>
         {
             if (IsSpecialized() && TryGetSiegeAnchor(out var apc))
@@ -1292,12 +1290,8 @@ public sealed partial class MalfAiWindow : FancyWindow
             ("cooldown", state.MaskCooldown)));
         SetRichText(SpoofHint, Loc.GetString("malf-ai-spoof-hint", ("duration", state.SpoofDuration),
             ("cooldown", state.SpoofCooldown)));
-        SetRichText(ScoutHint, Loc.GetString("malf-ai-scout-hint", ("duration", state.ScoutDuration),
-            ("cooldown", state.ScoutCooldown)));
         SetRichText(SensorHint, Loc.GetString("malf-ai-sensor-hint", ("duration", state.SensorDuration),
             ("cooldown", state.SensorCooldown)));
-        SetRichText(OverloadHint, Loc.GetString("malf-ai-overload-hint", ("duration", state.OverloadDuration),
-            ("cooldown", state.OverloadCooldown)));
         SetRichText(AcceleratorHint, state.AcceleratorUnlock > 0
             ? Loc.GetString("malf-ai-accelerator-hint-unlock", ("normal", state.CaptureDuration),
                 ("fast", state.AcceleratedDuration), ("required", state.AcceleratorUnlock))
@@ -1790,15 +1784,6 @@ public sealed partial class MalfAiWindow : FancyWindow
         SetReason(SpoofReason, spoofReason);
         SetSpendToolTip(Spoof, !Spoof.Disabled, state.Cpu, state.SpoofCost, SpendTargetKind.Source, targetName, spoofReason);
 
-        Scout.Text = state.ScoutRemaining > 0
-            ? Loc.GetString("malf-ai-scout-cooldown", ("seconds", state.ScoutRemaining))
-            : Loc.GetString("malf-ai-scout", ("cost", state.ScoutCost));
-        Scout.Disabled = !specialized || !hasSelection || state.ScoutRemaining > 0 || state.Cpu < state.ScoutCost;
-        var scoutReason = GetAbilityReason(specialized && hasSelection, state.ScoutRemaining, state.Cpu,
-            state.ScoutCost);
-        SetReason(ScoutReason, scoutReason);
-        SetSpendToolTip(Scout, !Scout.Disabled, state.Cpu, state.ScoutCost, SpendTargetKind.Target, targetName, scoutReason);
-
         Sensor.Text = state.SensorRemaining > 0
             ? Loc.GetString("malf-ai-sensor-cooldown", ("seconds", state.SensorRemaining))
             : Loc.GetString("malf-ai-sensor", ("cost", state.SensorCost));
@@ -1807,15 +1792,6 @@ public sealed partial class MalfAiWindow : FancyWindow
             state.SensorCost);
         SetReason(SensorReason, sensorReason);
         SetSpendToolTip(Sensor, !Sensor.Disabled, state.Cpu, state.SensorCost, SpendTargetKind.Target, targetName, sensorReason);
-
-        Overload.Text = state.OverloadRemaining > 0
-            ? Loc.GetString("malf-ai-overload-cooldown", ("seconds", state.OverloadRemaining))
-            : Loc.GetString("malf-ai-overload", ("cost", state.OverloadCost));
-        Overload.Disabled = !specialized || !hasSelection || state.OverloadRemaining > 0 || state.Cpu < state.OverloadCost;
-        var overloadReason = GetAbilityReason(specialized && hasSelection, state.OverloadRemaining, state.Cpu,
-            state.OverloadCost);
-        SetReason(OverloadReason, overloadReason);
-        SetSpendToolTip(Overload, !Overload.Disabled, state.Cpu, state.OverloadCost, SpendTargetKind.Target, targetName, overloadReason);
 
         var hasBorg = state.BorgPending || state.BorgLinked;
         SetRichText(BorgStatus, state.BorgLinked

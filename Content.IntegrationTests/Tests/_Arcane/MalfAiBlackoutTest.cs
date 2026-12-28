@@ -77,9 +77,8 @@ public sealed partial class MalfAiTest
         return vendor;
     }
 
-    [TestCase(22)]
-    [TestCase(2)]
-    public async Task BlackoutAndOverloadBlockOrdersUntilBothRelease(int leadSeconds)
+    [Test]
+    public async Task BlackoutBlocksExistingUiOrdersOnlyDuringPulses()
     {
         await StartSabotage();
         const VendingMachineUiKey key = VendingMachineUiKey.Key;
@@ -98,29 +97,18 @@ public sealed partial class MalfAiTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(SEntMan.System<SharedUserInterfaceSystem>().TryOpenUi(vendor, key, _brain), Is.True);
-            UseDeception(MalfAiModule.Overload);
-            AssertInterference(vendor, MalfAiModule.Overload);
-            _rule.HoldDuration = leadSeconds;
+            _rule.HoldDuration = 2;
             StartFinale();
         });
-        await RunSeconds(leadSeconds + 4);
-        await Server.WaitAssertion(() =>
-        {
-            AssertVictory(MalfAiRoute.Takeover);
-            if (leadSeconds == 22)
-                AssertClear(vendor);
-            else
-                AssertInterference(vendor, MalfAiModule.Overload);
-        });
+        await RunSeconds(6);
+        await Server.WaitAssertion(() => AssertVictory(MalfAiRoute.Takeover));
         await CheckOrder(true, 3);
         await RunSeconds(4);
-        // Ten seconds after victory, only the longer remaining Overload can block.
-        await CheckOrder(leadSeconds == 2, leadSeconds == 2 ? 3u : 2u);
+        await CheckOrder(false, 2);
         await RunSeconds(12);
-        await Server.WaitAssertion(() => AssertClear(vendor));
-        await CheckOrder(true, leadSeconds == 2 ? 3u : 2u);
+        await CheckOrder(true, 2);
         await RunSeconds(4);
-        await CheckOrder(false, leadSeconds == 2 ? 2u : 1u);
+        await CheckOrder(false, 1);
 
         async Task CheckOrder(bool blocked, uint expectedStock)
         {
@@ -138,7 +126,7 @@ public sealed partial class MalfAiTest
     }
 
     [Test]
-    public async Task BlackoutRepairReleasesOverlapAndPreservesManualSuppression()
+    public async Task BlackoutRepairReleasesOwnedVendorsAndPreservesManualSuppression()
     {
         await StartSabotage();
         EntityUid vendor = default, manual = default;
@@ -151,8 +139,6 @@ public sealed partial class MalfAiTest
         await RunSeconds(0.5f);
         await Server.WaitAssertion(() =>
         {
-            UseDeception(MalfAiModule.Overload);
-            AssertInterference(vendor, MalfAiModule.Overload);
             _rule.HoldDuration = 0.001f;
             StartFinale();
         });
@@ -168,7 +154,6 @@ public sealed partial class MalfAiTest
         {
             Assert.That(_rule.Repairs, Is.EqualTo(1));
             Assert.That(SEntMan.HasComponent<MalfAiBlackoutComponent>(_apc), Is.False);
-            AssertClear(vendor);
             Assert.That(SComp<VendingMachineEjectComponent>(vendor).SuppressOrderPrediction, Is.False);
             Assert.That(SComp<VendingMachineEjectComponent>(manual).SuppressOrderPrediction, Is.True);
         });
@@ -298,10 +283,6 @@ public sealed partial class MalfAiTest
         {
             var user = SpawnInSector("MobHuman");
             Assert.That(OpenVendor(vendor, user), Is.False);
-            var cpu = _role.Cpu;
-            UseDeception(MalfAiModule.Overload);
-            Assert.That(_role.Cpu, Is.EqualTo(cpu));
-            AssertClear(vendor);
             var order = new BoundUserInterfaceMessageAttempt(user, vendor, VendingMachineUiKey.Key,
                 new VendingMachineEjectMessage(InventoryType.Regular, "DrinkColaCan"));
             SEntMan.EventBus.RaiseLocalEvent(vendor, ref order);

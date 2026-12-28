@@ -82,9 +82,7 @@ public sealed partial class MalfAiRuleSystem
 
         var result = current.Module switch
         {
-            MalfAiModule.Scout => "malf-ai-diagnose-scout",
             MalfAiModule.Sensor => "malf-ai-diagnose-sensor",
-            MalfAiModule.Overload => "malf-ai-diagnose-overload",
             MalfAiModule.Decoy => "malf-ai-decoy-cleared",
             MalfAiModule.Spoof => "malf-ai-spoof-cleared",
             _ => null,
@@ -125,12 +123,11 @@ public sealed partial class MalfAiRuleSystem
             if (ent.Comp is MalfAiInterferenceComponent effect)
             {
                 if (HasComp<ApcComponent>(ent.Owner) ||
-                    effect.Module is not (MalfAiModule.Scout or MalfAiModule.Sensor or MalfAiModule.Overload) ||
                     !rule.Interference.TryGetValue(ent.Owner, out var active) || !ReferenceEquals(active, effect) ||
                     !InterferenceActive(rule, ent.Owner, effect))
                     continue;
 
-                diagnostic = new(rule, effect.Module, effect.Apc, effect.Until);
+                diagnostic = new(rule, MalfAiModule.Sensor, effect.Apc, effect.Until);
                 return true;
             }
 
@@ -190,7 +187,7 @@ public sealed partial class MalfAiRuleSystem
             return false;
 
         _toolAttempts.Remove(ev.User);
-        if (!ev.Handled && (ent.Comp is MalfAiBorgLinkComponent || attempt.Diagnostic?.Module == MalfAiModule.Scout) &&
+        if (!ev.Handled && ent.Comp is MalfAiBorgLinkComponent &&
             !IsRemoving(ev.User) && !Paused(ev.User) && !IsRemoving(ent.Owner) && !Paused(ent.Owner) &&
             !_interaction.InRangeUnobstructed(ev.User, ent.Owner))
         {

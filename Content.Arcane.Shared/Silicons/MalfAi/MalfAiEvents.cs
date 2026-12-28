@@ -33,10 +33,9 @@ public enum MalfAiModule : byte
     Decoy,
     Mask,
     Spoof,
-    Scout,
-    Sensor,
-    Overload,
-    Protocol,
+    // Wire values 8 and 10 are retired; do not reassign them.
+    Sensor = 9,
+    Protocol = 11,
     Siege,
     DeviceIsolation,
     SectorIsolation,
@@ -267,18 +266,10 @@ public sealed class MalfAiState : EuiStateBase
     public double DecoyDuration;
     public double MaskDuration;
     public double SpoofDuration;
-    public int ScoutCost;
     public int SensorCost;
-    public int OverloadCost;
-    public int ScoutRemaining;
     public int SensorRemaining;
-    public int OverloadRemaining;
-    public double ScoutCooldown;
     public double SensorCooldown;
-    public double OverloadCooldown;
-    public double ScoutDuration;
     public double SensorDuration;
-    public double OverloadDuration;
     public bool BorgPending;
     public bool BorgLinked;
     public int BorgRemaining;

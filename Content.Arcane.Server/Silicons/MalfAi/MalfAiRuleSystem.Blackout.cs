@@ -25,6 +25,7 @@ public sealed partial class MalfAiBlackoutComponent
 
 public sealed partial class MalfAiRuleSystem
 {
+    [Dependency] private SharedVendingMachineSystem _vending = default!;
     [Dependency] private SharedPointLightSystem _pointLight = default!;
     [Dependency] private SharedAppearanceSystem _appearance = default!;
 
@@ -242,10 +243,10 @@ public sealed partial class MalfAiRuleSystem
                     UpdateBlackoutLight(uid, effect, true);
             }
             else if (TryComp<VendingMachineEjectComponent>(uid, out var eject) &&
-                     ValidTarget(apc, uid, MalfAiModule.Overload))
+                     IsBlackoutVendor(apc, uid))
             {
-                // Overload shares suppression with us. Preserve any pre-existing external suppression.
-                var ownsSuppression = !eject.SuppressOrderPrediction || HasOverload(uid);
+                // Do not release pre-existing external suppression at the end of the pulse.
+                var ownsSuppression = !eject.SuppressOrderPrediction;
                 effect.Vendors.Add(uid, (eject, ownsSuppression));
                 _vending.SetOrderPredictionSuppressed(uid, true);
             }
@@ -277,10 +278,10 @@ public sealed partial class MalfAiRuleSystem
         {
             if (!vendor.Eject.Deleted && !IsRemoving(uid))
             {
-                if (keep != null && ValidTarget(keep.Owner, uid, MalfAiModule.Overload))
+                if (keep != null && IsBlackoutVendor(keep.Owner, uid))
                     continue;
 
-                if (vendor.OwnsSuppression && !HasOverload(uid))
+                if (vendor.OwnsSuppression)
                     _vending.SetOrderPredictionSuppressed(uid, false);
             }
             effect.Vendors.Remove(uid);
@@ -490,14 +491,21 @@ public sealed partial class MalfAiRuleSystem
             args.PushText(Loc.GetString("malf-ai-crisis-examine-local"));
     }
 
-    private bool HasOverload(EntityUid uid) =>
-        TryComp<MalfAiInterferenceComponent>(uid, out var effect) && effect.Module == MalfAiModule.Overload;
+    private bool IsBlackoutVendor(EntityUid apc, EntityUid target)
+    {
+        // Only snack and drink inventories. Never disable medical, emergency or department equipment.
+        return IsPoweredSectorDevice(apc, target) && HasComp<VendingMachineEjectComponent>(target) &&
+               TryComp<VendingMachineComponent>(target, out var machine) && !machine.Broken &&
+               machine.PackPrototypeId.Id is "GetmoreChocolateCorpInventory" or "DiscountDansInventory" or
+                   "HotDrinksMachineInventory" or "RobustSoftdrinksInventory" or "SodaInventory" or "SpaceUpInventory" or
+                   "StarkistInventory" or "ShamblersJuiceInventory" or "PwrGameInventory" or "DrGibbInventory" or "SmiteInventory";
+    }
 
     private bool BlackoutBlocks(Entity<VendingMachineEjectComponent> ent) =>
         TryComp<ApcPowerReceiverComponent>(ent.Owner, out var receiver) && receiver.Provider is { } provider &&
         TryComp<MalfAiBlackoutComponent>(provider.Owner, out var effect) && Timing.CurTime < effect.PulseEnd &&
         effect.Vendors.TryGetValue(ent.Owner, out var vendor) && vendor.Eject == ent.Comp &&
-        ValidTarget(provider.Owner, ent.Owner, MalfAiModule.Overload);
+        IsBlackoutVendor(provider.Owner, ent.Owner);
 
     private void OnBlackoutOpen(Entity<VendingMachineEjectComponent> ent, ref ActivatableUIOpenAttemptEvent args)
     {
